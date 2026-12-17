@@ -2,9 +2,11 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
+  import { Archive, Clock, Database, ListChecks } from "@lucide/svelte";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import BackupForm from "#lib/components/backups/BackupForm.svelte";
+  import BackupSettingsCard from "#lib/components/backups/BackupSettingsCard.svelte";
   import DestinationForm from "#lib/components/backups/DestinationForm.svelte";
   import PasswordDialog from "#lib/components/backups/PasswordDialog.svelte";
   import ChangePasswordDialog from "#lib/components/backups/ChangePasswordDialog.svelte";
@@ -41,6 +43,47 @@
   } from "#lib/backups.ts";
 
   const client = useQueryClient();
+
+  type BackupSettings = Schema<"BackupSettings">;
+  type Tab = "backups" | "destinations" | "settings";
+  const TABS: readonly Tab[] = ["backups", "destinations", "settings"];
+
+  function tabFromUrl(url: { searchParams: { get(name: string): string | null }; hash: string }): Tab {
+    const q = url.searchParams.get("tab");
+    if (q === "destinations" || q === "settings" || q === "backups") return q;
+    if (url.hash === "#destinations") return "destinations";
+    if (url.hash === "#settings") return "settings";
+    return "backups";
+  }
+
+  const activeTab = $derived(tabFromUrl(page.url));
+  let backupsTab = $state<HTMLButtonElement | null>(null);
+  let destinationsTab = $state<HTMLButtonElement | null>(null);
+  let settingsTab = $state<HTMLButtonElement | null>(null);
+  const tabButton = (t: Tab) => (t === "backups" ? backupsTab : t === "destinations" ? destinationsTab : settingsTab);
+
+  function selectTab(next: Tab) {
+    if (next === activeTab && !page.url.hash) return;
+    void goto(next === "backups" ? "/backups" : `/backups?tab=${next}`, {
+      replace: true,
+      reset: false,
+    });
+  }
+
+  function onTabKeydown(e: KeyboardEvent) {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight" && e.key !== "Home" && e.key !== "End") return;
+    e.preventDefault();
+    const idx = TABS.indexOf(activeTab);
+    const next: Tab =
+      e.key === "Home"
+        ? TABS[0]!
+        : e.key === "End"
+          ? TABS[TABS.length - 1]!
+          : TABS[(idx + (e.key === "ArrowRight" ? 1 : TABS.length - 1)) % TABS.length]!;
+    selectTab(next);
+    tabButton(next)?.focus();
+  }
+
   const stacks = createQuery(() => ({ queryKey: keys.stacks, queryFn: fetchStacks }));
   const title = $derived(stackTitles(stacks.data));
   const backups = createQuery(() => ({
@@ -63,6 +106,16 @@
     queryFn: () => call<RestoreOperation[]>(api.GET("/backup-restores")),
     refetchInterval: pollWhile((ops: RestoreOperation[]) => ops.some((o) => o.result === "running"), poll.slow),
   }));
+  const settings = createQuery(() => ({
+    queryKey: keys.backups.settings,
+    queryFn: () => call<BackupSettings>(api.GET("/backup-settings")),
+    enabled: activeTab === "settings",
+  }));
+
+  function onSettingsSaved(next: BackupSettings) {
+    client.setQueryData(keys.backups.settings, next);
+    void markStale(client, "backupSettings");
+  }
 
   const list = $derived(backups.data ?? []);
   const backupIdByName = $derived(new Map(list.map((b) => [b.name, b.id])));
@@ -221,8 +274,7 @@
       {#each summary as fact (fact)}<li>{fact}</li>{/each}
     </ul>
   </div>
-  <div class="flex flex-wrap gap-2">
-    <a class="btn" href="/settings/backups">Backup Settings</a>
+  {#if activeTab === "backups" && list.length > 0}
     <button
       type="button"
       class="btn btn-primary"
@@ -232,97 +284,84 @@
     >
       Add Backup
     </button>
-  </div>
+  {:else if activeTab === "destinations"}
+    <button type="button" class="btn btn-primary" onclick={() => (destForm = { destination: null })}>
+      Add Destination
+    </button>
+  {/if}
+</div>
+
+<div role="tablist" aria-label="Backups" class="mt-4 flex items-center gap-5 border-b border-line">
+  <button
+    bind:this={backupsTab}
+    id="tab-backups"
+    type="button"
+    role="tab"
+    aria-selected={activeTab === "backups"}
+    aria-controls="panel-backups"
+    tabindex={activeTab === "backups" ? 0 : -1}
+    onclick={() => selectTab("backups")}
+    onkeydown={onTabKeydown}
+    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'backups'
+      ? 'border-accent text-accent'
+      : 'border-transparent text-muted hover:text-fg'}"
+  >
+    <span>Backups</span>
+    {#if list.length > 0}
+      <span
+        class="rounded-full px-1.5 py-0.5 text-xs tabular-nums {activeTab === 'backups'
+          ? 'bg-accent-soft text-accent'
+          : 'bg-sunken text-muted'}"
+      >
+        {list.length}
+      </span>
+    {/if}
+  </button>
+  <button
+    bind:this={destinationsTab}
+    id="tab-destinations"
+    type="button"
+    role="tab"
+    aria-selected={activeTab === "destinations"}
+    aria-controls="panel-destinations"
+    tabindex={activeTab === "destinations" ? 0 : -1}
+    onclick={() => selectTab("destinations")}
+    onkeydown={onTabKeydown}
+    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'destinations'
+      ? 'border-accent text-accent'
+      : 'border-transparent text-muted hover:text-fg'}"
+  >
+    <span>Destinations</span>
+    {#if dests.length > 0}
+      <span
+        class="rounded-full px-1.5 py-0.5 text-xs tabular-nums {activeTab === 'destinations'
+          ? 'bg-accent-soft text-accent'
+          : 'bg-sunken text-muted'}"
+      >
+        {dests.length}
+      </span>
+    {/if}
+  </button>
+  <button
+    bind:this={settingsTab}
+    id="tab-settings"
+    type="button"
+    role="tab"
+    aria-selected={activeTab === "settings"}
+    aria-controls="panel-settings"
+    tabindex={activeTab === "settings" ? 0 : -1}
+    onclick={() => selectTab("settings")}
+    onkeydown={onTabKeydown}
+    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'settings'
+      ? 'border-accent text-accent'
+      : 'border-transparent text-muted hover:text-fg'}"
+  >
+    <span>Settings</span>
+  </button>
 </div>
 
 {#if error && !confirm}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
-{/if}
-{#each [backups.error, destinations.error, coverage.error, restores.error] as e, i (i)}
-  {#if e}<p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(e)}</p>{/if}
-{/each}
-
-{#if visibleRestore}
-  <RestoreStatusCard
-    operation={visibleRestore}
-    cancelling={op.isPending}
-    onCancel={askCancelRestore}
-    onDismiss={() => (dismissedRestoreId = visibleRestore.id)}
-  />
-{/if}
-
-{#if missing.length > 0}
-  <section class="mt-4 rounded-lg border border-line bg-surface px-3 py-2.5" aria-label="Not backed up">
-    <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-      <div class="min-w-0 flex-1">
-        <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <Pill tone="warn">Not backed up</Pill>
-          <p>
-            <Help label="{missing.length} stack{missing.length === 1 ? '' : 's'}">
-              Running stacks are not copied until they are added to a backup, so nothing uploads unasked.
-            </Help>
-          </p>
-        </div>
-        <ul class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
-          {#each missing as m (m.stack)}
-            <li class="inline-flex items-center gap-1.5">
-              <span>{title(m.stack)}</span>
-              <button
-                type="button"
-                class="link text-xs"
-                disabled={op.isPending}
-                aria-label="Ignore {title(m.stack)}"
-                onclick={() => ignoreStack(m.stack)}
-              >
-                Ignore
-              </button>
-            </li>
-          {/each}
-        </ul>
-      </div>
-      <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
-        {#if list.length > 0}
-          <label class="sr-only" for="not-backed-up-target">Add to Backup</label>
-          <select id="not-backed-up-target" class="input w-auto" bind:value={target}>
-            {#each list as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
-            <option value="new">A new backup</option>
-          </select>
-        {/if}
-        <button
-          type="button"
-          class="btn"
-          disabled={dests.length === 0}
-          title={dests.length === 0 ? "Add a destination first." : ""}
-          onclick={() => (form = { backup: targetBackup, preselect: missing.map((m) => m.stack) })}
-        >
-          Review Stacks
-        </button>
-      </div>
-    </div>
-  </section>
-{/if}
-
-{#if ignored.length > 0}
-  <div class="mt-3">
-    <Disclosure label="Ignored Stacks" summary="{ignored.length} stack{ignored.length === 1 ? '' : 's'}">
-      <ul class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted">
-        {#each ignored as m (m.stack)}
-          <li class="inline-flex items-center gap-1.5">
-            <span>{title(m.stack)}</span>
-            <button
-              type="button"
-              class="link text-xs"
-              disabled={op.isPending}
-              aria-label="Restore {title(m.stack)}"
-              onclick={() => unignoreStack(m.stack)}
-            >
-              Restore
-            </button>
-          </li>
-        {/each}
-      </ul>
-    </Disclosure>
-  </div>
 {/if}
 
 {#snippet lastRun(last: NonNullable<Backup["last_run"]>)}
@@ -335,125 +374,6 @@
     <dd class="whitespace-nowrap">{bytes(last.bytes)}</dd>
   </dl>
 {/snippet}
-
-{#if backups.data && list.length === 0}
-  <div class="card mt-5">
-    <h2 class="font-semibold">No backups.</h2>
-    <ol class="mt-2 list-decimal space-y-1 pl-5 text-muted">
-      <li>
-        <span class={dests.length > 0 ? "line-through" : "text-fg"}>Add a destination</span>
-        {#if dests.length > 0}<span class="text-ok"> Done</span>{/if}
-      </li>
-      <li><span class={dests.length > 0 ? "text-fg" : ""}>Create a backup</span></li>
-    </ol>
-    <div class="mt-3">
-      {#if dests.length === 0}
-        <button type="button" class="btn btn-primary" onclick={() => (destForm = { destination: null })}>Add Destination</button>
-      {:else}
-        <button type="button" class="btn btn-primary" onclick={() => (form = { backup: null, preselect: missing.map((m) => m.stack) })}>Add Backup</button>
-      {/if}
-    </div>
-  </div>
-{:else}
-  <div class="relative mt-5 overflow-x-auto rounded-lg border border-line bg-surface">
-    <table class="w-full border-collapse text-left md:min-w-[760px]">
-      <thead>
-        <tr class="border-b border-line bg-sunken">
-          <th scope="col" class="label px-3 py-2">Backup</th>
-          <th scope="col" class="label px-3 py-2 max-sm:hidden">
-            <Help label="Last 14 Days">
-              One mark per day, for its latest run. A full green bar is a good run, a shorter amber bar a partly failed or stopped one, a short red
-              bar a failed one, a pulsing bar one in progress, an empty one a day without a run. A mark opens that day's run.
-            </Help>
-          </th>
-          <th scope="col" class="label px-3 py-2 max-sm:hidden">Last Run</th>
-          <th scope="col" class="label px-3 py-2 max-md:hidden">Next Run</th>
-          <th scope="col" class="label px-3 py-2 max-md:hidden">Schedule</th>
-          <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each list as b (b.id)}
-          {@const st = backupState(b)}
-          {@const last = b.last_run}
-          {@const days = dayMarks(b.recent_runs)}
-          {@const problems = setupProblems(b)}
-          <tr class="border-b border-line align-top last:border-0">
-            <td class="px-3 py-2.5">
-              <a class="link" href="/backups/{b.id}">{b.name}</a>
-              {#each problems as p (p)}<div class="text-xs text-warn">{p}</div>{/each}
-              <!-- On a phone the strip and the state sit under the name. -->
-              <div class="mt-2 flex flex-col items-start gap-1.5 sm:hidden">
-                <RunStrip {days} href={runHref(b)} name={b.name} />
-                <Pill tone={st.tone}>{st.label}</Pill>
-                {#if b.running && last}
-                  <LiveProgress runId={last.id} />
-                {:else if last}
-                  {@render lastRun(last)}
-                  {#if last.error && last.result !== "cancelled" && st.tone !== "ok" && st.tone !== "idle"}<div class="text-xs break-words text-bad">{last.error}</div>{/if}
-                {/if}
-              </div>
-              <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
-                {#if b.destinations.length > 0}
-                  <dt class="text-muted">Destinations</dt>
-                  <dd class="min-w-0 break-words">{goesTo(b)}</dd>
-                {/if}
-                <dt class="text-muted md:hidden">Next Run</dt>
-                <dd class="md:hidden" title={stamp(b.next_run)}>{b.next_run ? ago(b.next_run) : "–"}</dd>
-                <dt class="text-muted md:hidden">Schedule</dt>
-                <dd class="md:hidden"><Schedule cron={b.schedule} /></dd>
-              </dl>
-            </td>
-            <td class="px-3 py-2.5 max-sm:hidden"><RunStrip {days} href={runHref(b)} name={b.name} /></td>
-            <td class="px-3 py-2.5 max-sm:hidden">
-              <Pill tone={st.tone}>{st.label}</Pill>
-              {#if b.running && last}
-                <LiveProgress runId={last.id} />
-              {:else if last}
-                {@render lastRun(last)}
-                {#if last.error && last.result !== "cancelled" && st.tone !== "ok" && st.tone !== "idle"}
-                  <div class="mt-1 max-w-64 text-xs break-words text-bad">{last.error}</div>
-                {/if}
-              {/if}
-            </td>
-            <td class="px-3 py-2.5 whitespace-nowrap max-md:hidden" title={stamp(b.next_run)}>{b.next_run ? ago(b.next_run) : "–"}</td>
-            <td class="px-3 py-2.5 max-md:hidden"><Schedule cron={b.schedule} /></td>
-            <td class="w-px px-3 py-2.5 whitespace-nowrap">
-              <div class="flex flex-nowrap items-center justify-end gap-1.5 sm:gap-2">
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={b.enabled}
-                  aria-label="{b.name} enabled"
-                  disabled={op.isPending}
-                  onclick={() => setEnabled(b, !b.enabled)}
-                  class="relative h-4 w-7 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 {b.enabled ? 'bg-accent' : 'bg-line'}"
-                >
-                  <span aria-hidden="true" class="absolute top-0.5 size-3 rounded-full bg-surface transition-[left] {b.enabled ? 'left-3.5' : 'left-0.5'}"></span>
-                </button>
-                {#if busy(b)}
-                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => askStop(b)}>{b.previewing ? "Stop Preview" : "Stop Run"}</button>
-                {:else}
-                  <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => runNow(b)}>Run Now</button>
-                {/if}
-                <RowMenu
-                  name={b.name}
-                  items={[
-                    { label: "Edit Backup", onSelect: () => (form = { backup: b, preselect: [] }) },
-                    { label: "Preview Run", disabled: busy(b) || !canPreview(b), onSelect: () => preview(b) },
-                    { label: "Delete Backup", danger: true, disabled: busy(b), onSelect: () => askDeleteBackup(b) },
-                  ]}
-                />
-              </div>
-            </td>
-          </tr>
-        {:else}
-          <tr><td colspan="6" class="px-3 py-3 text-muted">Loading…</td></tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
-{/if}
 
 {#snippet retention(d: Destination)}
   {#if d.kind === "restic"}
@@ -522,146 +442,402 @@
   {/each}
 {/snippet}
 
-<section id="destinations" class="mt-8 scroll-mt-20" aria-labelledby="destinations-heading">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 id="destinations-heading" class="min-w-0 flex-1 font-semibold">Destinations</h2>
-    <button type="button" class="btn" onclick={() => (destForm = { destination: null })}>Add Destination</button>
-  </div>
-  {#if destinations.data && dests.length === 0}
-    <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No destinations.</p>
-  {:else}
-    <div class="relative mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
-      <table class="w-full border-collapse text-left md:min-w-[760px]">
-        <thead>
-          <tr class="border-b border-line bg-sunken">
-            <th scope="col" class="label px-3 py-2">Destination</th>
-            <th scope="col" class="label px-3 py-2 max-md:hidden">Kind</th>
-            <th scope="col" class="label px-3 py-2">State</th>
-            <th scope="col" class="label px-3 py-2 max-md:hidden">Where</th>
-            <th scope="col" class="label px-3 py-2 max-md:hidden">Retention</th>
-            <th scope="col" class="label px-3 py-2 max-md:hidden">Used By</th>
-            <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each dests as d (d.id)}
-            {@const t = tests[d.id]}
-            {@const st = destinationState(d, t)}
-            <tr class="border-b border-line align-top last:border-0">
-              <td class="px-3 py-2.5 max-md:w-full max-md:max-w-0">
-                {#if d.kind === "restic"}
-                  <a class="link" href="/backups/destinations/{d.id}">{d.name}</a>
-                {:else}
-                  {d.name}
-                {/if}
-                {#if d.kind === "restic" && !d.password_confirmed}<div class="text-xs text-warn">The recovery kit is not saved.</div>{/if}
-                <!-- Contents and Last Check sit under the name; on a phone the rest join them. -->
-                <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs {d.kind !== 'restic' ? 'md:hidden' : ''}">
-                  <dt class="text-muted md:hidden">Kind</dt>
-                  <dd class="md:hidden">
-                    {KIND_LABEL[d.kind]}
-                    {#if d.kind === "s3"}<span class="block text-muted">Cannot be restored</span>{/if}
-                  </dd>
-                  {#if d.kind === "restic" && d.summary}
-                    <dt class="text-muted">Contents</dt>
-                    <dd>{@render destSummary(d)}</dd>
-                  {/if}
-                  <dt class="text-muted md:hidden">Where</dt>
-                  <dd class="truncate md:hidden" title={destinationWhere(d)}>{destinationWhere(d)}</dd>
-                  <dt class="text-muted md:hidden">Retention</dt>
-                  <dd class="md:hidden">{@render retention(d)}</dd>
-                  {#if d.kind === "restic"}
-                    <dt class="text-muted">
-                      <Help label="Last Check">
-                        Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
-                      </Help>
-                    </dt>
-                    <dd>{@render lastCheck(d)}</dd>
-                  {/if}
-                  {#if d.used_by.length > 0}
-                    <dt class="text-muted md:hidden">Used By</dt>
-                    <dd class="flex flex-wrap gap-1 md:hidden">{@render backupChips(d.used_by)}</dd>
-                  {/if}
-                </dl>
-              </td>
-              <td class="px-3 py-2.5 whitespace-nowrap max-md:hidden">
-                {KIND_LABEL[d.kind]}
-                {#if d.kind === "s3"}<div class="text-xs text-muted">Cannot be restored</div>{/if}
-              </td>
-              <td class="px-3 py-2.5">
-                <Pill tone={st.tone}>{st.label}</Pill>
-                {#if t && t !== "running"}<div role="status" class="mt-1 max-w-64 text-xs break-words {t.ok ? 'text-muted' : 'text-bad'}">{t.detail}</div>{/if}
-              </td>
-              <td class="px-3 py-2.5 max-md:hidden">
-                <span class="block max-w-44 truncate" title={destinationWhere(d)}>{destinationWhere(d)}</span>
-              </td>
-              <td class="px-3 py-2.5 max-md:hidden">{@render retention(d)}</td>
-              <td class="px-3 py-2.5 max-md:hidden">
-                {#if d.used_by.length > 0}
-                  <div class="flex flex-wrap gap-1">{@render backupChips(d.used_by)}</div>
-                {:else}
-                  <span class="text-muted">–</span>
-                {/if}
-              </td>
-              <td class="w-px px-3 py-2.5 whitespace-nowrap">
-                <div class="flex flex-nowrap items-center justify-end gap-2">
-                  {#if d.kind === "restic"}
-                    <a class="btn btn-sm whitespace-nowrap" href="/backups/destinations/{d.id}">Browse Backups</a>
-                  {:else}
-                    <button type="button" class="btn btn-sm whitespace-nowrap" onclick={() => (destForm = { destination: d })}>Edit Destination</button>
-                  {/if}
-                  <RowMenu
-                    name={d.name}
-                    items={[
-                      ...(d.kind === "restic" ? [{ label: "Edit Destination", onSelect: () => (destForm = { destination: d }) }] : []),
-                      { label: "Test Destination", disabled: t === "running", onSelect: () => void test(d) },
-                      ...(d.kind === "restic"
-                        ? [
-                            {
-                              label: "Restore Stacks",
-                              disabled: latestRestore?.result === "running" || op.isPending,
-                              title: latestRestore?.result === "running" ? "Another restore is running." : undefined,
-                              onSelect: () => (restoreDest = d),
-                            },
-                            {
-                              label: "Refresh Summary",
-                              disabled: op.isPending,
-                              onSelect: () => refreshDestSummary(d),
-                            },
-                            {
-                              label: "Check Repository",
-                              disabled: !d.password_confirmed || d.last_check?.result === "running" || op.isPending,
-                              title: !d.password_confirmed ? "Confirm the recovery kit first." : undefined,
-                              onSelect: () => checkDest(d),
-                            },
-                            {
-                              label: d.password_confirmed ? "Recovery Kit" : "Save Recovery Kit",
-                              onSelect: () => (password = { destination: d, generated: "", recoveryKit: "" }),
-                            },
-                            { label: "Change Password", onSelect: () => (changePassword = d) },
-                          ]
-                        : []),
-                      { label: "Duplicate Destination", disabled: op.isPending, onSelect: () => duplicate(d) },
-                      {
-                        label: "Remove Destination",
-                        danger: true,
-                        disabled: d.used_by.length > 0,
-                        title: d.used_by.length > 0 ? "Backups use this destination." : undefined,
-                        onSelect: () => askDeleteDestination(d),
-                      },
-                    ]}
-                  />
-                </div>
-              </td>
-            </tr>
+{#if activeTab === "backups"}
+  <div id="panel-backups" role="tabpanel" aria-labelledby="tab-backups">
+    {#each [backups.error, destinations.error, coverage.error, restores.error] as e, i (i)}
+      {#if e}<p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(e)}</p>{/if}
+    {/each}
+
+    {#if visibleRestore}
+      <RestoreStatusCard
+        operation={visibleRestore}
+        cancelling={op.isPending}
+        onCancel={askCancelRestore}
+        onDismiss={() => (dismissedRestoreId = visibleRestore.id)}
+      />
+    {/if}
+
+    {#if missing.length > 0}
+      <section class="mt-4 rounded-lg border border-line bg-surface px-3 py-2.5" aria-label="Not backed up">
+        <div class="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Pill tone="warn">Not backed up</Pill>
+              <p>
+                <Help label="{missing.length} stack{missing.length === 1 ? '' : 's'}">
+                  Running stacks are not copied until they are added to a backup, so nothing uploads unasked.
+                </Help>
+              </p>
+            </div>
+            <ul class="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted">
+              {#each missing as m (m.stack)}
+                <li class="inline-flex items-center gap-1.5">
+                  <span>{title(m.stack)}</span>
+                  <button
+                    type="button"
+                    class="link text-xs"
+                    disabled={op.isPending}
+                    aria-label="Ignore {title(m.stack)}"
+                    onclick={() => ignoreStack(m.stack)}
+                  >
+                    Ignore
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          </div>
+          <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+            {#if list.length > 0}
+              <label class="sr-only" for="not-backed-up-target">Add to Backup</label>
+              <select id="not-backed-up-target" class="input w-auto" bind:value={target}>
+                {#each list as b (b.id)}<option value={b.id}>{b.name}</option>{/each}
+                <option value="new">A new backup</option>
+              </select>
+            {/if}
+            <button
+              type="button"
+              class="btn"
+              disabled={dests.length === 0}
+              title={dests.length === 0 ? "Add a destination first." : ""}
+              onclick={() => (form = { backup: targetBackup, preselect: missing.map((m) => m.stack) })}
+            >
+              Review Stacks
+            </button>
+          </div>
+        </div>
+      </section>
+    {/if}
+
+    {#if ignored.length > 0}
+      <div class="mt-3">
+        <Disclosure label="Ignored Stacks" summary="{ignored.length} stack{ignored.length === 1 ? '' : 's'}">
+          <ul class="flex flex-wrap gap-x-4 gap-y-1.5 text-xs text-muted">
+            {#each ignored as m (m.stack)}
+              <li class="inline-flex items-center gap-1.5">
+                <span>{title(m.stack)}</span>
+                <button
+                  type="button"
+                  class="link text-xs"
+                  disabled={op.isPending}
+                  aria-label="Restore {title(m.stack)}"
+                  onclick={() => unignoreStack(m.stack)}
+                >
+                  Restore
+                </button>
+              </li>
+            {/each}
+          </ul>
+        </Disclosure>
+      </div>
+    {/if}
+
+    {#if backups.data && list.length === 0}
+      <div class="flex flex-col items-center px-2 py-10 text-center sm:py-14">
+        <Archive class="size-7 text-muted" aria-hidden="true" />
+        <h2 class="mt-3 text-lg font-semibold">Set up your first Backup</h2>
+        <p class="mt-1 text-muted">Copy stack directories and Server Settings to off-host storage on a schedule.</p>
+        <ol
+          class="mt-6 grid w-full max-w-3xl grid-cols-1 divide-y divide-line overflow-hidden rounded-lg border border-line bg-surface text-left sm:grid-cols-3 sm:divide-x sm:divide-y-0"
+        >
+          <li class="p-4 sm:p-5">
+            <Database class="size-4 text-muted" aria-hidden="true" />
+            <h3 class="mt-2.5 font-semibold">1. Add a destination</h3>
+            <p class="mt-1 text-muted">Connect a restic repository, S3 bucket, or rclone remote.</p>
+          </li>
+          <li class="p-4 sm:p-5">
+            <ListChecks class="size-4 text-muted" aria-hidden="true" />
+            <h3 class="mt-2.5 font-semibold">2. Pick what to copy</h3>
+            <p class="mt-1 text-muted">Select stack directories, custom paths, and Server Settings.</p>
+          </li>
+          <li class="p-4 sm:p-5">
+            <Clock class="size-4 text-muted" aria-hidden="true" />
+            <h3 class="mt-2.5 font-semibold">3. Schedule and verify</h3>
+            <p class="mt-1 text-muted">Backups run automatically with weekly repository integrity checks.</p>
+          </li>
+        </ol>
+        <div class="mt-6 flex flex-wrap items-center justify-center gap-3">
+          {#if dests.length === 0}
+            <button type="button" class="btn btn-primary" onclick={() => (destForm = { destination: null })}>
+              Add Destination
+            </button>
+            <button
+              type="button"
+              class="link cursor-pointer px-2 py-1 font-medium"
+              onclick={() => selectTab("destinations")}
+            >
+              View Destinations
+            </button>
           {:else}
-            <tr><td colspan="7" class="px-3 py-3 text-muted">Loading…</td></tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-  {/if}
-</section>
+            <button
+              type="button"
+              class="btn btn-primary"
+              onclick={() => (form = { backup: null, preselect: missing.map((m) => m.stack) })}
+            >
+              Add Backup
+            </button>
+            <button type="button" class="btn" onclick={() => (destForm = { destination: null })}>
+              Add Destination
+            </button>
+          {/if}
+        </div>
+      </div>
+    {:else if list.length > 0}
+      <div class="relative mt-4 overflow-x-auto rounded-lg border border-line bg-surface">
+        <table class="w-full border-collapse text-left md:min-w-[760px]">
+          <thead>
+            <tr class="border-b border-line bg-sunken">
+              <th scope="col" class="label px-3 py-2">Backup</th>
+              <th scope="col" class="label px-3 py-2 max-sm:hidden">
+                <Help label="Last 14 Days">
+                  One mark per day, for its latest run. A full green bar is a good run, a shorter amber bar a partly failed or stopped one, a short red
+                  bar a failed one, a pulsing bar one in progress, an empty one a day without a run. A mark opens that day's run.
+                </Help>
+              </th>
+              <th scope="col" class="label px-3 py-2 max-sm:hidden">Last Run</th>
+              <th scope="col" class="label px-3 py-2 max-md:hidden">Next Run</th>
+              <th scope="col" class="label px-3 py-2 max-md:hidden">Schedule</th>
+              <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each list as b (b.id)}
+              {@const st = backupState(b)}
+              {@const last = b.last_run}
+              {@const days = dayMarks(b.recent_runs)}
+              {@const problems = setupProblems(b)}
+              <tr class="border-b border-line align-top last:border-0">
+                <td class="px-3 py-2.5">
+                  <a class="link" href="/backups/{b.id}">{b.name}</a>
+                  {#each problems as p (p)}<div class="text-xs text-warn">{p}</div>{/each}
+                  <!-- On a phone the strip and the state sit under the name. -->
+                  <div class="mt-2 flex flex-col items-start gap-1.5 sm:hidden">
+                    <RunStrip {days} href={runHref(b)} name={b.name} />
+                    <Pill tone={st.tone}>{st.label}</Pill>
+                    {#if b.running && last}
+                      <LiveProgress runId={last.id} />
+                    {:else if last}
+                      {@render lastRun(last)}
+                      {#if last.error && last.result !== "cancelled" && st.tone !== "ok" && st.tone !== "idle"}<div class="text-xs break-words text-bad">{last.error}</div>{/if}
+                    {/if}
+                  </div>
+                  <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 text-xs">
+                    {#if b.destinations.length > 0}
+                      <dt class="text-muted">Destinations</dt>
+                      <dd class="min-w-0 break-words">{goesTo(b)}</dd>
+                    {/if}
+                    <dt class="text-muted md:hidden">Next Run</dt>
+                    <dd class="md:hidden" title={stamp(b.next_run)}>{b.next_run ? ago(b.next_run) : "–"}</dd>
+                    <dt class="text-muted md:hidden">Schedule</dt>
+                    <dd class="md:hidden"><Schedule cron={b.schedule} /></dd>
+                  </dl>
+                </td>
+                <td class="px-3 py-2.5 max-sm:hidden"><RunStrip {days} href={runHref(b)} name={b.name} /></td>
+                <td class="px-3 py-2.5 max-sm:hidden">
+                  <Pill tone={st.tone}>{st.label}</Pill>
+                  {#if b.running && last}
+                    <LiveProgress runId={last.id} />
+                  {:else if last}
+                    {@render lastRun(last)}
+                    {#if last.error && last.result !== "cancelled" && st.tone !== "ok" && st.tone !== "idle"}
+                      <div class="mt-1 max-w-64 text-xs break-words text-bad">{last.error}</div>
+                    {/if}
+                  {/if}
+                </td>
+                <td class="px-3 py-2.5 whitespace-nowrap max-md:hidden" title={stamp(b.next_run)}>{b.next_run ? ago(b.next_run) : "–"}</td>
+                <td class="px-3 py-2.5 max-md:hidden"><Schedule cron={b.schedule} /></td>
+                <td class="w-px px-3 py-2.5 whitespace-nowrap">
+                  <div class="flex flex-nowrap items-center justify-end gap-1.5 sm:gap-2">
+                    <button
+                      type="button"
+                      role="switch"
+                      aria-checked={b.enabled}
+                      aria-label="{b.name} enabled"
+                      disabled={op.isPending}
+                      onclick={() => setEnabled(b, !b.enabled)}
+                      class="relative h-4 w-7 shrink-0 rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50 {b.enabled ? 'bg-accent' : 'bg-line'}"
+                    >
+                      <span aria-hidden="true" class="absolute top-0.5 size-3 rounded-full bg-surface transition-[left] {b.enabled ? 'left-3.5' : 'left-0.5'}"></span>
+                    </button>
+                    {#if busy(b)}
+                      <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => askStop(b)}>{b.previewing ? "Stop Preview" : "Stop Run"}</button>
+                    {:else}
+                      <button type="button" class="btn btn-sm whitespace-nowrap" disabled={op.isPending} onclick={() => runNow(b)}>Run Now</button>
+                    {/if}
+                    <RowMenu
+                      name={b.name}
+                      items={[
+                        { label: "Edit Backup", onSelect: () => (form = { backup: b, preselect: [] }) },
+                        { label: "Preview Run", disabled: busy(b) || !canPreview(b), onSelect: () => preview(b) },
+                        { label: "Delete Backup", danger: true, disabled: busy(b), onSelect: () => askDeleteBackup(b) },
+                      ]}
+                    />
+                  </div>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {:else if !backups.error}
+      <p class="mt-4 text-muted">Loading…</p>
+    {/if}
+  </div>
+{:else if activeTab === "destinations"}
+  <div id="panel-destinations" role="tabpanel" aria-labelledby="tab-destinations">
+    {#if destinations.error}
+      <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(destinations.error)}</p>
+    {/if}
+    {#if destinations.data && dests.length === 0}
+      <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
+        <p>No destinations configured.</p>
+        <button type="button" class="btn btn-sm" onclick={() => (destForm = { destination: null })}>Add Destination</button>
+      </div>
+    {:else if dests.length > 0}
+      <div class="relative mt-4 overflow-x-auto rounded-lg border border-line bg-surface">
+        <table class="w-full border-collapse text-left md:min-w-[760px]">
+          <thead>
+            <tr class="border-b border-line bg-sunken">
+              <th scope="col" class="label px-3 py-2">Destination</th>
+              <th scope="col" class="label px-3 py-2 max-md:hidden">Kind</th>
+              <th scope="col" class="label px-3 py-2">State</th>
+              <th scope="col" class="label px-3 py-2 max-md:hidden">Where</th>
+              <th scope="col" class="label px-3 py-2 max-md:hidden">Retention</th>
+              <th scope="col" class="label px-3 py-2 max-md:hidden">Used By</th>
+              <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each dests as d (d.id)}
+              {@const t = tests[d.id]}
+              {@const st = destinationState(d, t)}
+              <tr class="border-b border-line align-top last:border-0">
+                <td class="px-3 py-2.5 max-md:w-full max-md:max-w-0">
+                  {#if d.kind === "restic"}
+                    <a class="link" href="/backups/destinations/{d.id}">{d.name}</a>
+                  {:else}
+                    {d.name}
+                  {/if}
+                  {#if d.kind === "restic" && !d.password_confirmed}<div class="text-xs text-warn">The recovery kit is not saved.</div>{/if}
+                  <!-- Contents and Last Check sit under the name; on a phone the rest join them. -->
+                  <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs {d.kind !== 'restic' ? 'md:hidden' : ''}">
+                    <dt class="text-muted md:hidden">Kind</dt>
+                    <dd class="md:hidden">
+                      {KIND_LABEL[d.kind]}
+                      {#if d.kind === "s3"}<span class="block text-muted">Cannot be restored</span>{/if}
+                    </dd>
+                    {#if d.kind === "restic" && d.summary}
+                      <dt class="text-muted">Contents</dt>
+                      <dd>{@render destSummary(d)}</dd>
+                    {/if}
+                    <dt class="text-muted md:hidden">Where</dt>
+                    <dd class="truncate md:hidden" title={destinationWhere(d)}>{destinationWhere(d)}</dd>
+                    <dt class="text-muted md:hidden">Retention</dt>
+                    <dd class="md:hidden">{@render retention(d)}</dd>
+                    {#if d.kind === "restic"}
+                      <dt class="text-muted">
+                        <Help label="Last Check">
+                          Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
+                        </Help>
+                      </dt>
+                      <dd>{@render lastCheck(d)}</dd>
+                    {/if}
+                    {#if d.used_by.length > 0}
+                      <dt class="text-muted md:hidden">Used By</dt>
+                      <dd class="flex flex-wrap gap-1 md:hidden">{@render backupChips(d.used_by)}</dd>
+                    {/if}
+                  </dl>
+                </td>
+                <td class="px-3 py-2.5 whitespace-nowrap max-md:hidden">
+                  {KIND_LABEL[d.kind]}
+                  {#if d.kind === "s3"}<div class="text-xs text-muted">Cannot be restored</div>{/if}
+                </td>
+                <td class="px-3 py-2.5">
+                  <Pill tone={st.tone}>{st.label}</Pill>
+                  {#if t && t !== "running"}<div role="status" class="mt-1 max-w-64 text-xs break-words {t.ok ? 'text-muted' : 'text-bad'}">{t.detail}</div>{/if}
+                </td>
+                <td class="px-3 py-2.5 max-md:hidden">
+                  <span class="block max-w-md truncate xl:max-w-xl" title={destinationWhere(d)}>{destinationWhere(d)}</span>
+                </td>
+                <td class="px-3 py-2.5 max-md:hidden">{@render retention(d)}</td>
+                <td class="px-3 py-2.5 max-md:hidden">
+                  {#if d.used_by.length > 0}
+                    <div class="flex flex-wrap gap-1">{@render backupChips(d.used_by)}</div>
+                  {:else}
+                    <span class="text-muted">–</span>
+                  {/if}
+                </td>
+                <td class="w-px px-3 py-2.5 whitespace-nowrap">
+                  <div class="flex flex-nowrap items-center justify-end gap-2">
+                    {#if d.kind === "restic"}
+                      <a class="btn btn-sm whitespace-nowrap" href="/backups/destinations/{d.id}">Browse Backups</a>
+                    {:else}
+                      <button type="button" class="btn btn-sm whitespace-nowrap" onclick={() => (destForm = { destination: d })}>Edit Destination</button>
+                    {/if}
+                    <RowMenu
+                      name={d.name}
+                      items={[
+                        ...(d.kind === "restic" ? [{ label: "Edit Destination", onSelect: () => (destForm = { destination: d }) }] : []),
+                        { label: "Test Destination", disabled: t === "running", onSelect: () => void test(d) },
+                        ...(d.kind === "restic"
+                          ? [
+                              {
+                                label: "Restore Stacks",
+                                disabled: latestRestore?.result === "running" || op.isPending,
+                                title: latestRestore?.result === "running" ? "Another restore is running." : undefined,
+                                onSelect: () => (restoreDest = d),
+                              },
+                              {
+                                label: "Refresh Summary",
+                                disabled: op.isPending,
+                                onSelect: () => refreshDestSummary(d),
+                              },
+                              {
+                                label: "Check Repository",
+                                disabled: !d.password_confirmed || d.last_check?.result === "running" || op.isPending,
+                                title: !d.password_confirmed ? "Confirm the recovery kit first." : undefined,
+                                onSelect: () => checkDest(d),
+                              },
+                              {
+                                label: d.password_confirmed ? "Recovery Kit" : "Save Recovery Kit",
+                                onSelect: () => (password = { destination: d, generated: "", recoveryKit: "" }),
+                              },
+                              { label: "Change Password", onSelect: () => (changePassword = d) },
+                            ]
+                          : []),
+                        { label: "Duplicate Destination", disabled: op.isPending, onSelect: () => duplicate(d) },
+                        {
+                          label: "Remove Destination",
+                          danger: true,
+                          disabled: d.used_by.length > 0,
+                          title: d.used_by.length > 0 ? "Backups use this destination." : undefined,
+                          onSelect: () => askDeleteDestination(d),
+                        },
+                      ]}
+                    />
+                  </div>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {:else if !destinations.error}
+      <p class="mt-4 text-muted">Loading…</p>
+    {/if}
+  </div>
+{:else}
+  <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="mx-auto mt-5 w-full max-w-4xl">
+    {#if settings.error}
+      <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(settings.error)}</p>
+    {:else if settings.data}
+      {#key JSON.stringify(settings.data)}
+        <BackupSettingsCard settings={settings.data} onSaved={onSettingsSaved} />
+      {/key}
+    {:else}
+      <p class="text-muted">Loading…</p>
+    {/if}
+  </div>
+{/if}
 
 {#if form}
   {#key form}
@@ -692,6 +868,7 @@
     onStarted={() => {
       restoreDest = null;
       dismissedRestoreId = 0;
+      selectTab("backups");
       void markStale(client, "backups", "stacks");
     }}
     onClose={() => (restoreDest = null)}
