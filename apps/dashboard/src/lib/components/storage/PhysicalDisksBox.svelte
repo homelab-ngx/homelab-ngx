@@ -72,7 +72,7 @@
           <tr class="border-b border-line">
             <th scope="col" class="label px-3 py-2">Device</th>
             <th scope="col" class="label px-3 py-2 max-sm:hidden">Model</th>
-            <th scope="col" class="label px-3 py-2">
+            <th scope="col" class="label px-3 py-2 max-sm:hidden">
               <Help label="Array & Role">The array a disk belongs to, and its tier on a mixed Cache and HDD Pool.</Help>
             </th>
             <th scope="col" class="label px-3 py-2">Health</th>
@@ -82,8 +82,8 @@
               <Help label="Bad Sectors">Spots that stopped reading reliably. A few can be harmless; a growing number means the disk is wearing out.</Help>
             </th>
             {#if hasDiskUsage}<th scope="col" class="label px-3 py-2 text-right max-md:hidden">Used</th>{/if}
-            <th scope="col" class="label px-3 py-2 text-right">Size</th>
-            <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
+            <th scope="col" class="label px-3 py-2 text-right max-sm:hidden">Size</th>
+            <th scope="col" class="w-10 px-3 py-2"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -97,12 +97,24 @@
             {@const modelText = d.parent ? `Partition of ${d.parent}` : d.friendly_name || d.model || ""}
             {@const items = rowMenu(pool, d)}
             <tr class="border-b border-line last:border-0">
-              <td class="px-3 py-2">
-                <span>{d.name}</span>
-                <span class="ml-1.5 text-xs text-muted">{kindWord(d)}</span>
+              <td class="px-3 py-2.5 align-middle">
+                <div class="flex flex-wrap items-baseline gap-x-1.5">
+                  <span class="font-medium">{d.name}</span>
+                  <span class="text-xs text-muted">{kindWord(d)}</span>
+                </div>
                 {#if modelText}
-                  <div class="text-xs text-muted sm:hidden">{modelText}</div>
+                  <div class="mt-0.5 text-xs text-muted sm:hidden">{modelText}</div>
                 {/if}
+                <div class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted sm:hidden">
+                  {#if pool}
+                    <span class="font-medium text-fg">{pool.label}</span>
+                    {#if roleWord[tierRole]}<span>{roleWord[tierRole]}</span>{/if}
+                  {:else}
+                    <span>Spare</span>
+                    {#if d.contents}<span class="text-warn">Holds {d.contents}</span>{/if}
+                  {/if}
+                  <span class="tabular-nums">{bytes(d.size)}</span>
+                </div>
               </td>
               <td class="px-3 py-2 max-sm:hidden">
                 <div class={modelText ? "" : "text-muted"}>{modelText || "–"}</div>
@@ -110,7 +122,7 @@
                   <div class="text-xs text-muted">{d.serial}</div>
                 {/if}
               </td>
-              <td class="px-3 py-2">
+              <td class="px-3 py-2 max-sm:hidden">
                 {#if pool}
                   <div>
                     <span>{pool.label}</span>
@@ -155,8 +167,8 @@
                   {/if}
                 </td>
               {/if}
-              <td class="px-3 py-2 text-right whitespace-nowrap">{bytes(d.size)}</td>
-              <td class="px-3 py-2 text-right">
+              <td class="px-3 py-2 text-right whitespace-nowrap max-sm:hidden">{bytes(d.size)}</td>
+              <td class="w-10 px-3 py-2 text-right align-middle">
                 {#if items.length > 0}
                   <RowMenu name={d.name} {items} />
                 {/if}

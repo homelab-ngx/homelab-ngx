@@ -303,16 +303,16 @@
       {:else if lines.length === 0}
         <p class="p-4 text-xs text-muted">No lines{search ? ` matching "${search}"` : ""} from {label}.</p>
       {:else}
-        <table class="w-full min-w-[36rem] table-fixed border-collapse text-left tabular-nums sm:min-w-0">
+        <table class="w-full table-fixed border-collapse text-left tabular-nums">
           <thead class="sticky top-0 z-10 border-b border-line bg-sunken">
             <tr>
               <th scope="col" class="w-7 border-b border-line bg-sunken px-1 py-2">
                 <span class="sr-only">Expand</span>
               </th>
-              <th scope="col" class="label w-32 border-b border-line bg-sunken px-2.5 py-2 whitespace-nowrap sm:w-36">
+              <th scope="col" class="label w-32 border-b border-line bg-sunken px-2.5 py-2 whitespace-nowrap max-sm:hidden sm:w-36">
                 Timestamp
               </th>
-              <th scope="col" class="label w-18 border-b border-line bg-sunken px-2.5 py-2 whitespace-nowrap">
+              <th scope="col" class="label w-18 border-b border-line bg-sunken px-2.5 py-2 whitespace-nowrap max-sm:hidden">
                 Level
               </th>
               <th scope="col" class="label border-b border-line bg-sunken px-2.5 py-2">
@@ -352,13 +352,17 @@
                       </button>
                     {/if}
                   </td>
-                  <td class="w-32 px-2.5 py-1.5 font-mono text-xs leading-5 whitespace-nowrap text-muted sm:w-36">
+                  <td class="w-32 px-2.5 py-1.5 font-mono text-xs leading-5 whitespace-nowrap text-muted max-sm:hidden sm:w-36">
                     <time datetime={l.time} title={fullStamp(l.time)}>{clockTime(l.time, true)}</time>
                   </td>
-                  <td class="w-18 px-2.5 py-1.5 font-mono text-xs leading-5 whitespace-nowrap {lv.textCls}">
+                  <td class="w-18 px-2.5 py-1.5 font-mono text-xs leading-5 whitespace-nowrap max-sm:hidden {lv.textCls}">
                     {lv.word}
                   </td>
                   <td class="px-2.5 py-1.5 font-mono text-xs leading-5 text-fg">
+                    <div class="mb-0.5 flex items-baseline gap-2 sm:hidden" aria-hidden="true">
+                      <span class="text-muted">{clockTime(l.time, true)}</span>
+                      <span class={lv.textCls}>{lv.word}</span>
+                    </div>
                     {#if expandable}
                       <div class="flex min-w-0 items-baseline gap-1.5">
                         <span class="min-w-0 truncate">

@@ -267,8 +267,8 @@ describe("Storage page", () => {
     expect(screen.getByText("SN-HDD-1")).toBeTruthy();
     expect(screen.getByText("SN-SSD-1")).toBeTruthy();
     expect(screen.getByText("SN-SPARE-1")).toBeTruthy();
-    expect(screen.getByText("Fast disk")).toBeTruthy();
-    expect(screen.getByText("Storage disk")).toBeTruthy();
+    expect(screen.getAllByText("Fast disk").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Storage disk").length).toBeGreaterThan(0);
     expect(screen.getByText("OldPool")).toBeTruthy();
     expect(screen.getByText("Scratch")).toBeTruthy();
     expect(screen.getByText("usb")).toBeTruthy();

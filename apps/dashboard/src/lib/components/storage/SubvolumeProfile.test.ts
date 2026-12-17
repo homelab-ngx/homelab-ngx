@@ -159,7 +159,7 @@ describe("PoolBox stats and PhysicalDisksBox disk details", () => {
     expect(screen.getByText(/920 GB/)).toBeTruthy();
     expect(screen.getByText("· 92%")).toBeTruthy();
     expect(screen.getByText("SN-SPARE")).toBeTruthy();
-    expect(screen.getByText("Spare")).toBeTruthy();
+    expect(screen.getAllByText("Spare").length).toBeGreaterThan(0);
 
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for sdb" }), { key: "Enter" });
     await fireEvent.click(await screen.findByRole("menuitem", { name: "Remove Disk" }));
