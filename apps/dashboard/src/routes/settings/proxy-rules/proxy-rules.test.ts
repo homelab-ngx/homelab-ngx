@@ -20,12 +20,13 @@ const settings = (
   managed: "image" | "nixos" = "image",
   tunnel: HostSettings["tunnel"] = { enabled: false, credentials_set: false, dns_managed: false },
   signin: HostSettings["signin"] = { enabled: false, provider_route_id: 0, client_secret_set: false, gate_label: "", callback_urls: [] },
+  domainsOverride?: HostSettings["domain"]["domains"],
 ): HostSettings =>
   ({
     managed,
     domain: {
       dashboard_label: "homelab",
-      domains: [
+      domains: domainsOverride ?? [
         { name: "home.example.com", dns_provider: "cloudflare", dns_credentials_set: true },
         { name: "extra.example.net", dns_provider: "", dns_credentials_set: false },
       ],
@@ -99,11 +100,12 @@ function setupClient(
   tunnel?: HostSettings["tunnel"],
   tunnelStatus?: TunnelStatus,
   signin?: HostSettings["signin"],
+  domainsOverride?: HostSettings["domain"]["domains"],
 ) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(keys.routes, initialRoutes);
   client.setQueryData(keys.stacks, stacks);
-  client.setQueryData(keys.host.settings, settings(managed, tunnel, signin));
+  client.setQueryData(keys.host.settings, settings(managed, tunnel, signin, domainsOverride));
   if (tunnelStatus) client.setQueryData(keys.host.tunnelStatus, tunnelStatus);
   return client;
 }
@@ -469,5 +471,93 @@ describe("Proxy Rules page", () => {
     const sw = screen.getByRole("switch", { name: "Require sign-in for photos.home.example.com" });
     expect((sw as HTMLButtonElement).disabled).toBe(true);
     expect(sw.getAttribute("title")).toBe("Set up a sign-in provider in Settings first.");
+  });
+
+  it("splits manual and stack proxy rules into separate sections", () => {
+    const manualRoute: HostRoute = {
+      id: 3,
+      label: "pics",
+      domain: "extra.example.net",
+      host: "pics.extra.example.net",
+      stack: "immich",
+      port: 2283,
+      suggestion: "none",
+      serving: true,
+      publish: false,
+      public: false,
+      require_signin: false,
+      created_at: 2,
+      updated_at: 2,
+    };
+
+    render(ProxyRulesPageHarness, { props: { client: setupClient("image", [manualRoute, ...routesData]) } });
+
+    const customSection = screen.getByRole("region", { name: "Custom Proxy Rules" });
+    const stackSection = screen.getByRole("region", { name: "Stack Proxy Rules" });
+
+    expect(within(customSection).getByRole("link", { name: "pics.extra.example.net" })).toBeTruthy();
+    expect(within(customSection).getByRole("button", { name: "Add Proxy Rule" })).toBeTruthy();
+    expect(within(customSection).queryByRole("link", { name: "photos.home.example.com" })).toBeNull();
+    expect(within(customSection).queryByRole("link", { name: "legacy.extra.example.net" })).toBeNull();
+    expect(within(customSection).queryByRole("columnheader", { name: "Source" })).toBeNull();
+
+    expect(within(stackSection).getByRole("link", { name: "photos.home.example.com" })).toBeTruthy();
+    expect(within(stackSection).getByRole("link", { name: "legacy.extra.example.net" })).toBeTruthy();
+    expect(within(stackSection).queryByRole("link", { name: "pics.extra.example.net" })).toBeNull();
+    expect(within(stackSection).queryByRole("button", { name: "Add Proxy Rule" })).toBeNull();
+    expect(within(stackSection).getByRole("columnheader", { name: "Source" })).toBeTruthy();
+    expect(within(stackSection).getAllByText("No longer suggested").length).toBeGreaterThan(0);
+  });
+
+  it("omits the Source column in Stack Proxy Rules when no stack rule is removed", () => {
+    render(ProxyRulesPageHarness, { props: { client: setupClient("image", [routesData[0]!]) } });
+
+    const customSection = screen.getByRole("region", { name: "Custom Proxy Rules" });
+    const stackSection = screen.getByRole("region", { name: "Stack Proxy Rules" });
+
+    expect(within(customSection).getByText("No custom proxy rules.")).toBeTruthy();
+    expect(within(stackSection).getByRole("link", { name: "photos.home.example.com" })).toBeTruthy();
+    expect(within(stackSection).queryByRole("columnheader", { name: "Source" })).toBeNull();
+  });
+
+  it("shows quiet empty strips on a fresh host, with Set Up Domain only when no domains exist", () => {
+    render(ProxyRulesPageHarness, { props: { client: setupClient("image", []) } });
+
+    const customSection = screen.getByRole("region", { name: "Custom Proxy Rules" });
+    const stackSection = screen.getByRole("region", { name: "Stack Proxy Rules" });
+
+    expect(within(customSection).getByText("No custom proxy rules.")).toBeTruthy();
+    expect(within(stackSection).getByText("No stack proxy rules.")).toBeTruthy();
+    const addBtn = within(customSection).getByRole("button", { name: "Add Proxy Rule" }) as HTMLButtonElement;
+    expect(addBtn.disabled).toBe(false);
+    expect(screen.queryByRole("link", { name: "Set Up Domain" })).toBeNull();
+
+    cleanup();
+
+    render(ProxyRulesPageHarness, {
+      props: { client: setupClient("image", [], undefined, undefined, undefined, []) },
+    });
+
+    const emptyCustomSection = screen.getByRole("region", { name: "Custom Proxy Rules" });
+    const disabledAddBtn = within(emptyCustomSection).getByRole("button", { name: "Add Proxy Rule" }) as HTMLButtonElement;
+    expect(disabledAddBtn.disabled).toBe(true);
+    expect(disabledAddBtn.getAttribute("title")).toBe("Add a domain in Settings first.");
+    const setupLink = within(emptyCustomSection).getByRole("link", { name: "Set Up Domain" });
+    expect(setupLink.getAttribute("href")).toBe("/settings/domain");
+  });
+
+  it("applies ?stack=<name> filter across both sections", () => {
+    pageState.url = new URL("http://localhost/settings/proxy-rules?stack=immich");
+    render(ProxyRulesPageHarness, { props: { client: setupClient("image", routesData) } });
+
+    expect(screen.getByText(/1 proxy rule/)).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Show All" }).getAttribute("href")).toBe("/settings/proxy-rules");
+
+    const customSection = screen.getByRole("region", { name: "Custom Proxy Rules" });
+    const stackSection = screen.getByRole("region", { name: "Stack Proxy Rules" });
+
+    expect(within(customSection).getByText("No custom proxy rules target this stack.")).toBeTruthy();
+    expect(within(stackSection).getByRole("link", { name: "photos.home.example.com" })).toBeTruthy();
+    expect(within(stackSection).queryByRole("link", { name: "legacy.extra.example.net" })).toBeNull();
   });
 });
