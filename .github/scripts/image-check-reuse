@@ -10,7 +10,8 @@
 # A run of image-check.yml counts when it ran on main, passed, and its
 # image-check-record artifact says it checked the same commit, updated from
 # the same previous release, checked the same image ("self" or reused image
-# version), and covered the release's scope:
+# version; a core-only release also accepts "self" because its image key
+# matches the reused image), and covered the release's scope:
 #   fallback=true   the record ran every scenario and built the broken variant
 #   only=<list>     the record ran every scenario, or each one in the list
 #   neither         the record ran every scenario
@@ -67,10 +68,11 @@ for id in $ids; do
   rm -rf "$d"
   [ "$rsha" = "$sha" ] || continue
   [ "$rprev" = "$prev" ] || continue
-  [ "$rimage" = "$image" ] || continue
+  [ "$rimage" = "$image" ] || { [ "$image" != self ] && [ "$rimage" = self ]; } || continue
   covers "$ronly" "$rvariant" || continue
+  rimg_label=$([ "$rimage" = self ] && echo "own image" || echo "image $rimage")
   emit true "https://github.com/$repo/actions/runs/$id" \
-    "image check passed on ${sha:0:12} ($img_label), updating from ${prev:-no previous release}, ${ronly:-every scenario}"
+    "image check passed on ${sha:0:12} ($rimg_label), updating from ${prev:-no previous release}, ${ronly:-every scenario}"
   exit 0
 done
 emit false "" "no passed image check on main for ${sha:0:12} ($img_label) updating from ${prev:-no previous release} that covers this scope"

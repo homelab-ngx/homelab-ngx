@@ -264,7 +264,10 @@ When the key changed, the previous image has no `image-key`, or you pass
 `image=build` (`gh workflow run release.yml --ref main -f version=X.Y.Z -f image=build`),
 the job runs `make image` and the VM check. It uploads the installer, UKI,
 root, verity, manifest, core, `image` and `image-key`, and moves
-`/installer` to `X.Y.Z`.
+`/installer` to `X.Y.Z`. Use `image=build` on `release.yml` only to publish a
+new OS Image. To prove the step 11 fallback check without publishing an OS
+Image, run `image-check.yml` on main with `-f image=build` and an empty `only`
+input instead.
 
 `release-check-scope` and `full_check=true` apply to image releases only. By
 default an image release runs steps 1-10 and 14-19 (`ONLY=updates,under`),
@@ -290,11 +293,11 @@ force an image build.
 
 A release does not boot the VMs again when the image check already passed
 on main for the same commit, updating from the same previous release, on the
-same image (`self` for a new image or the reused image version), over at
-least the release's scope. The run's `image-check-record` artifact says what
-it checked (`.github/scripts/image-check-reuse`). The release still builds
-`X.Y.Z`, signs and uploads it. Pass `rerun_check=true` to run the check
-anyway.
+same image (`self` for a new OS Image, or the reused OS Image version or `self`
+for a Live Extension-only release), over at least the release's scope. The
+run's `image-check-record` artifact says what it checked
+(`.github/scripts/image-check-reuse`). The release still builds `X.Y.Z`, signs
+and uploads it. Pass `rerun_check=true` to run the check anyway.
 
 The **verify** workflow (`.github/workflows/verify.yml`) runs `make verify`
 on every push to main.

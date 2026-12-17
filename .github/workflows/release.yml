@@ -12,7 +12,8 @@
 #     and uploads /<version>/ with image and image-key, and moves /installer.
 # Nothing is uploaded or tagged when the check fails. The VM check is not run
 # again when image-check.yml already passed on main for this commit, previous
-# release, checked image and scope (.github/scripts/image-check-reuse);
+# release, checked image (a core-only release also reuses a full self-image
+# check on the same commit) and scope (.github/scripts/image-check-reuse);
 # rerun_check=true runs it anyway. The build, signature and upload always run.
 # Image runs on main also sync missing Arch snapshot packages and update the
 # build caches.
@@ -60,7 +61,7 @@ on:
         description: Version to release (X.Y.Z); builds, checks, uploads, tags and announces, or announces again if already uploaded
         required: true
       image:
-        description: Build a new image or reuse the newest published image when the image key matches (auto|build)
+        description: Build a new OS Image or reuse the newest published one when the image key matches (auto|build); use image-check.yml with image=build to test fallback without publishing an image
         type: choice
         options:
           - auto
