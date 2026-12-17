@@ -17,8 +17,8 @@
 </script>
 
 <HostCard
-  anchor="host"
-  title="Host"
+  flat
+  title="Host Identity"
   subtitle="Its name on the network, and its time zone."
   {readOnly}
   dirty={changed(draft, stored())}

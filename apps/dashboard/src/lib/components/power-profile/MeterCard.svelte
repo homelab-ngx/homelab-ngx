@@ -40,7 +40,7 @@
 </script>
 
 <HostCard
-  anchor="meter"
+  flat
   title="Power Meter"
   subtitle="A smart plug in Home Assistant."
   help="The daemon reads a power sensor from Home Assistant, such as the plug this host is plugged into, to show its draw at the wall. Create a long-lived access token on your Home Assistant profile page."

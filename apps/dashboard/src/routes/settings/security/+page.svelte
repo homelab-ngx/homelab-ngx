@@ -5,6 +5,7 @@
   import AuditProgress from "#lib/components/security/AuditProgress.svelte";
   import AuditReport from "#lib/components/security/AuditReport.svelte";
   import AuditsDialog from "#lib/components/security/AuditsDialog.svelte";
+  import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import { fetchAudit, fetchAudits, securityKeys } from "#lib/security.ts";
 
   const client = useQueryClient();
@@ -40,10 +41,7 @@
   const blocked = $derived(!assistantOn ? "Set up the assistant first." : running ? "An audit is running." : "");
 </script>
 
-<svelte:head><title>Security Audit · Settings · Homelab-ngx</title></svelte:head>
-
-<p class="text-muted">System /</p>
-<h1 class="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Security Audit</h1>
+<SettingsHead title="Security Audit" />
 
 <div class="mt-4 flex flex-wrap items-center gap-2">
   <button type="button" class="btn btn-primary" disabled={!!blocked || start.isPending} title={blocked || undefined} onclick={() => start.mutate()}>
@@ -52,7 +50,7 @@
   {#if (audits.data?.length ?? 0) > 1}
     <button type="button" class="btn" onclick={() => (past = true)}>View Past Audits</button>
   {/if}
-  {#if !assistantOn && assistant.data}<a class="link text-xs" href="/settings/assistant">Set Up the Assistant</a>{/if}
+  {#if !assistantOn && assistant.data}<a class="link text-xs" href="/settings/system#assistant">Set Up the Assistant</a>{/if}
 </div>
 
 <div class="mt-5 grid gap-4">

@@ -1,25 +1,20 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { markStale, poll } from "#lib/api/queries.ts";
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe } from "#lib/api/client.ts";
+  import { fetchAssistant, keys, markStale, poll } from "#lib/api/queries.ts";
+  import { session } from "#lib/auth.svelte.ts";
+  import AssistantForm from "#lib/components/AssistantForm.svelte";
+  import PasswordForm from "#lib/components/PasswordForm.svelte";
   import PowerDialog from "#lib/components/PowerDialog.svelte";
   import AppliedStatus from "#lib/components/host/AppliedStatus.svelte";
   import BasicsCard from "#lib/components/host/BasicsCard.svelte";
   import ClockCard from "#lib/components/host/ClockCard.svelte";
   import ConsoleCard from "#lib/components/host/ConsoleCard.svelte";
-  import CompareCard from "#lib/components/power-profile/CompareCard.svelte";
-  import IdleCard from "#lib/components/power-profile/IdleCard.svelte";
-  import MemoryCard from "#lib/components/memory-profile/MemoryCard.svelte";
-  import MeterCard from "#lib/components/power-profile/MeterCard.svelte";
-  import ProfileCard from "#lib/components/power-profile/ProfileCard.svelte";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import { clockTime } from "#lib/format.ts";
   import { fetchHostSettings, hostKeys, type HostSettings } from "#lib/host.ts";
   import { fetchPower, powerKey, type PowerAction } from "#lib/power.ts";
-  import { fetchPowerMeter, powerMeterKey, type PowerMeter } from "#lib/power-meter.ts";
-  import { fetchPowerProfile, powerProfileKey, type PowerProfileStatus } from "#lib/power-profile.ts";
-  import { fetchMemoryProfile, memoryProfileKey, type MemoryProfileStatus } from "#lib/memory-profile.ts";
 
   const client = useQueryClient();
 
@@ -31,38 +26,48 @@
     void markStale(client, "settings");
   }
 
+  const assistant = createQuery(() => ({ queryKey: keys.assistant, queryFn: fetchAssistant }));
+
   let scrolledFor = "";
   $effect(() => {
     const hash = page.url.hash.slice(1);
-    if (!hash || !h || scrolledFor === hash) return;
+    if (!hash || (!h && !assistant.data) || scrolledFor === hash) return;
     const target = document.getElementById(hash);
     if (target) {
       scrolledFor = hash;
-      target.scrollIntoView({ block: "start" });
+      target.scrollIntoView?.({ block: "start" });
     }
   });
 
-  // The idle figures cover the last minute; reading them again each minute keeps up.
-  const profileStatus = createQuery(() => ({ queryKey: powerProfileKey, queryFn: fetchPowerProfile, refetchInterval: poll.slow }));
-  const ps = $derived(profileStatus.data);
-  const profileSaved = (next: PowerProfileStatus) => {
-    client.setQueryData(powerProfileKey, next);
-    // A new profile starts new minutes in the comparison.
-    void markStale(client, "powerProfile");
+  let signOutError = $state("");
+  async function signOut() {
+    signOutError = "";
+    try {
+      await session.signOut();
+    } catch (e) {
+      signOutError = describe(e);
+    }
+  }
+
+  type Theme = "system" | "light" | "dark";
+  const readTheme = (): Theme => {
+    try {
+      return (localStorage.getItem("theme") as Theme | null) ?? "system";
+    } catch {
+      return "system";
+    }
   };
+  let theme = $state<Theme>(readTheme());
 
-  // Spare memory and zram move slowly; the slow poll keeps the figures current.
-  const memoryStatus = createQuery(() => ({ queryKey: memoryProfileKey, queryFn: fetchMemoryProfile, refetchInterval: poll.slow }));
-  const ms = $derived(memoryStatus.data);
-  const memorySaved = (next: MemoryProfileStatus) => client.setQueryData(memoryProfileKey, next);
-
-  // The plug reports every few seconds; its reading is live enough at 5 s.
-  const meter = createQuery(() => ({ queryKey: powerMeterKey, queryFn: fetchPowerMeter, refetchInterval: poll.live }));
-  const m = $derived(meter.data);
-  const meterSaved = (next: PowerMeter) => client.setQueryData(powerMeterKey, next);
-  async function idleOnly(on: boolean) {
-    if (!m) return;
-    meterSaved(await call<PowerMeter>(api.PUT("/system/power-meter", { body: { url: m.url, entity: m.entity, idle_only: on } })));
+  function setTheme(t: Theme) {
+    theme = t;
+    try {
+      localStorage.setItem("theme", t);
+    } catch {
+      // A private window: the choice lasts for this page only.
+    }
+    const dark = t === "dark" || (t === "system" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.classList.toggle("dark", dark);
   }
 
   const power = createQuery(() => ({ queryKey: powerKey, queryFn: fetchPower, refetchInterval: poll.normal }));
@@ -92,37 +97,73 @@
   <AppliedStatus settings={h} />
 {/if}
 
-<div class="mt-5 grid gap-4">
-  {#if h}
-    <!-- Keyed by the stored section: an Apply mounts the card afresh on the new values. -->
-    {#key JSON.stringify([h.host.hostname, h.host.timezone])}<BasicsCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
-    {#key JSON.stringify(h.time)}<ClockCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
-    {#key JSON.stringify(h.console)}<ConsoleCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
-  {:else if !host.error}
-    <p class="text-muted">Loading…</p>
-  {/if}
-
-  {#if profileStatus.error}
-    <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(profileStatus.error)}</p>
-  {:else if ps}
-    <!-- Keyed by the stored choice: an Apply mounts the card afresh on the new values. -->
-    {#key `${ps.profile} ${ps.governor}`}<ProfileCard current={ps} onSaved={profileSaved} />{/key}
-    <IdleCard current={ps} wall={m?.watts ?? null} />
-    {#if m}
-      {#key `${m.url} ${m.entity} ${m.has_token}`}<MeterCard current={m} onSaved={meterSaved} />{/key}
-      <CompareCard idleOnly={m.idle_only} metered={m.state !== "off"} onIdleOnly={idleOnly} />
+<div class="mt-6 divide-y divide-line">
+  <section id="host" class="scroll-mt-16 pb-8">
+    {#if h}
+      <!-- Keyed by the stored section: an Apply mounts the card afresh on the new values. -->
+      {#key JSON.stringify([h.host.hostname, h.host.timezone])}<BasicsCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
+    {:else if !host.error}
+      <p class="text-muted">Loading…</p>
     {/if}
+  </section>
+
+  <section id="account" class="scroll-mt-16 py-8" aria-labelledby="account-h">
+    <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+      <div class="min-w-0">
+        <h2 id="account-h" class="text-base font-semibold tracking-tight md:text-lg">Account</h2>
+        <p class="mt-1 text-xs text-muted">Browser theme, session sign-out, and the dashboard password.</p>
+      </div>
+      <button type="button" class="btn" onclick={signOut}>Sign Out</button>
+    </div>
+
+    <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
+      <span id="theme-h" class="text-muted">Theme</span>
+      <span class="flex overflow-hidden rounded-md border border-line" role="radiogroup" aria-labelledby="theme-h">
+        {#each ["system", "light", "dark"] as const as t (t)}
+          <button
+            type="button"
+            role="radio"
+            aria-checked={theme === t}
+            class="px-2.5 py-1 not-first:border-l not-first:border-line hover:bg-sunken focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent aria-checked:bg-accent-soft aria-checked:text-accent"
+            onclick={() => setTheme(t)}
+          >
+            {t[0]!.toUpperCase() + t.slice(1)}
+          </button>
+        {/each}
+      </span>
+    </div>
+    {#if signOutError}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{signOutError}</p>{/if}
+
+    <div class="mt-4">
+      <PasswordForm />
+    </div>
+  </section>
+
+  {#if h}
+    <section id="clock" class="scroll-mt-16 py-8">
+      {#key JSON.stringify(h.time)}<ClockCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
+    </section>
+
+    <section id="console" class="scroll-mt-16 py-8">
+      {#key JSON.stringify(h.console)}<ConsoleCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
+    </section>
   {/if}
 
-  {#if memoryStatus.error}
-    <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(memoryStatus.error)}</p>
-  {:else if ms}
-    <!-- Keyed by the stored choice: an Apply mounts the card afresh on the new value. -->
-    {#key ms.profile}<MemoryCard current={ms} onSaved={memorySaved} />{/key}
-  {/if}
+  <section id="assistant" class="scroll-mt-16 py-8" aria-labelledby="assistant-h">
+    <h2 id="assistant-h" class="text-base font-semibold tracking-tight md:text-lg">Assistant</h2>
+    <p class="mt-1 text-xs text-muted">Optional language model for the stack editor, log questions, and security audits.</p>
+    {#if assistant.error}
+      <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(assistant.error)}</p>
+    {:else if assistant.data}
+      <AssistantForm current={assistant.data} />
+    {:else}
+      <p class="mt-4 text-muted">Loading…</p>
+    {/if}
+  </section>
 
-  <section id="power" class="card scroll-mt-16" aria-labelledby="power-h">
-    <h2 id="power-h" class="font-semibold">Power</h2>
+  <section id="power" class="scroll-mt-16 pt-8" aria-labelledby="power-h">
+    <h2 id="power-h" class="text-base font-semibold tracking-tight md:text-lg">Power Actions</h2>
+    <p class="mt-1 text-xs text-muted">Stop running stacks cleanly, unmount arrays, and reboot or shut down the host.</p>
     {#if powerError}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{powerError}</p>{/if}
     {#if deferred}
       <p role="status" class="mt-3 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
@@ -140,7 +181,7 @@
         <button type="button" class="btn btn-sm" disabled={cancel.isPending} onclick={() => cancel.mutate()}>{scheduled.action === "reboot" ? "Cancel Reboot" : "Cancel Shutdown"}</button>
       </p>
     {/if}
-    <div class="mt-3 flex flex-wrap gap-2">
+    <div class="mt-4 flex flex-wrap gap-2">
       <button type="button" class="btn" onclick={() => (action = "reboot")}>Reboot Host</button>
       <button type="button" class="btn" onclick={() => (action = "poweroff")}>Shut Down Host</button>
     </div>

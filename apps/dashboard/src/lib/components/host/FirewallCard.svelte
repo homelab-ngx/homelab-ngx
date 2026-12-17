@@ -18,6 +18,8 @@
 </script>
 
 <HostCard
+  flat
+  title="Firewall"
   subtitle="Inbound ports open to the host, besides the built-in ones."
   {readOnly}
   dirty={changed(rows, stored())}

@@ -18,13 +18,13 @@
 </script>
 
 <!-- Host SSH deploy key and per-stack keys used for private stack repositories. -->
-<section id="stack-keys" class="card scroll-mt-16" aria-labelledby="stack-keys-h">
-  <h2 id="stack-keys-h" class="font-semibold">
+<section id="stack-keys" class="scroll-mt-16 border-t border-line/60 pt-6" aria-labelledby="stack-keys-h">
+  <h3 id="stack-keys-h" class="font-semibold">
     <Help label="Private Stack Repositories">
       This host fetches private stack repositories over SSH with its own read-only deploy key. Adding this key to a user or
       machine account covers every repository that account reaches, with that account's permissions.
     </Help>
-  </h2>
+  </h3>
   <p class="mt-1 text-xs text-muted">Add it to each repository as a deploy key, or to a user or machine account.</p>
   <p class="mt-1 text-xs text-muted">An account key grants read access to every repository that account reaches.</p>
 
@@ -47,8 +47,8 @@
 
     {#if data.stacks.length > 0}
       <div class="mt-4">
-        <h3 class="label">Per-Stack Keys</h3>
-        <div class="mt-2 overflow-x-auto rounded-lg border border-line">
+        <h4 class="label">Per-Stack Keys</h4>
+        <div class="mt-2 overflow-x-auto rounded-lg border border-line bg-surface">
           <table class="w-full text-left">
             <thead>
               <tr class="border-b border-line bg-sunken">

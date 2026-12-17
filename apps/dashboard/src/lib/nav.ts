@@ -18,8 +18,6 @@ export const NAV: NavItem[] = [
 /** The sidebar item a path highlights. */
 export function current(pathname: string): string {
   if (pathname === "/") return "/";
-  if (pathname === "/settings/storage" || pathname.startsWith("/settings/storage/")) return "/storage";
-  if (pathname === "/settings/backups" || pathname.startsWith("/settings/backups/")) return "/backups";
   for (const s of SECTIONS) {
     const tile = s.tiles.find((t) => pathname === t.href || pathname.startsWith(`${t.href}/`));
     if (tile) return tile.href;

@@ -403,7 +403,7 @@
       </span>
     {/if}
     {#if assistant.data && !assistantOn}
-      <a class="link ml-auto" href="/settings/assistant">Set Up Assistant</a>
+      <a class="link ml-auto" href="/settings/system#assistant">Set Up Assistant</a>
     {/if}
   </div>
 </div>

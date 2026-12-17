@@ -35,16 +35,16 @@
   </ul>
 {/snippet}
 
-<section id="idle" class="card scroll-mt-16" aria-labelledby="{id}-h">
+<section id="idle" class="scroll-mt-16" aria-labelledby="{id}-h">
   <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
     <div class="min-w-0">
-      <h3 id="{id}-h" class="font-semibold">
+      <h2 id="{id}-h" class="text-base font-semibold tracking-tight md:text-lg">
         <Help label="Idle">
           Where the CPU spent the last minute. A deeper state saves more and takes longer to wake. The package reaches a deep state only when every core
           and device sleeps.
         </Help>
-      </h3>
-      <p class="mt-0.5 text-xs text-muted">The last {Math.round(idle.window_seconds)} s</p>
+      </h2>
+      <p class="mt-1 text-xs text-muted">The last {Math.round(idle.window_seconds)} s</p>
     </div>
     {#if wall !== null || idle.watts !== null}
       <div class="pt-0.5 text-right">
@@ -71,7 +71,7 @@
       <Help label="Awake">Devices that keep the package out of deeper states, and the profile that lets them sleep.</Help>
     </h4>
     {#if current.blockers.length}
-      <div class="hidden overflow-x-auto rounded-md border border-line sm:block">
+      <div class="hidden overflow-x-auto rounded-lg border border-line bg-surface sm:block">
         <table class="w-full border-collapse text-left">
           <thead>
             <tr class="border-b border-line bg-sunken">
@@ -101,7 +101,7 @@
       <ul class="grid gap-2 sm:hidden">
         {#each current.blockers as b (b.kind + b.device)}
           {@const fix = b.kind === "aspm_wired" ? `Wired Cards: ${b.driver}` : profileLabel(b.fix)}
-          <li class="rounded-md border border-line px-3 py-2">
+          <li class="rounded-md border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
               <span class="min-w-0 truncate font-medium" title={blockerName(b)}>{blockerName(b)}</span>
               <Pill tone="warn">awake</Pill>

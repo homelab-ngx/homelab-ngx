@@ -40,15 +40,15 @@
   }
 </script>
 
-<section id="compare" class="card scroll-mt-16" aria-labelledby="{id}-h">
+<section id="compare" class="scroll-mt-16" aria-labelledby="{id}-h">
   <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
     <div class="min-w-0">
-      <h3 id="{id}-h" class="font-semibold">
+      <h2 id="{id}-h" class="text-base font-semibold tracking-tight md:text-lg">
         <Help label="Compare">
           Average power under each profile, from the stored minutes. Idle only counts minutes with CPU usage under 5%, so a busy hour does not decide it.
         </Help>
-      </h3>
-      <p class="mt-0.5 text-xs text-muted">Average draw per profile</p>
+      </h2>
+      <p class="mt-1 text-xs text-muted">Average draw per profile</p>
     </div>
     <div class="flex flex-wrap items-center gap-3">
       <span class="flex items-center gap-2">
@@ -65,28 +65,30 @@
   {#if profiles.error}
     <p role="alert" class="mt-3 text-bad">{describe(profiles.error)}</p>
   {:else if rows.length}
-    <table class="mt-3 w-full text-left {profiles.isPlaceholderData ? 'opacity-60' : ''}">
-      <thead>
-        <tr>
-          <th class="label py-1 pr-3">Profile</th>
-          <th class="label py-1 pr-3 text-right">Time</th>
-          {#if metered}<th class="label py-1 pr-3 text-right">Wall</th>{/if}
-          <th class="label py-1 pr-3 text-right">CPU</th>
-          <th class="label py-1 text-right">Change from Balanced</th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each rows as r (r.name)}
-          <tr class="border-t border-line">
-            <td class="py-1.5 pr-3">{r.name}</td>
-            <td class="py-1.5 pr-3 text-right tabular-nums">{r.time}</td>
-            {#if metered}<td class="py-1.5 pr-3 text-right tabular-nums">{r.wall}</td>{/if}
-            <td class="py-1.5 pr-3 text-right tabular-nums">{r.cpu}</td>
-            <td class="py-1.5 text-right tabular-nums">{r.delta}</td>
+    <div class="mt-3 overflow-x-auto rounded-lg border border-line bg-surface">
+      <table class="w-full border-collapse text-left {profiles.isPlaceholderData ? 'opacity-60' : ''}">
+        <thead>
+          <tr class="border-b border-line bg-sunken">
+            <th class="label px-3 py-2">Profile</th>
+            <th class="label px-3 py-2 text-right">Time</th>
+            {#if metered}<th class="label px-3 py-2 text-right">Wall</th>{/if}
+            <th class="label px-3 py-2 text-right">CPU</th>
+            <th class="label px-3 py-2 text-right">Change from Balanced</th>
           </tr>
-        {/each}
-      </tbody>
-    </table>
+        </thead>
+        <tbody>
+          {#each rows as r (r.name)}
+            <tr class="border-t border-line first:border-t-0">
+              <td class="px-3 py-2">{r.name}</td>
+              <td class="px-3 py-2 text-right tabular-nums">{r.time}</td>
+              {#if metered}<td class="px-3 py-2 text-right tabular-nums">{r.wall}</td>{/if}
+              <td class="px-3 py-2 text-right tabular-nums">{r.cpu}</td>
+              <td class="px-3 py-2 text-right tabular-nums">{r.delta}</td>
+            </tr>
+          {/each}
+        </tbody>
+      </table>
+    </div>
   {:else if !profiles.isPending}
     <p class="mt-3 text-muted">No power readings are stored yet.</p>
   {/if}

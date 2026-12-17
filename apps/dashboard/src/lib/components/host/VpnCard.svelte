@@ -100,6 +100,8 @@
 </script>
 
 <HostCard
+  flat
+  title="WireGuard VPN"
   subtitle="A VPN server for devices away from home."
   {readOnly}
   {dirty}

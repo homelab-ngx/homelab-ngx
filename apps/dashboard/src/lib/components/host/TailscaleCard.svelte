@@ -1,5 +1,6 @@
 <script lang="ts">
-    import { untrack } from "svelte";
+  import type { Snippet } from "svelte";
+  import { untrack } from "svelte";
   import { api, call } from "#lib/api/client.ts";
   import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
@@ -27,8 +28,22 @@
     loginPending?: boolean;
     loginError?: string;
     onLogin?: (input: TailscaleLoginInput) => Promise<boolean>;
+    headerStatus?: Snippet;
+    headerActions?: Snippet;
+    banner?: Snippet;
   }
-  let { settings, readOnly, onSaved, status: st, loginPending = false, loginError = "", onLogin }: Props = $props();
+  let {
+    settings,
+    readOnly,
+    onSaved,
+    status: st,
+    loginPending = false,
+    loginError = "",
+    onLogin,
+    headerStatus,
+    headerActions,
+    banner,
+  }: Props = $props();
 
   const id = $props.id();
   let rowSeq = 0;
@@ -113,7 +128,12 @@
 </script>
 
 <HostCard
+  flat
+  title="Tailscale"
   subtitle="Reach the host from devices on a tailnet."
+  status={headerStatus}
+  {headerActions}
+  {banner}
   {readOnly}
   {dirty}
   {problem}

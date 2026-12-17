@@ -69,6 +69,8 @@
 </script>
 
 <HostCard
+  flat
+  title="Mail Relay"
   subtitle="Relays outbound mail for the host and stacks on port 25."
   {readOnly}
   dirty={changed(draft, stored())}

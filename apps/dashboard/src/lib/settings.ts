@@ -1,8 +1,8 @@
 /**
- * Settings' index: its tiles, each a page of its own, and their
- * badges, which the daemon reports in one answer (GET /settings/status).
+ * Settings' index: its pages and their badges, which the daemon reports in
+ * one answer (GET /settings/status).
  */
-import { ArrowLeftRight, Bell, BrickWall, CircleUser, Cloud, Globe, KeyRound, Lock, Mail, Network, RefreshCw, ScrollText, Settings, ShieldCheck, ShieldHalf, SlidersHorizontal, Sparkles, Waypoints } from "@lucide/svelte";
+import { ArrowLeftRight, Bell, Gauge, Globe, Network, RefreshCw, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Waypoints } from "@lucide/svelte";
 import { api, call, type Schema } from "./api/client.ts";
 import { keys } from "#lib/api/sync.ts";
 
@@ -48,18 +48,18 @@ export const SECTIONS: Section[] = [
     title: "Network",
     icon: Network,
     tiles: [
-      tile("domain", "Domain", Globe, { words: { off: "not set", ...notApplied } }),
       tile("proxy-rules", "Proxy Rules", ArrowLeftRight),
-      tile("lan", "LAN", Network, { words: { off: "not set" } }),
-      tile("tailscale", "Tailscale", Waypoints, {
+      tile("domain", "Domains & Web", Globe, {
+        extraKeys: ["tunnel", "signin"],
+        words: { off: "not set", ok: "connected", warn: "needs attention", bad: "needs attention", info: "starting" },
+      }),
+      tile("tailscale", "VPN & Tailscale", Waypoints, {
+        href: "/settings/vpn",
+        extraKeys: ["wireguard"],
         words: { ok: "connected", warn: "needs attention", bad: "needs attention", info: "starting" },
         noun: ["device", "devices"],
       }),
-      tile("wireguard", "WireGuard VPN", ShieldHalf, { words: { ok: "on" }, noun: ["device", "devices"] }),
-      tile("tunnel", "Cloudflare Tunnel", Cloud, { words: { ok: "connected", warn: "needs attention", bad: "down", info: "starting" }, noun: ["proxy rule", "proxy rules"] }),
-      tile("signin", "Sign-in", Lock, { words: { ok: "running", info: "starting", bad: "down", off: "off" }, noun: ["proxy rule", "proxy rules"] }),
-      tile("firewall", "Firewall", BrickWall, { words: notApplied, noun: ["opening", "openings"] }),
-      tile("ssh", "SSH", KeyRound, { words: { off: "no keys", ...notApplied }, noun: ["key", "keys"] }),
+      tile("lan", "LAN & Firewall", Network, { extraKeys: ["firewall", "ssh"], words: { off: "not set", ...notApplied } }),
     ],
   },
   {
@@ -67,14 +67,19 @@ export const SECTIONS: Section[] = [
     title: "System",
     icon: Settings,
     tiles: [
-      tile("system", "General", SlidersHorizontal, { extraKeys: ["clock", "console"], words: { ...notApplied, warn: "not synced", info: "scheduled" } }),
+      tile("system", "General", SlidersHorizontal, {
+        extraKeys: ["account", "clock", "console", "assistant"],
+        words: { ...notApplied, warn: "not synced", info: "scheduled" },
+      }),
+      tile("performance", "Power & Memory", Gauge),
       tile("updates", "Updates", RefreshCw, { core: true, words: { info: "update waiting", bad: "rolled back" } }),
       tile("logs", "Logs", ScrollText),
-      tile("notifications", "Notifications", Bell, { words: { ok: "on", bad: "failing", off: "no channels" }, noun: ["channel", "channels"] }),
+      tile("notifications", "Notifications & Mail", Bell, {
+        extraKeys: ["mail"],
+        words: { ok: "on", bad: "failing", off: "no channels" },
+        noun: ["channel", "channels"],
+      }),
       tile("security", "Security Audit", ShieldCheck, { words: { ok: "good", info: "fair", warn: "weak", bad: "poor", off: "never run" } }),
-      tile("mail", "Mail Relay", Mail, { words: { ok: "on", ...notApplied } }),
-      tile("assistant", "Assistant", Sparkles, { words: { ok: "on" } }),
-      tile("account", "Account", CircleUser),
     ],
   },
 ];
@@ -139,7 +144,7 @@ export function settingsSectionLabel(pathname: string): "Network" | "System" {
 
 const WORDS: Record<TileState, string> = { ok: "ok", warn: "warning", bad: "failed", info: "pending", off: "off" };
 
-/** The tile link's spoken name: its name, then the badge in words ("WireGuard VPN, on, 2 devices"). */
+/** The tile link's spoken name: its name, then the badge in words ("VPN & Tailscale, connected, 4 devices"). */
 export function tileLabel(t: Tile, st: TileStatus | undefined): string {
   const parts = [t.name];
   if (st?.state) parts.push(t.words?.[st.state] ?? WORDS[st.state]);
@@ -148,16 +153,6 @@ export function tileLabel(t: Tile, st: TileStatus | undefined): string {
     parts.push(`${st.count} ${st.count === 1 ? one : many}`);
   }
   return parts.join(", ");
-}
-
-/** The tiles that were cards on the General and Network pages, by their old anchor. */
-const MOVED = new Set(["domain", "lan", "tailscale", "wireguard", "tunnel", "firewall", "ssh"]);
-
-/** Where an old /settings/general or /settings/network link goes: its anchor's own page, else General. */
-export function movedTile(hash: string): string {
-  const key = hash.replace(/^#/, "");
-  if (key === "host" || key === "clock" || key === "console") return `/settings/system#${key}`;
-  return MOVED.has(key) ? `/settings/${key}` : "/settings/system";
 }
 
 /** Header indicator tone: bad for any fault, warn for any warning, or info for a waiting update. */

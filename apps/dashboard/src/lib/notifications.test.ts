@@ -216,7 +216,7 @@ describe("the tray", () => {
     expect(notificationHref("unit:homelab-health-audit.service")).toBe("/settings/logs?unit=homelab-health-audit");
     expect(notificationHref("daemon-crash")).toBe("/settings/logs?unit=homelab-daemon");
     expect(notificationHref("audit:smart")).toBe("/storage");
-    expect(notificationHref("audit:cloudflare-tunnel")).toBe("/settings/tunnel");
+    expect(notificationHref("audit:cloudflare-tunnel")).toBe("/settings/domain#tunnel");
     expect(notificationHref("audit:db-snapshot")).toBe("/backups");
     expect(notificationHref("security:audit:9")).toBe("/settings/security");
     expect(notificationHref(null)).toBeNull();

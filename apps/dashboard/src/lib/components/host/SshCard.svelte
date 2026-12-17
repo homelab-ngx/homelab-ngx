@@ -22,6 +22,8 @@
 </script>
 
 <HostCard
+  flat
+  title="SSH"
   subtitle="Keys that may log in as root."
   {readOnly}
   dirty={changed(keys, settings.host.ssh_keys ?? [])}

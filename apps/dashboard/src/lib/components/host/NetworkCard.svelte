@@ -21,6 +21,8 @@
 </script>
 
 <HostCard
+  flat
+  title="LAN"
   subtitle="The host's address on the home network."
   {readOnly}
   dirty={changed(splitList(lan), settings.network.lan) || changed(ipv4, storedIPv4())}

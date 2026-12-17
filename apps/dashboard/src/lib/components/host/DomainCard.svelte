@@ -132,10 +132,13 @@
   }
 </script>
 
-<div class="grid gap-5">
+<div class="grid gap-6">
   <section>
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 class="label">Domains</h2>
+    <div class="flex flex-wrap items-start justify-between gap-3">
+      <div class="min-w-0">
+        <h2 class="text-base font-semibold tracking-tight md:text-lg">Domains</h2>
+        <p class="mt-1 text-xs text-muted">Wildcard domains and certificates served by Caddy.</p>
+      </div>
       {#if !readOnly}
         <button type="button" class="btn btn-primary btn-sm" onclick={openAdd}>Add Domain</button>
       {/if}
@@ -207,29 +210,32 @@
   </section>
 
   {#if domains.length > 0 || dashboardLabel}
-    <HostCard
-      title="Dashboard Address"
-      subtitle="The dashboard is served only on the primary domain."
-      {readOnly}
-      dirty={changed(dashboardLabel, storedLabel())}
-      apply={applyDashboardLabel}
-      reset={() => (dashboardLabel = storedLabel())}
-    >
-      <div class="grid max-w-sm gap-1">
-        <div class="text-muted">
-          <Help label="Dashboard Name">The dashboard is served at this name under the primary domain.</Help>
+    <div class="border-t border-line/60 pt-5">
+      <HostCard
+        flat
+        title="Dashboard Address"
+        subtitle="The dashboard is served only on the primary domain."
+        {readOnly}
+        dirty={changed(dashboardLabel, storedLabel())}
+        apply={applyDashboardLabel}
+        reset={() => (dashboardLabel = storedLabel())}
+      >
+        <div class="grid max-w-sm gap-1">
+          <div class="text-muted">
+            <Help label="Dashboard Name">The dashboard is served at this name under the primary domain.</Help>
+          </div>
+          <input
+            id="{id}-label"
+            aria-label="Dashboard Name"
+            class="input"
+            autocomplete="off"
+            placeholder="homelab"
+            bind:value={dashboardLabel}
+          />
+          {#if previewDashboard}<span class="text-xs text-muted">{previewDashboard}</span>{/if}
         </div>
-        <input
-          id="{id}-label"
-          aria-label="Dashboard Name"
-          class="input"
-          autocomplete="off"
-          placeholder="homelab"
-          bind:value={dashboardLabel}
-        />
-        {#if previewDashboard}<span class="text-xs text-muted">{previewDashboard}</span>{/if}
-      </div>
-    </HostCard>
+      </HostCard>
+    </div>
   {/if}
 </div>
 

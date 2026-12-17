@@ -35,8 +35,8 @@
 </script>
 
 <HostCard
-  anchor="profile"
-  title="Profile"
+  flat
+  title="Power Profile"
   subtitle="How far the host goes to save power."
   help="Power saver turns on PCIe link sleep on every link and autosuspend on every USB device; some USB sticks drop out under it. A wired network card sleeps only when its driver is ticked under Wired Cards: some drop received packets while asleep, counted as missed. Balanced keeps the safe savings. Performance holds the CPU at full speed."
   readOnly={current.read_only}
@@ -53,7 +53,7 @@
     <legend class="sr-only">Profile</legend>
     <div class="flex flex-wrap gap-2">
       {#each PROFILES as p (p.value)}
-        <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 {profile === p.value ? 'border-accent bg-accent-soft' : 'border-line'}">
+        <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 {profile === p.value ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}">
           <input type="radio" class="mt-0.5 accent-accent" name="{id}-profile" value={p.value} bind:group={profile} />
           <span>{p.label} <span class="block text-xs text-muted">{PROFILE_NOTE[p.value]}</span></span>
         </label>

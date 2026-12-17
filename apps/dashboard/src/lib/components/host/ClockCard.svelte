@@ -27,7 +27,7 @@
 </script>
 
 <HostCard
-  anchor="clock"
+  flat
   title="Clock"
   subtitle="How times read, and where the host gets the time."
   {readOnly}
@@ -44,7 +44,7 @@
       <legend class="mb-1 text-muted">Format</legend>
       <div class="flex flex-wrap gap-2">
         {#each FORMATS as f (f.value)}
-          <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 {format === f.value ? 'border-accent bg-accent-soft' : 'border-line'}">
+          <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-1.5 {format === f.value ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}">
             <input type="radio" class="mt-0.5 accent-accent" name="{id}-format" value={f.value} bind:group={format} />
             <span>{f.label} <span class="block text-xs text-muted">{f.example}</span></span>
           </label>

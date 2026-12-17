@@ -271,9 +271,10 @@
   {/if}
 
   {#if stackSettings.data}
-    <section class="card mt-4" aria-labelledby="stacks-h">
-      <h2 id="stacks-h" class="font-semibold">Stacks</h2>
-      <div class="mt-3 flex items-center justify-between gap-3">
+    <section class="mt-8 border-t border-line pt-8" aria-labelledby="stacks-h">
+      <h2 id="stacks-h" class="text-base font-semibold tracking-tight md:text-lg">Stack Updates</h2>
+      <p class="mt-1 text-xs text-muted">Dependency updates run at night, at most once a week. App updates require approval.</p>
+      <div class="mt-4 flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
         <span>Quiet Dependency Updates</span>
         <Switch
           checked={stackSettings.data.quiet_updates === "dependencies"}
@@ -282,7 +283,6 @@
           onChange={(on) => setQuiet.mutate(on)}
         />
       </div>
-      <p class="mt-1.5 text-xs text-muted">Dependency updates run at night, at most once a week. App updates require approval.</p>
     </section>
   {/if}
 </div>

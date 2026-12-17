@@ -35,7 +35,7 @@
 
 <section class="rounded-lg border border-line bg-surface p-4">
   <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 class="text-sm font-semibold">Connection</h2>
+    <h3 class="font-semibold">Connection</h3>
     {#if tunnel.credentials_set && !readOnly}
       <div class="flex items-center gap-2">
         <Switch checked={tunnel.enabled} label="Cloudflare Tunnel" disabled={pending} onChange={onToggle} />

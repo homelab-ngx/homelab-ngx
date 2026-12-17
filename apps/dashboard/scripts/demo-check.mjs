@@ -10,9 +10,9 @@ const pages = [
   "/backups", "/backups/1", "/backups/destinations/1", "/jobs",
   "/backups/destinations/1?server=00000000-0000-4000-8000-000000000001",
   "/backups/destinations/1?server=00000000-0000-4000-8000-000000000001&stack=photos",
-  "/settings", "/settings/notifications", "/settings/updates", "/settings/security",
-  "/settings/assistant", "/settings/logs", "/settings/backups", "/settings/storage", "/settings/system", "/settings/host", "/settings/clock", "/settings/console", "/settings/domain", "/settings/lan",
-  "/settings/tailscale", "/settings/wireguard", "/settings/tunnel", "/settings/firewall", "/settings/ssh", "/settings/power", "/settings/power-profile", "/settings/account",
+  "/settings", "/settings/proxy-rules", "/settings/domain", "/settings/vpn", "/settings/lan",
+  "/settings/system", "/settings/performance", "/settings/updates", "/settings/logs",
+  "/settings/notifications", "/settings/security",
   "/?installer",
 ];
 

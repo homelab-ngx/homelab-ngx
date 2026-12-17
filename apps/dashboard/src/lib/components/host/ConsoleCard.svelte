@@ -22,7 +22,7 @@
 </script>
 
 <HostCard
-  anchor="console"
+  flat
   title="Console"
   subtitle="The keyboard plugged into the host."
   {readOnly}

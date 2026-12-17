@@ -261,7 +261,7 @@ const AUDIT_HREF: Record<string, string> = {
   daemon: "/settings/logs?unit=homelab-daemon",
   caddy: "/settings/logs?unit=caddy",
   "systemd-units": "/settings/logs",
-  "cloudflare-tunnel": "/settings/tunnel",
+  "cloudflare-tunnel": "/settings/domain#tunnel",
   "db-snapshot": "/backups",
 };
 
