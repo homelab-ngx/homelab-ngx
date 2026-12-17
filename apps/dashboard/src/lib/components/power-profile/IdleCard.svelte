@@ -26,8 +26,8 @@
 {#snippet bars(rows: { name: string; latency_us: number; share: number }[], what: string)}
   <ul class="grid gap-1.5">
     {#each rows as r (r.name)}
-      <li class="grid grid-cols-[6rem_minmax(0,1fr)_3rem] items-center gap-3">
-        <span>{r.name}{#if r.latency_us}<span class="ml-1.5 text-xs text-muted">{r.latency_us} µs</span>{/if}</span>
+      <li class="grid grid-cols-[7.5rem_minmax(0,1fr)_3.25rem] items-center gap-3">
+        <span class="whitespace-nowrap">{r.name}{#if r.latency_us}<span class="ml-1.5 text-xs text-muted tabular-nums">{r.latency_us} µs</span>{/if}</span>
         <ProgressBar value={r.share} label="{what} {r.name}" />
         <span class="text-right tabular-nums">{share(r.share)}</span>
       </li>
@@ -48,7 +48,7 @@
     </div>
     {#if wall !== null || idle.watts !== null}
       <div class="pt-0.5 text-right">
-        <p class="text-lg tabular-nums">{watts(wall ?? idle.watts)}</p>
+        <p class="text-xl font-semibold tabular-nums">{watts(wall ?? idle.watts)}</p>
         <p class="text-xs text-muted">{wall === null ? "CPU Package" : "At the Wall"}</p>
         {#if wall !== null && idle.watts !== null}
           <p class="text-xs"><span class="text-muted">CPU Package</span> <span class="tabular-nums">{watts(idle.watts)}</span></p>
@@ -57,27 +57,33 @@
     {/if}
   </div>
 
-  <div class="mt-3 grid gap-3">
-    <h4 class="label">CPU</h4>
-    {@render bars(cpu, "CPU")}
-    {#if idle.package_states.length}
-      <div class="flex flex-wrap items-baseline gap-x-3">
-        <h4 class="label">Package</h4>
-        {#if idle.deepest}<p class="text-xs"><span class="text-muted">Deepest State</span> {idle.deepest}</p>{/if}
+  <div class="mt-4 grid gap-4">
+    <div class="divide-y divide-line rounded-lg border border-line bg-surface p-4">
+      <div class="grid gap-2 {idle.package_states.length ? 'pb-4' : ''}">
+        <h3 class="label">CPU</h3>
+        {@render bars(cpu, "CPU")}
       </div>
-      {@render bars(idle.package_states.map((p) => ({ ...p, latency_us: 0 })), "Package")}
-    {/if}
-    <h4 class="label">
+      {#if idle.package_states.length}
+        <div class="grid gap-2 pt-4">
+          <div class="flex flex-wrap items-baseline gap-x-3">
+            <h3 class="label">Package</h3>
+            {#if idle.deepest}<p class="text-xs"><span class="text-muted">Deepest State</span> {idle.deepest}</p>{/if}
+          </div>
+          {@render bars(idle.package_states.map((p) => ({ ...p, latency_us: 0 })), "Package")}
+        </div>
+      {/if}
+    </div>
+    <h3 class="label">
       <Help label="Awake">Devices that keep the package out of deeper states, and the profile that lets them sleep.</Help>
-    </h4>
+    </h3>
     {#if current.blockers.length}
       <div class="hidden overflow-x-auto rounded-lg border border-line bg-surface sm:block">
         <table class="w-full border-collapse text-left">
           <thead>
             <tr class="border-b border-line bg-sunken">
               <th scope="col" class="label px-3 py-1.5">Device</th>
-              <th scope="col" class="label px-3 py-1.5">Address</th>
-              <th scope="col" class="label px-3 py-1.5">Hardware ID</th>
+              <th scope="col" class="label px-3 py-1.5 max-md:hidden">Address</th>
+              <th scope="col" class="label px-3 py-1.5 max-md:hidden">Hardware ID</th>
               <th scope="col" class="label px-3 py-1.5">Reason</th>
               <th scope="col" class="label px-3 py-1.5">Fix</th>
               <th scope="col" class="label px-3 py-1.5 text-right">State</th>
@@ -88,11 +94,11 @@
               {@const fix = b.kind === "aspm_wired" ? `Wired Cards: ${b.driver}` : profileLabel(b.fix)}
               <tr class="border-b border-line align-baseline last:border-0">
                 <td class="px-3 py-2">{blockerName(b)}</td>
-                <td class="px-3 py-2 text-muted tabular-nums">{b.device}</td>
-                <td class="px-3 py-2 text-muted tabular-nums">{b.id || "–"}</td>
+                <td class="px-3 py-2 text-muted tabular-nums max-md:hidden">{b.device}</td>
+                <td class="px-3 py-2 text-muted tabular-nums max-md:hidden">{b.id || "–"}</td>
                 <td class="px-3 py-2 text-muted">{BLOCKER_REASON[b.kind]}</td>
                 <td class="px-3 py-2 text-muted">{fix}</td>
-                <td class="px-3 py-2 text-right"><Pill tone="warn">awake</Pill></td>
+                <td class="px-3 py-2 text-right"><Pill tone="warn">Awake</Pill></td>
               </tr>
             {/each}
           </tbody>
@@ -104,7 +110,7 @@
           <li class="rounded-md border border-line bg-surface px-3 py-2">
             <div class="flex items-baseline justify-between gap-2">
               <span class="min-w-0 truncate font-medium" title={blockerName(b)}>{blockerName(b)}</span>
-              <Pill tone="warn">awake</Pill>
+              <Pill tone="warn">Awake</Pill>
             </div>
             <dl class="mt-1.5 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
               <dt class="label">Address</dt>
@@ -122,7 +128,7 @@
         {/each}
       </ul>
     {:else}
-      <p class="text-muted">Every device can sleep.</p>
+      <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">Every device can sleep.</p>
     {/if}
   </div>
 </section>

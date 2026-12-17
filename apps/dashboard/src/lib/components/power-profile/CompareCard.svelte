@@ -51,29 +51,37 @@
       <p class="mt-1 text-xs text-muted">Average draw per profile</p>
     </div>
     <div class="flex flex-wrap items-center gap-3">
-      <span class="flex items-center gap-2">
+      <div class="inline-flex items-center gap-2">
         <Switch checked={idleOnly} label="Idle Only" disabled={saving} onChange={toggle} />
-        <span aria-hidden="true">Idle Only</span>
-      </span>
+        <button
+          type="button"
+          tabindex={-1}
+          disabled={saving}
+          class="cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
+          onclick={() => toggle(!idleOnly)}
+        >
+          Idle Only
+        </button>
+      </div>
       <select class="input w-auto" aria-label="Range" bind:value={range}>
         <option value="7d">7 days</option>
         <option value="30d">30 days</option>
       </select>
     </div>
   </div>
-  {#if error}<p role="alert" class="mt-3 text-bad">{error}</p>{/if}
+  {#if error}<p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>{/if}
   {#if profiles.error}
-    <p role="alert" class="mt-3 text-bad">{describe(profiles.error)}</p>
+    <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(profiles.error)}</p>
   {:else if rows.length}
     <div class="mt-3 overflow-x-auto rounded-lg border border-line bg-surface">
       <table class="w-full border-collapse text-left {profiles.isPlaceholderData ? 'opacity-60' : ''}">
         <thead>
           <tr class="border-b border-line bg-sunken">
-            <th class="label px-3 py-2">Profile</th>
-            <th class="label px-3 py-2 text-right">Time</th>
-            {#if metered}<th class="label px-3 py-2 text-right">Wall</th>{/if}
-            <th class="label px-3 py-2 text-right">CPU</th>
-            <th class="label px-3 py-2 text-right">Change from Balanced</th>
+            <th scope="col" class="label px-3 py-2">Profile</th>
+            <th scope="col" class="label px-3 py-2 text-right">Time</th>
+            {#if metered}<th scope="col" class="label px-3 py-2 text-right">Wall</th>{/if}
+            <th scope="col" class="label px-3 py-2 text-right">CPU</th>
+            <th scope="col" class="label px-3 py-2 text-right">Change from Balanced</th>
           </tr>
         </thead>
         <tbody>
@@ -90,6 +98,6 @@
       </table>
     </div>
   {:else if !profiles.isPending}
-    <p class="mt-3 text-muted">No power readings are stored yet.</p>
+    <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No power readings are stored yet.</p>
   {/if}
 </section>

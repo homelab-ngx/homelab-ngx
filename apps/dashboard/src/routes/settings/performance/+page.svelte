@@ -53,7 +53,7 @@
 <SettingsHead title="Power & Memory" />
 
 <div class="mt-6 divide-y divide-line">
-  <section id="profile" class="scroll-mt-16 pb-8">
+  <div id="profile" class="scroll-mt-16 pb-8">
     {#if profileStatus.error}
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(profileStatus.error)}</p>
     {:else if ps}
@@ -62,9 +62,9 @@
     {:else}
       <p class="text-muted">Loading…</p>
     {/if}
-  </section>
+  </div>
 
-  <section id="memory" class="scroll-mt-16 py-8">
+  <div id="memory" class="scroll-mt-16 py-8 last:pb-0">
     {#if memoryStatus.error}
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(memoryStatus.error)}</p>
     {:else if ms}
@@ -73,23 +73,24 @@
     {:else}
       <p class="text-muted">Loading…</p>
     {/if}
-  </section>
+  </div>
 
-  {#if ps || m}
-    <section id="meter" class="scroll-mt-16 divide-y divide-line pt-8">
-      {#if ps}
-        <div class="pb-8">
-          <IdleCard current={ps} wall={m?.watts ?? null} />
-        </div>
-      {/if}
-      {#if m}
-        <div class={ps ? "py-8" : "pb-8"}>
-          {#key `${m.url} ${m.entity} ${m.has_token}`}<MeterCard current={m} onSaved={meterSaved} />{/key}
-        </div>
-        <div class="pt-8">
-          <CompareCard idleOnly={m.idle_only} metered={m.state !== "off"} onIdleOnly={idleOnly} />
-        </div>
-      {/if}
-    </section>
+  {#if ps}
+    <div class="py-8 last:pb-0">
+      <IdleCard current={ps} wall={m?.watts ?? null} />
+    </div>
+  {/if}
+
+  {#if meter.error}
+    <div id="meter" class="scroll-mt-16 pt-8">
+      <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(meter.error)}</p>
+    </div>
+  {:else if m}
+    <div class="py-8">
+      <CompareCard idleOnly={m.idle_only} metered={m.state !== "off"} onIdleOnly={idleOnly} />
+    </div>
+    <div class="pt-8">
+      <MeterCard current={m} onSaved={meterSaved} />
+    </div>
   {/if}
 </div>

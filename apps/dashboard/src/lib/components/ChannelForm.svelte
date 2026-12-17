@@ -1,6 +1,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { api, call, describe } from "#lib/api/client.ts";
+  import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import { channelDraft, channelInput, channelProblem, DEFAULT_NTFY, EVENT_CATEGORIES, KIND_LABEL, type Channel, type ChannelKind } from "#lib/notifications.ts";
@@ -17,6 +18,7 @@
   const creating = $derived(channel === null);
   /** The editable copy; the form is mounted anew for each channel. */
   let draft = $state(untrack(() => channelDraft(channel)));
+  let advancedOpen = $state(untrack(() => Boolean(channel?.cert_sha256)));
   let error = $state("");
   let pending = $state(false);
   const problem = $derived(channelProblem(draft));
@@ -62,7 +64,7 @@
           </Help>
         </legend>
         {#each KINDS as k (k.kind)}
-          <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 {draft.kind === k.kind ? 'border-accent bg-accent-soft' : 'border-line'}">
+          <label class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 {draft.kind === k.kind ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}">
             <input type="radio" class="mt-0.5 accent-accent" name="{id}-kind" value={k.kind} bind:group={draft.kind} />
             <span>
               {KIND_LABEL[k.kind]}
@@ -97,17 +99,6 @@
         <label for="{id}-url" class="text-muted">URL</label>
         <input id="{id}-url" class="input" autocomplete="off" spellcheck="false" placeholder="https://example.com/hook" bind:value={draft.url} />
       </div>
-      <div class="grid gap-1">
-        <div class="flex items-baseline justify-between gap-2">
-          <label for="{id}-pin" class="text-muted">
-            <Help label="Certificate Pin">
-              SHA-256 fingerprint of a self-signed certificate in hexadecimal. Only a server presenting that certificate is accepted.
-            </Help>
-          </label>
-          <span class="text-xs text-muted">(optional)</span>
-        </div>
-        <input id="{id}-pin" class="input" autocomplete="off" spellcheck="false" bind:value={draft.pin} />
-      </div>
     {/if}
 
     <div class="grid gap-1">
@@ -140,12 +131,12 @@
           Choose whether informational notifications leave this host. Open problems and resolutions always deliver.
         </Help>
       </legend>
-      <div class="grid grid-cols-2 gap-2">
-        <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 {draft.minSeverity === 'all' ? 'border-accent bg-accent-soft' : 'border-line'}">
+      <div class="grid gap-2 sm:grid-cols-2">
+        <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 {draft.minSeverity === 'all' ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}">
           <input type="radio" class="accent-accent" name="{id}-severity" value="all" bind:group={draft.minSeverity} />
           <span>All notifications</span>
         </label>
-        <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 {draft.minSeverity === 'alert' ? 'border-accent bg-accent-soft' : 'border-line'}">
+        <label class="flex cursor-pointer items-center gap-2 rounded-md border px-3 py-2 {draft.minSeverity === 'alert' ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}">
           <input type="radio" class="accent-accent" name="{id}-severity" value="alert" bind:group={draft.minSeverity} />
           <span>Warnings and errors</span>
         </label>
@@ -158,10 +149,10 @@
           Uncheck a category to mute its informational notifications and one-off warnings or errors on this channel. Open problems still deliver.
         </Help>
       </legend>
-      <div class="flex flex-wrap gap-x-4 gap-y-2">
+      <div class="grid grid-cols-2 gap-2 rounded-lg border border-line bg-surface p-3 sm:grid-cols-3">
         {#each EVENT_CATEGORIES as cat (cat.id)}
           {@const checked = !draft.muted.includes(cat.id)}
-          <label class="flex cursor-pointer items-center gap-1.5">
+          <label class="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1 hover:bg-sunken">
             <input
               type="checkbox"
               class="accent-accent"
@@ -176,6 +167,22 @@
         {/each}
       </div>
     </fieldset>
+
+    {#if draft.kind === "webhook"}
+      <Disclosure label="Advanced" summary={draft.pin.trim() ? "Certificate pin set" : undefined} bind:open={advancedOpen} boxed>
+        <div class="grid gap-1">
+          <div class="flex items-baseline justify-between gap-2">
+            <label for="{id}-pin" class="text-muted">
+              <Help label="Certificate Pin">
+                SHA-256 fingerprint of a self-signed certificate in hexadecimal. Only a server presenting that certificate is accepted.
+              </Help>
+            </label>
+            <span class="text-xs text-muted">(optional)</span>
+          </div>
+          <input id="{id}-pin" class="input" autocomplete="off" spellcheck="false" bind:value={draft.pin} />
+        </div>
+      </Disclosure>
+    {/if}
 
     {#if error}
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>
