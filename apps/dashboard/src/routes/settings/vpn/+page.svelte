@@ -1,12 +1,11 @@
 <script lang="ts">
   import { page } from "$app/state";
-  import { ChevronDown } from "@lucide/svelte";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { DropdownMenu } from "bits-ui";
   import { api, call, describe } from "#lib/api/client.ts";
   import { markStale, poll, reread } from "#lib/api/queries.ts";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
+  import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import AppliedStatus from "#lib/components/host/AppliedStatus.svelte";
   import TailscaleCard from "#lib/components/host/TailscaleCard.svelte";
@@ -55,6 +54,36 @@
   const loggedIn = $derived(
     st !== undefined && (st.state === "running" || st.state === "needs-approval" || st.state === "stopped" || st.state === "expired"),
   );
+
+  const tailscaleMenuItems = $derived.by((): MenuItem[] => {
+    if (!loggedIn || (readOnly && !st?.admin_url)) return [];
+    const items: MenuItem[] = [];
+    if (!readOnly) {
+      items.push({
+        label: "Log In Again",
+        disabled: loginPending,
+        onSelect: () => void runLogin({ force_reauth: true }),
+      });
+    }
+    if (st?.admin_url) {
+      const url = st.admin_url;
+      items.push({
+        label: "Open Admin Console",
+        onSelect: () => {
+          window.open(url, "_blank", "noopener,noreferrer");
+        },
+      });
+    }
+    if (!readOnly) {
+      items.push({
+        label: "Log Out",
+        danger: true,
+        disabled: loginPending,
+        onSelect: () => (confirmLogout = true),
+      });
+    }
+    return items;
+  });
 
   let scrolledFor = "";
   $effect(() => {
@@ -134,52 +163,7 @@
             <Pill tone={mark.tone}>{mark.word}</Pill>
           {/snippet}
           {#snippet headerActions()}
-            {#if loggedIn && (!readOnly || st?.admin_url)}
-              <DropdownMenu.Root>
-                <DropdownMenu.Trigger class="btn">
-                  More
-                  <ChevronDown class="size-3.5 text-muted" aria-hidden="true" />
-                </DropdownMenu.Trigger>
-                <DropdownMenu.Portal>
-                  <DropdownMenu.Content align="end" sideOffset={6} class="z-50 min-w-44 rounded-md border border-line bg-surface p-1 shadow-lg">
-                    {#if !readOnly}
-                      <DropdownMenu.Item
-                        disabled={loginPending}
-                        onSelect={() => void runLogin({ force_reauth: true })}
-                        class="cursor-default rounded-sm px-2.5 py-1.5 outline-none data-disabled:opacity-50 data-highlighted:bg-sunken"
-                      >
-                        Log In Again
-                      </DropdownMenu.Item>
-                    {/if}
-                    {#if st?.admin_url}
-                      <DropdownMenu.Item>
-                        {#snippet child({ props })}
-                          <a
-                            {...props}
-                            href={st.admin_url}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            class="block rounded-sm px-2.5 py-1.5 text-fg outline-none hover:bg-sunken data-highlighted:bg-sunken"
-                          >
-                            Open Admin Console
-                          </a>
-                        {/snippet}
-                      </DropdownMenu.Item>
-                    {/if}
-                    {#if !readOnly}
-                      <DropdownMenu.Separator class="my-1 border-t border-line" />
-                      <DropdownMenu.Item
-                        disabled={loginPending}
-                        onSelect={() => (confirmLogout = true)}
-                        class="cursor-default rounded-sm px-2.5 py-1.5 text-bad outline-none data-disabled:opacity-50 data-highlighted:bg-bad-soft"
-                      >
-                        Log Out…
-                      </DropdownMenu.Item>
-                    {/if}
-                  </DropdownMenu.Content>
-                </DropdownMenu.Portal>
-              </DropdownMenu.Root>
-            {/if}
+            <RowMenu vertical name="Tailscale" items={tailscaleMenuItems} />
           {/snippet}
           {#snippet banner()}
             {#if pending.any && st}
@@ -205,9 +189,7 @@
       {/key}
 
       {#if st?.state === "running" || (st?.total_peers ?? 0) > 0}
-        <div class="mt-4">
-          <TailscaleDevices status={st} />
-        </div>
+        <TailscaleDevices status={st} />
       {/if}
     </section>
 

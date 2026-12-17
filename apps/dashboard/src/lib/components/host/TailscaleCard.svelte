@@ -1,9 +1,10 @@
 <script lang="ts">
+  import { Plus, Trash2 } from "@lucide/svelte";
   import type { Snippet } from "svelte";
   import { untrack } from "svelte";
   import { api, call } from "#lib/api/client.ts";
-  import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
+  import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import Switch from "#lib/components/Switch.svelte";
@@ -58,6 +59,7 @@
   });
 
   let draft = $state(untrack(() => ({ ...stored(), rows: makeRows(stored().routes) })));
+  let otherLoginOpen = $state(false);
   let authKey = $state("");
   let loginServer = $state(untrack(() => settings.tailscale.login_server ?? ""));
 
@@ -82,7 +84,7 @@
 
   const expiryDays = $derived(tailscaleExpiryDays(st));
   const expiryDate = $derived(
-    st?.key_expiry ? dateTime(st.key_expiry, { day: "numeric", month: "short", year: "numeric" }) : "off",
+    st?.key_expiry ? dateTime(st.key_expiry, { day: "numeric", month: "short", year: "numeric" }) : "Off",
   );
   const showIdentity = $derived(
     st !== undefined && (st.state === "running" || st.state === "needs-approval" || st.state === "stopped" || st.state === "expired"),
@@ -90,10 +92,13 @@
   const showLoginControls = $derived(
     !readOnly && st?.state !== "running" && st?.state !== "needs-approval",
   );
+  const showConfig = $derived(draft.enabled || showIdentity);
+  const hasLoginAction = $derived(
+    (!readOnly && Boolean(st?.auth_url)) || (showLoginControls && Boolean(onLogin)),
+  );
   const canSubmitOther = $derived(
     !loginPending && !serverProblem && (authKey.trim() !== "" || loginServer.trim() !== (settings.tailscale.login_server ?? "")),
   );
-  const advancedSummary = $derived(`tailnet DNS ${draft.accept_dns ? "on" : "off"}, SSH ${draft.ssh ? "on" : "off"}`);
 
   function routePill(raw: string): { tone: "ok" | "warn" | "idle"; word: string } {
     const c = raw.trim();
@@ -113,7 +118,8 @@
     draft.rows.push({ id: rowSeq++, cidr });
   }
 
-  async function submitOtherLogin() {
+  async function submitOtherLogin(e: SubmitEvent) {
+    e.preventDefault();
     if (!onLogin || !canSubmitOther) return;
     const key = authKey.trim();
     const srv = loginServer.trim();
@@ -123,7 +129,10 @@
       login_server: srv,
       force_reauth: st?.state === "stopped" || st?.state === "expired" || serverChanged,
     });
-    if (ok) authKey = "";
+    if (ok) {
+      authKey = "";
+      otherLoginOpen = false;
+    }
   }
 </script>
 
@@ -220,157 +229,237 @@
     </div>
   {/if}
 
-  <div class="flex items-center gap-2">
-    <Switch checked={draft.enabled} label="Tailscale" disabled={readOnly} onChange={(v) => (draft.enabled = v)} />
-    <span aria-hidden="true">On</span>
-  </div>
-
-  {#if showIdentity && st}
-    <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-      {#if st.tailnet}<dt class="text-muted">Tailnet</dt><dd class="truncate">{st.tailnet}</dd>{/if}
-      {#if st.dns_name}<dt class="text-muted">Name</dt><dd class="truncate">{st.dns_name}</dd>{/if}
-      {#if st.ips.length > 0}
-        <dt class="text-muted">Addresses</dt>
-        <dd class="min-w-0">
-          {#each st.ips as ip (ip)}<span class="block truncate" title={ip}>{ip}</span>{/each}
-        </dd>
-      {/if}
-      <dt class="text-muted">Key Expiry</dt>
-      <dd class="truncate">{expiryDate}</dd>
-      {#if st.tags && st.tags.length > 0}
-        <dt class="text-muted">Tags</dt>
-        <dd class="truncate">{st.tags.map((t) => t.replace(/^tag:/, "")).join(", ")}</dd>
-      {:else if st.user}
-        <dt class="text-muted">User</dt>
-        <dd class="truncate">{st.user}</dd>
-      {/if}
-      {#if st.version}<dt class="text-muted">Version</dt><dd>{st.version}</dd>{/if}
-      {#if !st.admin_url && st.control_url}<dt class="text-muted">Login Server</dt><dd class="truncate">{st.control_url}</dd>{/if}
-    </dl>
-  {/if}
-
-  {#if !readOnly && st?.auth_url}
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-      <a class="btn btn-primary" href={st.auth_url} target="_blank" rel="noopener noreferrer">Open Tailscale Login</a>
-      <span class="text-muted">Waiting for login…</span>
+  <div class="space-y-3 rounded-lg border border-line bg-surface p-4">
+    <div class="flex items-center justify-between gap-4">
+      <div class="min-w-0">
+        <p class="font-medium">Enable Tailscale</p>
+        <p class="mt-0.5 text-xs text-muted">Connect this host to your tailnet.</p>
+      </div>
+      <Switch checked={draft.enabled} label="Enable Tailscale" disabled={readOnly} onChange={(v) => (draft.enabled = v)} />
     </div>
-  {/if}
 
-  {#if showLoginControls}
-    <div class="grid gap-3">
-      {#if !st?.auth_url && st?.state !== "expired" && st?.state !== "stopped" && onLogin}
-        <div>
+    {#if showIdentity && st}
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-2.5 border-t border-line pt-3 sm:grid-cols-2">
+        {#if st.tailnet}
+          <div class="min-w-0">
+            <dt class="label">Tailnet</dt>
+            <dd class="mt-0.5 truncate">{st.tailnet}</dd>
+          </div>
+        {/if}
+        {#if st.dns_name}
+          <div class="min-w-0">
+            <dt class="label">Name</dt>
+            <dd class="mt-0.5 truncate">{st.dns_name}</dd>
+          </div>
+        {/if}
+        {#if st.ips.length > 0}
+          <div class="min-w-0">
+            <dt class="label">Addresses</dt>
+            <dd class="mt-0.5 min-w-0">
+              {#each st.ips as ip (ip)}<span class="block truncate" title={ip}>{ip}</span>{/each}
+            </dd>
+          </div>
+        {/if}
+        <div class="min-w-0">
+          <dt class="label">Key Expiry</dt>
+          <dd class="mt-0.5 truncate">{expiryDate}</dd>
+        </div>
+        {#if st.tags && st.tags.length > 0}
+          <div class="min-w-0">
+            <dt class="label">Tags</dt>
+            <dd class="mt-0.5 truncate">{st.tags.map((t) => t.replace(/^tag:/, "")).join(", ")}</dd>
+          </div>
+        {:else if st.user}
+          <div class="min-w-0">
+            <dt class="label">User</dt>
+            <dd class="mt-0.5 truncate">{st.user}</dd>
+          </div>
+        {/if}
+        {#if st.version}
+          <div class="min-w-0">
+            <dt class="label">Version</dt>
+            <dd class="mt-0.5">{st.version}</dd>
+          </div>
+        {/if}
+        {#if !st.admin_url && st.control_url}
+          <div class="min-w-0">
+            <dt class="label">Login Server</dt>
+            <dd class="mt-0.5 truncate">{st.control_url}</dd>
+          </div>
+        {/if}
+      </dl>
+    {/if}
+
+    {#if hasLoginAction}
+      <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+        {#if !readOnly && st?.auth_url}
+          <a class="btn btn-primary" href={st.auth_url} target="_blank" rel="noopener noreferrer">Open Tailscale Login</a>
+          <span class="text-xs text-muted">Waiting for login…</span>
+        {:else if showLoginControls && st?.state !== "expired" && st?.state !== "stopped" && onLogin}
           <button type="button" class="btn btn-primary" disabled={loginPending} onclick={() => void onLogin({})}>
             {loginPending ? "Starting…" : "Log In to Tailscale"}
           </button>
-        </div>
-      {/if}
+        {/if}
+        {#if showLoginControls && onLogin}
+          <button type="button" class="btn" disabled={loginPending} onclick={() => (otherLoginOpen = true)}>
+            Auth Key or Custom Server
+          </button>
+        {/if}
+      </div>
+    {/if}
+  </div>
 
-      {#if onLogin}
-        <Disclosure label="Other Ways to Log In" summary="auth key, login server" boxed>
-          <div class="grid gap-3">
-            <div class="grid gap-1">
-              <div class="text-muted">
-                <Help label="Auth Key">One-off key to join without opening a login link. Never stored.</Help>
-              </div>
-              <input
-                id="{id}-authkey"
-                type="password"
-                class="input"
-                aria-label="Auth Key"
-                autocomplete="off"
-                placeholder="tskey-auth-..."
-                bind:value={authKey}
-              />
-            </div>
-            <div class="grid gap-1">
-              <div class="text-muted">
-                <Help label="Login Server">HTTPS address of a custom server such as Headscale. Empty uses Tailscale.</Help>
-              </div>
-              <input
-                id="{id}-server"
-                type="url"
-                class="input"
-                aria-label="Login Server"
-                autocomplete="off"
-                placeholder="https://headscale.example.net"
-                bind:value={loginServer}
-              />
-              {#if serverProblem}<p class="text-xs text-muted">{serverProblem}</p>{/if}
-            </div>
-            <div>
-              <button type="button" class="btn" disabled={!canSubmitOther} onclick={() => void submitOtherLogin()}>
-                {loginPending ? "Logging in…" : authKey.trim() ? "Log In with Key" : "Log In"}
-              </button>
-            </div>
-          </div>
-        </Disclosure>
-      {/if}
-    </div>
-  {/if}
-
-  {#if loginError}
+  {#if loginError && !otherLoginOpen}
     <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{loginError}</p>
   {/if}
 
-  <div class="grid gap-2">
-    <div>
-      <Help label="Subnets" class="font-medium">IPv4 subnets offered to the tailnet. Each needs approval in the tailnet admin console.</Help>
-    </div>
-    {#if draft.rows.length > 0}
-      <div class="grid gap-2">
-        {#each draft.rows as row, i (row.id)}
-          {@const rp = routePill(row.cidr)}
+  {#if showConfig}
+    <div class="space-y-3 rounded-lg border border-line bg-surface p-4">
+      <div class="flex flex-wrap items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="font-semibold">
+            <Help label="Advertised Subnets">IPv4 subnets offered to the tailnet. Each needs approval in the tailnet admin console.</Help>
+          </h3>
+          <p class="mt-0.5 text-xs text-muted">Share local networks with tailnet devices.</p>
+        </div>
+        {#if !readOnly}
           <div class="flex flex-wrap items-center gap-2">
-            <input
-              class="input min-w-44 flex-1"
-              aria-label="Subnet {i + 1}"
-              placeholder="192.168.1.0/24"
-              autocomplete="off"
-              bind:value={row.cidr}
-            />
-            <Pill tone={rp.tone}>{rp.word}</Pill>
-            {#if !readOnly}
-              <button type="button" class="btn btn-sm" onclick={() => draft.rows.splice(i, 1)}>Remove Subnet</button>
+            {#each choices as c (c.cidr)}
+              <button type="button" class="btn btn-sm" onclick={() => addSubnet(c.cidr)}>
+                <Plus class="size-3.5 shrink-0" aria-hidden="true" />
+                <span>{c.cidr} ({c.label})</span>
+              </button>
+            {/each}
+            <button type="button" class="btn btn-sm" onclick={() => addSubnet()}>
+              <Plus class="size-3.5 shrink-0" aria-hidden="true" />
+              <span>Custom Subnet</span>
+            </button>
+          </div>
+        {/if}
+      </div>
+
+      {#if draft.rows.length === 0}
+        <p class="text-xs text-muted">No subnets advertised.</p>
+      {:else}
+        <div class="divide-y divide-line border-t border-line">
+          {#each draft.rows as row, i (row.id)}
+            {@const rp = routePill(row.cidr)}
+            <div class="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-3 last:pb-0">
+              <div class="flex min-w-0 flex-1 flex-wrap items-center gap-2">
+                <input
+                  class="input max-w-56"
+                  aria-label="Subnet {i + 1}"
+                  placeholder="192.168.1.0/24"
+                  autocomplete="off"
+                  bind:value={row.cidr}
+                />
+                <Pill tone={rp.tone}>{rp.word}</Pill>
+              </div>
+              {#if !readOnly}
+                <button
+                  type="button"
+                  class="btn btn-sm"
+                  aria-label="Remove subnet {row.cidr || i + 1}"
+                  onclick={() => draft.rows.splice(i, 1)}
+                >
+                  <Trash2 class="size-3.5 text-muted" aria-hidden="true" />
+                  <span>Remove</span>
+                </button>
+              {/if}
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+
+    <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+      <div class="flex items-center justify-between gap-4 px-4 py-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <Help label="Offer as Exit Node" class="font-medium">
+              Routes internet traffic for tailnet devices through this host once approved.
+            </Help>
+            {#if draft.exit_node && st && (st.state === "running" || st.state === "needs-approval")}
+              {#if st.exit_node === "approved"}
+                <Pill tone="ok">Approved</Pill>
+              {:else if st.exit_node === "pending"}
+                <Pill tone="warn">Pending</Pill>
+              {/if}
             {/if}
           </div>
-        {/each}
+          <p class="mt-0.5 text-xs text-muted">Route tailnet internet traffic through this host.</p>
+        </div>
+        <Switch checked={draft.exit_node} label="Offer as Exit Node" disabled={readOnly} onChange={(v) => (draft.exit_node = v)} />
       </div>
-    {/if}
-    {#if !readOnly}
-      <div class="flex flex-wrap items-center gap-2">
-        {#each choices as c (c.cidr)}
-          <button type="button" class="btn btn-sm" onclick={() => addSubnet(c.cidr)}>Add {c.cidr} <span class="text-muted">{c.label}</span></button>
-        {/each}
-        <button type="button" class="btn btn-sm" onclick={() => addSubnet()}>Add Subnet</button>
-      </div>
-    {/if}
-  </div>
 
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <div class="flex flex-wrap items-center gap-2">
-      <input id="{id}-exit" type="checkbox" class="accent-accent" aria-label="Offer as Exit Node" bind:checked={draft.exit_node} />
-      <Help label="Offer as Exit Node">Routes internet traffic for tailnet devices through this host once approved.</Help>
-    </div>
-    {#if draft.exit_node && st && (st.state === "running" || st.state === "needs-approval")}
-      {#if st.exit_node === "approved"}
-        <Pill tone="ok">Approved</Pill>
-      {:else if st.exit_node === "pending"}
-        <Pill tone="warn">Pending</Pill>
-      {/if}
-    {/if}
-  </div>
-
-  <Disclosure label="Advanced" summary={advancedSummary} boxed>
-    <div class="grid gap-2">
-      <div class="flex flex-wrap items-center gap-2">
-        <input id="{id}-dns" type="checkbox" class="accent-accent" aria-label="Use Tailnet DNS" bind:checked={draft.accept_dns} />
-        <Help label="Use Tailnet DNS">Uses the tailnet's MagicDNS names and DNS settings.</Help>
+      <div class="flex items-center justify-between gap-4 px-4 py-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <Help label="Use Tailnet DNS" class="font-medium">Uses the tailnet's MagicDNS names and DNS settings.</Help>
+          </div>
+          <p class="mt-0.5 text-xs text-muted">Resolve MagicDNS names and tailnet DNS settings.</p>
+        </div>
+        <Switch checked={draft.accept_dns} label="Use Tailnet DNS" disabled={readOnly} onChange={(v) => (draft.accept_dns = v)} />
       </div>
-      <div class="flex flex-wrap items-center gap-2">
-        <input id="{id}-ssh" type="checkbox" class="accent-accent" aria-label="Tailscale SSH" bind:checked={draft.ssh} />
-        <Help label="Tailscale SSH">Allows SSH over Tailscale according to the tailnet's access rules.</Help>
+
+      <div class="flex items-center justify-between gap-4 px-4 py-3">
+        <div class="min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <Help label="Tailscale SSH" class="font-medium">Allows SSH over Tailscale according to the tailnet's access rules.</Help>
+          </div>
+          <p class="mt-0.5 text-xs text-muted">Allow SSH access over Tailscale using tailnet rules.</p>
+        </div>
+        <Switch checked={draft.ssh} label="Tailscale SSH" disabled={readOnly} onChange={(v) => (draft.ssh = v)} />
       </div>
     </div>
-  </Disclosure>
+  {:else if !readOnly}
+    <p class="text-xs text-muted">Turn on Tailscale to set subnets, exit node, DNS, and SSH.</p>
+  {/if}
 </HostCard>
+
+<Modal
+  open={otherLoginOpen}
+  onOpenChange={(o) => (otherLoginOpen = o)}
+  title="Auth Key or Custom Server"
+  description="Join with a one-off auth key or a custom control server."
+>
+  <form id="{id}-other-login" class="grid gap-4" onsubmit={submitOtherLogin}>
+    <div class="grid gap-1">
+      <div class="text-muted">
+        <Help label="Auth Key">One-off key to join without opening a login link. Never stored.</Help>
+      </div>
+      <input
+        id="{id}-authkey"
+        type="password"
+        class="input"
+        aria-label="Auth Key"
+        autocomplete="off"
+        placeholder="tskey-auth-..."
+        bind:value={authKey}
+      />
+    </div>
+    <div class="grid gap-1">
+      <div class="text-muted">
+        <Help label="Login Server">HTTPS address of a custom server such as Headscale. Empty uses Tailscale.</Help>
+      </div>
+      <input
+        id="{id}-server"
+        type="url"
+        class="input"
+        aria-label="Login Server"
+        autocomplete="off"
+        placeholder="https://headscale.example.net"
+        bind:value={loginServer}
+      />
+      {#if serverProblem}<p class="text-xs text-muted">{serverProblem}</p>{/if}
+    </div>
+    {#if loginError}
+      <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{loginError}</p>
+    {/if}
+  </form>
+  {#snippet actions()}
+    <button type="submit" form="{id}-other-login" class="btn btn-primary" disabled={!canSubmitOther}>
+      {loginPending ? "Logging in…" : authKey.trim() ? "Log In with Key" : "Log In"}
+    </button>
+  {/snippet}
+</Modal>
