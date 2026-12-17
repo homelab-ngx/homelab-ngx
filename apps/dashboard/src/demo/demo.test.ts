@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import openapi from "../../../core/api/openapi.json" with { type: "json" };
 import type { Schema } from "#lib/api/client.ts";
+import { stackIcon, unitIcon } from "#lib/stacks.ts";
 import { demoFetchFor } from "./fetch.ts";
 import { newHost } from "./host.ts";
+import { demoIconUrl } from "./icons.ts";
 
 /** A demo host on a clock the test moves. */
 function demo() {
@@ -35,8 +37,8 @@ describe("the demo's API", () => {
   it("answers every GET the daemon's document describes", async () => {
     const d = demo();
     // Paths the demo answers 404 on purpose, the event streams (metrics.ts,
-    // notifications.ts), and icons: an <img> never goes through the demo's fetch,
-    // so the page draws its letter tiles.
+    // notifications.ts), and icons: an <img> never goes through the demo's fetch
+    // (the demo bundles its icons in src/demo/icons.ts instead).
     const none = new Set(["/backups/{id}/preview", "/drafts/{name}", "/security/audits/{id}", "/metrics/stream", "/notifications/stream", "/jobs/stream", "/jobs/{id}/stream", "/stacks/{name}/icon", "/marketplaces-icon/{name}"]);
     const queries: Record<string, string> = {
       "/metrics/history": "?range=24h",
@@ -495,5 +497,36 @@ describe("the demo's API", () => {
     expect((await d.send("DELETE", "/marketplaces/2")).status).toBe(204);
     const afterRemove = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search");
     expect(afterRemove.map((a) => a.label)).not.toContain("kim/stack-rtorrent");
+  });
+
+  it("bundles an icon for every demo stack, service and marketplace app", async () => {
+    const d = demo();
+    const stacks = await d.get<Schema<"Stack">[]>("/stacks");
+    const services = await d.get<Schema<"ServiceInfo">[]>("/services");
+    for (const s of stacks) {
+      const m = s.approved?.manifest ?? s.fetched.manifest;
+      expect(m.icon, `${s.name} manifest.icon`).toBeTruthy();
+      expect(stackIcon(s), `${s.name} stackIcon`).toBeTruthy();
+      expect(demoIconUrl(m.icon!), `${s.name} icon ${m.icon}`).toBeTruthy();
+      expect(m.services?.length, `${s.name} manifest.services`).toBeGreaterThan(0);
+      for (const svc of m.services ?? []) {
+        expect(svc.icon, `${s.name}/${svc.unit} icon`).toBeTruthy();
+        expect(demoIconUrl(svc.icon!), `${s.name}/${svc.unit} icon ${svc.icon}`).toBeTruthy();
+      }
+      for (const u of services.filter((x) => x.stack === s.name)) {
+        expect(unitIcon(s, u), `${s.name}/${u.unit_name} unitIcon`).toBeTruthy();
+      }
+      const checked = await d.post<Schema<"StackEnabledCheck">>(`/stacks/${s.name}/enabled/check`, {});
+      for (const svc of checked.body.services) {
+        expect(svc.icon, `${s.name} enabled/check ${svc.unit}`).toBeTruthy();
+        expect(demoIconUrl(svc.icon!), `${s.name} enabled/check ${svc.unit} ${svc.icon}`).toBeTruthy();
+      }
+    }
+    const apps = await d.get<Schema<"MarketplaceSearchApp">[]>("/marketplaces-search");
+    for (const app of apps) {
+      if (app.problem) continue;
+      expect(app.icon, `marketplace ${app.label}`).toBeTruthy();
+      expect(demoIconUrl(app.icon!), `marketplace ${app.label} ${app.icon}`).toBeTruthy();
+    }
   });
 });

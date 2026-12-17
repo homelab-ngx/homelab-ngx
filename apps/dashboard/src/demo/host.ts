@@ -190,6 +190,12 @@ const SEEDS: StackSeed[] = [
     memory: 2.4 * GB,
     generation: 14,
     manifest: {
+      icon: "immich",
+      services: [
+        { unit: "immich.service", icon: "immich" },
+        { unit: "postgres.service", icon: "postgresql" },
+        { unit: "redis.service", icon: "redis" },
+      ],
       routes: [{ host: "photos", port: 2283, max_body: "50G" }],
       gpu: true,
       backup: {
@@ -221,6 +227,8 @@ const SEEDS: StackSeed[] = [
     memory: 1.1 * GB,
     generation: 9,
     manifest: {
+      icon: "jellyfin",
+      services: [{ unit: "jellyfin.service", icon: "jellyfin" }],
       routes: [{ host: "media", port: 8096 }],
       gpu: true,
       health: { units: ["jellyfin"], http: { path: "/health", port: 8096 } },
@@ -237,6 +245,12 @@ const SEEDS: StackSeed[] = [
     memory: 900 * 1024 ** 2,
     generation: 6,
     manifest: {
+      icon: "paperless-ngx",
+      services: [
+        { unit: "paperless.service", icon: "paperless-ngx" },
+        { unit: "postgres.service", icon: "postgresql" },
+        { unit: "redis.service", icon: "redis" },
+      ],
       routes: [{ host: "documents", port: 8000 }],
       backup: { folders: [{ label: "Documents", variable: "DOCUMENTS" }] },
     },
@@ -257,6 +271,11 @@ const SEEDS: StackSeed[] = [
     memory: 700 * 1024 ** 2,
     generation: 21,
     manifest: {
+      icon: "home-assistant",
+      services: [
+        { unit: "home-assistant.service", icon: "home-assistant" },
+        { unit: "mosquitto.service", icon: "mosquitto" },
+      ],
       routes: [{ host: "home", port: 8123 }],
       ports: [{ port: 1883, proto: "tcp", to: 1883, from: ["$IOT"] }],
       egress: [
@@ -316,6 +335,13 @@ const SEEDS: StackSeed[] = [
     memory: 1.3 * GB,
     generation: 11,
     manifest: {
+      icon: "sonarr",
+      services: [
+        { unit: "sonarr.service", icon: "sonarr" },
+        { unit: "radarr.service", icon: "radarr" },
+        { unit: "prowlarr.service", icon: "prowlarr" },
+        { unit: "qbittorrent.service", icon: "qbittorrent" },
+      ],
       routes: [
         { host: "series", port: 8989 },
         { host: "films", port: 7878 },
@@ -334,6 +360,8 @@ const SEEDS: StackSeed[] = [
     memory: 310 * 1024 ** 2,
     generation: 4,
     manifest: {
+      icon: "forgejo",
+      services: [{ unit: "forgejo.service", icon: "forgejo" }],
       routes: [{ host: "git", port: 3000 }],
       ports: [{ port: 2222, proto: "tcp", to: 22, from: ["192.0.2.0/24"] }],
       backup: {
@@ -912,7 +940,7 @@ export function newHost(now: () => number = Date.now): Host {
   const services = SEEDS.flatMap((s, i) =>
     s.units.map((u, k) => ({
       name: u,
-      unit_name: `${s.name}-${u}.service`,
+      unit_name: u.startsWith(`${s.name}-`) ? `${u}.service` : `${s.name}-${u}.service`,
       description: `${s.label}: ${u}`,
       stack: s.name,
       type: "Native" as const,
@@ -2633,27 +2661,27 @@ function setRunning(h: Host, s: Stack, running: boolean) {
 /** Canned service verdicts for the six seeded demo stacks (no dependency rule in TypeScript). */
 const CANNED_SERVICES: Record<string, Schema<"StackServiceVerdict">[]> = {
   photos: [
-    { unit: "immich.service", on: true, locked: false },
-    { unit: "postgres.service", on: true, locked: false },
-    { unit: "redis.service", on: true, locked: false },
+    { unit: "immich.service", icon: "immich", on: true, locked: false },
+    { unit: "postgres.service", icon: "postgresql", on: true, locked: false },
+    { unit: "redis.service", icon: "redis", on: true, locked: false },
   ],
-  media: [{ unit: "jellyfin.service", on: true, locked: true, lock_reason: "last_service" }],
+  media: [{ unit: "jellyfin.service", icon: "jellyfin", on: true, locked: true, lock_reason: "last_service" }],
   documents: [
-    { unit: "paperless.service", on: true, locked: false },
-    { unit: "postgres.service", on: true, locked: false },
-    { unit: "redis.service", on: true, locked: false },
+    { unit: "paperless.service", icon: "paperless-ngx", on: true, locked: false },
+    { unit: "postgres.service", icon: "postgresql", on: true, locked: false },
+    { unit: "redis.service", icon: "redis", on: true, locked: false },
   ],
   home: [
-    { unit: "home-assistant.service", on: true, locked: false },
-    { unit: "mosquitto.service", on: true, locked: false },
+    { unit: "home-assistant.service", icon: "home-assistant", on: true, locked: false },
+    { unit: "mosquitto.service", icon: "mosquitto", on: true, locked: false },
   ],
   downloads: [
-    { unit: "sonarr.service", on: true, locked: false },
-    { unit: "radarr.service", on: true, locked: false },
-    { unit: "prowlarr.service", on: false, locked: false },
-    { unit: "qbittorrent.service", on: true, locked: false },
+    { unit: "sonarr.service", icon: "sonarr", on: true, locked: false },
+    { unit: "radarr.service", icon: "radarr", on: true, locked: false },
+    { unit: "prowlarr.service", icon: "prowlarr", on: false, locked: false },
+    { unit: "qbittorrent.service", icon: "qbittorrent", on: true, locked: false },
   ],
-  git: [{ unit: "forgejo.service", on: true, locked: true, lock_reason: "last_service" }],
+  git: [{ unit: "forgejo.service", icon: "forgejo", on: true, locked: true, lock_reason: "last_service" }],
 };
 
 /**

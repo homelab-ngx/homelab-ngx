@@ -2,7 +2,7 @@
  * What the stacks pages derive from a stack and its services. A stack's
  * source is the daemon's to read: it sends its parts with it.
  */
-import type { ServiceInfo, Stack, StackManifest, Schema } from "./api/client";
+import { DEMO, demoIcon, type ServiceInfo, type Stack, type StackManifest, type Schema } from "./api/client";
 import type { Tone } from "./components/Pill.svelte";
 import { uptimeDuration } from "./format.ts";
 
@@ -158,7 +158,9 @@ function iconHref(s: Stack, unit?: string): string {
 }
 
 export function stackIcon(s: Stack): string | undefined {
-  return shownManifest(s)?.icon ? iconHref(s) : undefined;
+  const icon = shownManifest(s)?.icon;
+  if (!icon) return undefined;
+  return DEMO ? demoIcon(icon) : iconHref(s);
 }
 
 /** The address of a service's icon, when the stack's manifest names one for it. */
@@ -166,12 +168,14 @@ export function unitIcon(s: Stack, u: ServiceInfo): string | undefined {
   const e = shownManifest(s)?.services?.find(
     (m) => hostUnitName(s.name, m.unit) === u.unit_name || (m.units ?? []).some((x) => hostUnitName(s.name, x) === u.unit_name),
   );
-  return e?.icon ? iconHref(s, e.unit) : undefined;
+  if (!e?.icon) return undefined;
+  return DEMO ? demoIcon(e.icon) : iconHref(s, e.unit);
 }
 
 /** The address of a manifest service's icon, when it names one. */
 export function serviceIcon(s: Stack, svc: Pick<Schema<"StackManifestService">, "unit" | "icon">): string | undefined {
-  return svc.icon ? iconHref(s, svc.unit) : undefined;
+  if (!svc.icon) return undefined;
+  return DEMO ? demoIcon(svc.icon) : iconHref(s, svc.unit);
 }
 
 /**

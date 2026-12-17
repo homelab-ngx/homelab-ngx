@@ -43,6 +43,18 @@ export type MarketplaceSearchApp = Schema<"MarketplaceSearchApp">;
 export const DEMO = import.meta.env.MODE === "demo";
 const demo = DEMO ? import("../../demo/index.ts") : undefined;
 
+let demoIconResolver: ((slug: string) => string | undefined) | undefined;
+
+/** Registers the demo's bundled icon lookup (called once from src/demo/index.ts). */
+export function registerDemoIcons(fn: (slug: string) => string | undefined) {
+  demoIconResolver = fn;
+}
+
+/** Bundled asset URL for a demo icon slug; undefined outside the demo build. */
+export function demoIcon(slug: string | undefined): string | undefined {
+  return slug ? demoIconResolver?.(slug) : undefined;
+}
+
 export const api = createClient<paths>({
   baseUrl: "/api",
   fetch: demo ? async (request) => (await demo).demoFetch(request) : undefined,
