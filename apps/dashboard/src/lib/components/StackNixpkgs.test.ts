@@ -121,3 +121,80 @@ describe("StackNixpkgs", () => {
     expect(screen.getByText(/Approve the stack/)).toBeTruthy();
   });
 });
+
+describe("StackNixpkgs (flat)", () => {
+  it("renders inline without an outer disclosure and reveals Save only when changed", async () => {
+    const patch = vi
+      .spyOn(api, "PATCH")
+      .mockResolvedValue({ data: stack({ nixpkgs: "nixos-26.11" }), response: new Response(null, { status: 200 }) } as never);
+    try {
+      const { container } = render(Harness, { props: { client: withChannels(), flat: true, stack: stack() } });
+      expect(container.querySelector("details")).toBeNull();
+      expect(screen.getByRole("button", { name: "nixpkgs Version" })).toBeTruthy();
+      expect(screen.getByText("Running ddddddd · Stack default: Unstable")).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+      const pick = screen.getByRole("combobox") as HTMLSelectElement;
+      await fireEvent.change(pick, { target: { value: "nixos-26.11" } });
+      expect(screen.getByText("The change applies at the next update.")).toBeTruthy();
+      await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(patch).toHaveBeenCalledWith("/stacks/{name}", { params: { path: { name: "ha" } }, body: { nixpkgs: "nixos-26.11" } });
+    } finally {
+      patch.mockRestore();
+    }
+  });
+
+  it("shows pending update target and pinned inputs disclosure when flat", async () => {
+    const own = [{ input: "deemix", rev: "abc1234" + "0".repeat(33), release: "25.11", modified: "2026-02-03T10:00:00Z" }];
+    const generations = [{ id: 5, rev: "r", built_at: "", failed: false, nixpkgs_rev: running, own_nixpkgs: own }];
+    render(Harness, {
+      props: {
+        client: withChannels(),
+        flat: true,
+        stack: stack({ nixpkgs: "nixos-26.11", nixpkgs_rev: "e".repeat(40), generations } as Partial<Stack>),
+      },
+    });
+    expect(screen.getByText("Running ddddddd · After update: eeeeeee")).toBeTruthy();
+    expect(screen.getByText("Pinned in Stack Definition")).toBeTruthy();
+  });
+
+  it("validates 40-char commits and handles downgrade consent when flat", async () => {
+    const patch = vi
+      .spyOn(api, "PATCH")
+      .mockResolvedValueOnce({
+        error: { code: "nixpkgs_downgrade", detail: "older" },
+        response: new Response(null, { status: 409 }),
+      } as never)
+      .mockResolvedValueOnce({ data: stack({ nixpkgs: "nixos-26.05" }), response: new Response(null, { status: 200 }) } as never);
+    try {
+      render(Harness, { props: { client: withChannels(), flat: true, stack: stack() } });
+      const pick = screen.getByRole("combobox");
+      await fireEvent.change(pick, { target: { value: "commit" } });
+      const input = screen.getByLabelText("nixpkgs commit");
+      await fireEvent.input(input, { target: { value: "d5cc683" } });
+      expect(screen.getByText(/full 40-character/)).toBeTruthy();
+      expect(screen.queryByRole("button", { name: "Save" })).toBeNull();
+
+      await fireEvent.change(pick, { target: { value: "nixos-26.05" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      await vi.waitFor(() => expect(screen.getByText(/Older than the version running now/)).toBeTruthy());
+      const save = () => screen.getByRole("button", { name: "Save" }) as HTMLButtonElement;
+      expect(save().disabled).toBe(true);
+      await fireEvent.click(screen.getByLabelText(/Go back anyway/));
+      expect(save().disabled).toBe(false);
+      await fireEvent.click(save());
+      expect(patch).toHaveBeenLastCalledWith("/stacks/{name}", {
+        params: { path: { name: "ha" } },
+        body: { nixpkgs: "nixos-26.05", allow_downgrade: true },
+      });
+    } finally {
+      patch.mockRestore();
+    }
+  });
+
+  it("waits for approval before offering a nixpkgs picker when flat", () => {
+    render(Harness, { props: { client: withChannels(), flat: true, stack: stack({ approved: undefined }) } });
+    expect(screen.queryByRole("combobox")).toBeNull();
+    expect(screen.getByText(/Approve the stack/)).toBeTruthy();
+  });
+});

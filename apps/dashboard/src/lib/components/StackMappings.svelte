@@ -19,7 +19,7 @@
     variableError,
     type StackVariable,
   } from "#lib/variables.ts";
-  import { FolderOpen, Trash2 } from "@lucide/svelte";
+  import { FolderOpen, Plus, Trash2 } from "@lucide/svelte";
   import Disclosure from "./Disclosure.svelte";
   import Modal from "./Modal.svelte";
   import PathInput from "./PathInput.svelte";
@@ -32,8 +32,10 @@
     declinedGrants?: readonly string[];
     /** Omit declared path variables whose storage grant is declined (used in the Add stack wizard). */
     hideDeclinedPaths?: boolean;
+    /** Render as flat Tailscale-style sections with modal add flows instead of a single card. */
+    flat?: boolean;
   }
-  let { stack, declinedGrants, hideDeclinedPaths = false }: Props = $props();
+  let { stack, declinedGrants, hideDeclinedPaths = false, flat = false }: Props = $props();
 
   const id = $props.id();
   const client = useQueryClient();
@@ -124,8 +126,9 @@
     });
   }
 
-  // The new mapping: one row for either kind, shown on demand and saved with Apply.
+  // The new mapping: one row for either kind, shown on demand and saved with Apply (or in a Modal when flat).
   let adding = $state(false);
+  let addingModal = $state<"env" | "path" | null>(null);
   let newType = $state<"env" | "path">("env");
   let newName = $state("");
   let newValue = $state("");
@@ -155,6 +158,7 @@
 
   function closeAdd() {
     adding = false;
+    addingModal = null;
     newName = newValue = newPath = newMount = filledMount = "";
     newSecret = false;
     newReadOnly = hint?.read_only ?? true;
@@ -169,11 +173,33 @@
     newReadOnly = hint?.read_only ?? true;
   }
 
+  function openEnvModal() {
+    if (unreadable) return;
+    closeAdd();
+    newType = "env";
+    addingModal = "env";
+  }
+
+  function openPathModal() {
+    if (unreadable) return;
+    closeAdd();
+    newType = "path";
+    newReadOnly = hint?.read_only ?? true;
+    addingModal = "path";
+  }
+
+  function submitAdd(e: SubmitEvent) {
+    e.preventDefault();
+    if (unreadable || pending || !canAdd) return;
+    void act(newMapping());
+  }
+
   const isChanged = (v: StackVariable) => {
     const d = drafts[v.name];
     return d !== undefined && d !== "" && d !== v.value;
   };
   const changed = $derived(stack.variables.filter(isChanged));
+  const hasDrafts = $derived(changed.length > 0 || Object.keys(drafts).length > 0);
 
   /** One request for one variable; a refusal is filed under key. */
   async function send(key: string, v: Pick<StackVariable, "name" | "kind">, request: () => Promise<Stack>): Promise<boolean> {
@@ -400,7 +426,7 @@
   {@const st = stateOf(v)}
   {@const err = errors[v.name] ?? ""}
   <!-- One line from lg up: name, state, field, actions. On a phone the name and state share a line above the field. -->
-  <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 lg:grid-cols-[minmax(0,16rem)_6rem_minmax(0,1fr)_4rem]">
+  <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 lg:grid-cols-[minmax(0,16rem)_6rem_minmax(0,1fr)_minmax(4rem,auto)]">
     {#if hasAbout(v)}
       <Help label={v.name} title={v.name} class="min-w-0 max-w-full truncate">{@render helpFor(v)}</Help>
     {:else}
@@ -539,7 +565,7 @@
 
 {#snippet folderRow(f: Schema<"StackFolder">)}
   {@const err = errors[`folder ${f.mount}`] ?? ""}
-  <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 lg:grid-cols-[minmax(0,16rem)_6rem_minmax(0,1fr)_4rem]">
+  <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 lg:grid-cols-[minmax(0,16rem)_6rem_minmax(0,1fr)_minmax(4rem,auto)]">
     <Help label={folderLabel(f)} title={folderLabel(f)} class="min-w-0 max-w-full truncate">
       {#if folderName(f)}
         <span class="block">Mounted at {f.mount} in the stack.</span>
@@ -565,6 +591,140 @@
   </li>
 {/snippet}
 
+{#snippet appDataRow(ad: NonNullable<Stack["app_data"]>)}
+  <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 lg:grid-cols-[minmax(0,16rem)_6rem_minmax(0,1fr)_minmax(4rem,auto)]">
+    <Help label="App Data" class="min-w-0 max-w-full truncate">
+      <span class="block">Where this stack keeps its root, variables, and network state.</span>
+    </Help>
+    {#if ad.state === "waiting"}
+      <Pill tone="warn">Waiting</Pill>
+    {:else if ad.state === "read_only"}
+      <Pill tone="bad">Read-only</Pill>
+    {:else if ad.state === "missing"}
+      <Pill tone="bad">Missing</Pill>
+    {:else if ad.on_system}
+      <Pill tone="warn">System disk</Pill>
+    {:else}
+      <Pill tone="ok">App data</Pill>
+    {/if}
+    <span class="min-w-0 truncate" title={ad.path || undefined}>
+      {#if ad.path}
+        {ad.path}
+      {:else if ad.state === "waiting"}
+        Waiting for {ad.array || "storage"}
+      {:else}
+        State directory is missing
+      {/if}
+    </span>
+    <span class="flex justify-end gap-1">
+      {#if ad.path && ad.state === "ready"}
+        <a class="btn btn-sm px-1.5" href={browseHref(ad.path)} aria-label="Browse {ad.path}" title="Browse files">
+          <FolderOpen class="size-4" aria-hidden="true" />
+        </a>
+      {/if}
+    </span>
+  </li>
+{/snippet}
+
+{#if flat}
+  <form onsubmit={apply}>
+    <section aria-labelledby="{id}-env-h">
+      <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <h2 id="{id}-env-h" class="min-w-0 flex-1 text-base md:text-lg font-semibold tracking-tight">
+          <Help label="Env Mappings">
+            Values this stack reads from the host, stored encrypted. A service reads each from /run/secrets/NAME; plain settings and addresses are also in /run/secrets/env.
+          </Help>
+        </h2>
+        <button type="button" class="btn shrink-0" disabled={unreadable} onclick={openEnvModal}>
+          <Plus class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>Add Variable</span>
+        </button>
+      </div>
+      {#if envRows.length}
+        <ul class="mt-3 rounded-lg border border-line bg-surface divide-y divide-line px-4">
+          {#each envRows as v (v.name)}
+            {@render row(v)}
+          {/each}
+        </ul>
+      {:else}
+        <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No env mappings.</p>
+      {/if}
+      {#if host.length}
+        <Disclosure label="From the Host" summary={String(host.length)} remember="variables-host" class="mt-3">
+          <ul class="rounded-lg border border-line bg-surface divide-y divide-line px-4">
+            {#each host as v (v.name)}
+              {@render row(v)}
+            {/each}
+          </ul>
+        </Disclosure>
+      {/if}
+    </section>
+
+    <section aria-labelledby="{id}-path-h" class="mt-8 border-t border-line pt-6">
+      <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+        <h2 id="{id}-path-h" class="min-w-0 flex-1 text-base md:text-lg font-semibold tracking-tight">
+          <Help label="Path Mappings">
+            Host directories bound into this stack. Directory changes apply at the next restart.
+          </Help>
+        </h2>
+        <button type="button" class="btn shrink-0" disabled={unreadable} onclick={openPathModal}>
+          <Plus class="size-3.5 shrink-0" aria-hidden="true" />
+          <span>Add Directory</span>
+        </button>
+      </div>
+      {#if stack.app_data || pathRows.length || unnamed.length}
+        <ul class="mt-3 rounded-lg border border-line bg-surface divide-y divide-line px-4">
+          {#if stack.app_data}
+            {@render appDataRow(stack.app_data)}
+          {/if}
+          {#each pathRows as v (v.name)}
+            {@render row(v)}
+          {/each}
+          {#each unnamed as f (f.mount)}
+            {@render folderRow(f)}
+          {/each}
+        </ul>
+      {:else if !hint}
+        <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No path mappings.</p>
+      {/if}
+      {#if hint}
+        <h3 class="label mt-4">
+          <Help label={hint.label}>
+            {#if hint.description}<span class="block">{hint.description}</span>{/if}
+            <span class="block">Each is a host directory with a name, mounted at {hint.under}/name. Add one with Add Directory.</span>
+          </Help>
+        </h3>
+        {#if named.length}
+          <ul class="mt-2 rounded-lg border border-line bg-surface divide-y divide-line px-4">
+            {#each named as f (f.mount)}
+              {@render folderRow(f)}
+            {/each}
+          </ul>
+        {:else}
+          <p class="mt-2 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No directories have been added.</p>
+        {/if}
+      {/if}
+    </section>
+
+    {#if hasDrafts || pending}
+      <div class="mt-6 flex flex-wrap items-center justify-end gap-2 border-t border-line pt-4">
+        {#if note}
+          <p role="status" class="mr-auto text-muted">{note}</p>
+        {:else if changed.length > 0}
+          <p class="mr-auto text-xs text-muted">
+            {changed.length === 1 ? "1 unsaved change." : `${changed.length} unsaved changes.`}
+          </p>
+        {/if}
+        <button type="button" class="btn" disabled={pending || !hasDrafts} onclick={reset}>Discard</button>
+        <button type="submit" class="btn btn-primary" disabled={unreadable || pending || changed.length === 0}>
+          {pending ? "Applying…" : "Apply"}
+        </button>
+      </div>
+    {:else if note}
+      <p role="status" class="mt-4 text-muted">{note}</p>
+    {/if}
+  </form>
+{:else}
 <section class="card" aria-labelledby="{id}-h">
   <h2 id="{id}-h" class="mb-3 font-semibold">
     <Help label="Mappings">
@@ -600,39 +760,7 @@
     {#if stack.app_data || pathRows.length || unnamed.length}
       <ul class="divide-y divide-line">
         {#if stack.app_data}
-          {@const ad = stack.app_data}
-          <li class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-2 lg:grid-cols-[minmax(0,16rem)_6rem_minmax(0,1fr)_4rem]">
-            <Help label="App Data" class="min-w-0 max-w-full truncate">
-              <span class="block">Where this stack keeps its root, variables, and network state.</span>
-            </Help>
-            {#if ad.state === "waiting"}
-              <Pill tone="warn">Waiting</Pill>
-            {:else if ad.state === "read_only"}
-              <Pill tone="bad">Read-only</Pill>
-            {:else if ad.state === "missing"}
-              <Pill tone="bad">Missing</Pill>
-            {:else if ad.on_system}
-              <Pill tone="warn">System disk</Pill>
-            {:else}
-              <Pill tone="ok">App data</Pill>
-            {/if}
-            <span class="min-w-0 truncate" title={ad.path || undefined}>
-              {#if ad.path}
-                {ad.path}
-              {:else if ad.state === "waiting"}
-                Waiting for {ad.array || "storage"}
-              {:else}
-                State directory is missing
-              {/if}
-            </span>
-            <span class="flex justify-end gap-1">
-              {#if ad.path && ad.state === "ready"}
-                <a class="btn btn-sm px-1.5" href={browseHref(ad.path)} aria-label="Browse {ad.path}" title="Browse files">
-                  <FolderOpen class="size-4" aria-hidden="true" />
-                </a>
-              {/if}
-            </span>
-          </li>
+          {@render appDataRow(stack.app_data)}
         {/if}
         {#each pathRows as v (v.name)}
           {@render row(v)}
@@ -747,6 +875,111 @@
     </div>
   </form>
 </section>
+{/if}
+
+<Modal
+  open={addingModal === "env"}
+  onOpenChange={(o) => {
+    if (!o) closeAdd();
+  }}
+  title="Add Variable"
+  description="Stored encrypted and mounted at /run/secrets/NAME."
+>
+  <form id="{id}-add-env" class="grid gap-3" onsubmit={submitAdd}>
+    <label class="grid gap-1">
+      <span class="text-muted">Name</span>
+      <input
+        class="input"
+        aria-invalid={newProblem ? "true" : undefined}
+        placeholder="NAME"
+        autocomplete="off"
+        spellcheck="false"
+        maxlength="64"
+        value={newName}
+        oninput={(e) => (newName = e.currentTarget.value.toUpperCase())}
+      />
+    </label>
+    {#if newProblem}<p class="text-xs text-warn">{newProblem}</p>{/if}
+    <label class="grid gap-1">
+      <span class="text-muted">Value</span>
+      <input
+        class="input"
+        type={newSecret ? "password" : "text"}
+        placeholder="Value"
+        autocomplete={newSecret ? "new-password" : "off"}
+        spellcheck="false"
+        bind:value={newValue}
+      />
+    </label>
+    <label class="flex items-center gap-2">
+      <input type="checkbox" class="accent-accent" bind:checked={newSecret} />
+      <span>Secret</span>
+    </label>
+    {#if errors[NEW]}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{errors[NEW]}</p>{/if}
+  </form>
+  {#snippet actions()}
+    <button type="submit" form="{id}-add-env" class="btn btn-primary" disabled={unreadable || pending || !canAdd}>
+      {pending ? "Adding…" : "Add"}
+    </button>
+  {/snippet}
+</Modal>
+
+<Modal
+  open={addingModal === "path"}
+  onOpenChange={(o) => {
+    if (!o) closeAdd();
+  }}
+  title="Add Directory"
+  description={hint ? `Mounted under ${hint.under} in the stack.` : "Bound into the stack at the next restart."}
+>
+  <form id="{id}-add-path" class="grid gap-3" onsubmit={submitAdd}>
+    <div class="grid gap-1">
+      <label for="{id}-add-host-path" class="text-muted">Host Directory</label>
+      <PathInput
+        id="{id}-add-host-path"
+        placeholder="/pool/…"
+        bind:value={newPath}
+        oninput={(e) => fillMount(e.currentTarget.value)}
+        onpick={fillMount}
+      />
+    </div>
+    <label class="grid gap-1">
+      <span class="text-muted">{hint ? "Name" : "Mount Point"}</span>
+      <input
+        class="input"
+        aria-invalid={nameBad ? "true" : undefined}
+        placeholder={hint ? "Name" : "/mnt/library"}
+        autocomplete="off"
+        spellcheck="false"
+        maxlength={hint ? 64 : undefined}
+        bind:value={newMount}
+      />
+    </label>
+    {#if nameBad}<p class="text-xs text-warn">A name has no '/', '\' or ':'.</p>{/if}
+    <fieldset class="grid gap-1.5">
+      <legend class="text-muted">Access</legend>
+      <div class="flex" role="group" aria-label="Access">
+        {#each [{ ro: true, word: "Read-only", title: "Read-only" }, { ro: false, word: "Read-write", title: "Read and write" }] as a, i (a.word)}
+          <button
+            type="button"
+            class="btn aria-pressed:z-10 aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent {i ? '-ml-px rounded-l-none' : 'rounded-r-none'}"
+            aria-pressed={newReadOnly === a.ro}
+            title={a.title}
+            onclick={() => (newReadOnly = a.ro)}
+          >
+            {a.word}
+          </button>
+        {/each}
+      </div>
+    </fieldset>
+    {#if errors[NEW]}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{errors[NEW]}</p>{/if}
+  </form>
+  {#snippet actions()}
+    <button type="submit" form="{id}-add-path" class="btn btn-primary" disabled={unreadable || pending || !canAdd}>
+      {pending ? "Adding…" : "Add"}
+    </button>
+  {/snippet}
+</Modal>
 
 <Modal
   open={removing !== null}

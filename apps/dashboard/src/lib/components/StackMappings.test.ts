@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/svelte-query";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api, type Stack } from "../api/client.ts";
 import type { StackVariable } from "../variables.ts";
@@ -366,5 +366,157 @@ describe("StackMappings", () => {
     render(Harness, { props: { client: new QueryClient(), stack: locked } });
     expect((screen.getByRole("button", { name: "Add Mapping" }) as HTMLButtonElement).disabled).toBe(true);
     expect((screen.getByRole("button", { name: "Apply" }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe("StackMappings (flat)", () => {
+  const hinted = (folders: unknown[]): Stack =>
+    ({
+      ...stack([], folders),
+      approved: { manifest: { added_folders: { under: "/shares", label: "Shares", description: "Each is one share.", read_only: false } } },
+    }) as unknown as Stack;
+
+  it("renders flat Env Mappings and Path Mappings sections without a card, and hides save bar while clean", () => {
+    const { container } = render(Harness, {
+      props: {
+        client: new QueryClient(),
+        flat: true,
+        stack: {
+          ...stack([
+            variable("TZ", { declared: true, value: "UTC" }),
+            variable("HOMELAB_API_TOKEN", { declared: true, builtin: true, kind: "secret", secret: true, set: true, in_env: false }),
+          ]),
+          app_data: { state: "ready", path: "/var/lib/homelab-daemon/stacks/media", on_system: false },
+        } as unknown as Stack,
+      },
+    });
+    expect(container.querySelector(".card")).toBeNull();
+    expect(screen.getByRole("heading", { name: "Env Mappings", level: 2 })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Path Mappings", level: 2 })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add Variable" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Add Directory" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Add Mapping" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Discard" })).toBeNull();
+    expect(screen.getByRole("button", { name: "App Data" })).toBeTruthy();
+    expect(screen.getByText("From the Host")).toBeTruthy();
+  });
+
+  it("shows Discard and Apply on edit, discards drafts, and applies changes", async () => {
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: stack([variable("TZ", { value: "Europe/Stockholm" })]), response: new Response(null, { status: 200 }) } as never);
+    try {
+      render(Harness, {
+        props: { client: new QueryClient(), flat: true, stack: stack([variable("TZ", { value: "UTC" })]) },
+      });
+      const input = screen.getByLabelText("Value of TZ") as HTMLInputElement;
+      await fireEvent.input(input, { target: { value: "Europe/Stockholm" } });
+      expect(screen.getByText("1 unsaved change.")).toBeTruthy();
+      await fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+      expect(input.value).toBe("UTC");
+      expect(screen.queryByRole("button", { name: "Apply" })).toBeNull();
+
+      await fireEvent.input(input, { target: { value: "Europe/Stockholm" } });
+      await fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+      expect(put).toHaveBeenCalledWith("/stacks/{name}/variables/{var}", {
+        params: { path: { name: "media", var: "TZ" } },
+        body: { value: "Europe/Stockholm" },
+      });
+    } finally {
+      put.mockRestore();
+    }
+  });
+
+  it("opens Add Variable modal, validates names, and submits a secret variable", async () => {
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: stack([]), response: new Response(null, { status: 200 }) } as never);
+    try {
+      render(Harness, { props: { client: new QueryClient(), flat: true, stack: stack([variable("TZ", { value: "UTC" })]) } });
+      await fireEvent.click(screen.getByRole("button", { name: "Add Variable" }));
+      const dialog = screen.getByRole("dialog", { name: "Add Variable" });
+      const name = within(dialog).getByLabelText("Name") as HTMLInputElement;
+      const val = within(dialog).getByLabelText("Value");
+      const add = within(dialog).getByRole("button", { name: "Add" }) as HTMLButtonElement;
+
+      await fireEvent.input(val, { target: { value: "abc" } });
+      await fireEvent.input(name, { target: { value: "9lives" } });
+      expect(within(dialog).getByText("Start with a capital letter.")).toBeTruthy();
+      expect(add.disabled).toBe(true);
+
+      await fireEvent.input(name, { target: { value: "tz" } });
+      expect(within(dialog).getByText("TZ already exists.")).toBeTruthy();
+      expect(add.disabled).toBe(true);
+
+      await fireEvent.input(name, { target: { value: "api_token" } });
+      expect(name.value).toBe("API_TOKEN");
+      expect(add.disabled).toBe(false);
+
+      await fireEvent.click(within(dialog).getByLabelText("Secret"));
+      await fireEvent.click(add);
+      expect(put).toHaveBeenCalledWith("/stacks/{name}/variables/{var}", {
+        params: { path: { name: "media", var: "API_TOKEN" } },
+        body: { value: "abc", secret: true },
+      });
+    } finally {
+      put.mockRestore();
+    }
+  });
+
+  it("opens Add Directory modal, auto-fills mount, and adds a writable directory", async () => {
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: stack([]), response: new Response(null, { status: 200 }) } as never);
+    try {
+      render(Harness, { props: { client: new QueryClient(), flat: true, stack: stack([], [music]) } });
+      await fireEvent.click(screen.getByRole("button", { name: "Add Directory" }));
+      const dialog = screen.getByRole("dialog", { name: "Add Directory" });
+      await fireEvent.input(within(dialog).getByLabelText("Host Directory"), { target: { value: "/var/mnt/pool/films" } });
+      expect((within(dialog).getByLabelText("Mount Point") as HTMLInputElement).value).toBe("/mnt/films");
+      expect(within(dialog).getByRole("button", { name: "Read-only" }).getAttribute("aria-pressed")).toBe("true");
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Read-write" }));
+      await fireEvent.click(within(dialog).getByRole("button", { name: "Add" }));
+      expect(put).toHaveBeenCalledWith("/stacks/{name}/folders", {
+        params: { path: { name: "media" } },
+        body: {
+          folders: [
+            { path: music.path, mount: "/music", read_only: true },
+            { path: "/var/mnt/pool/films", mount: "/mnt/films", read_only: false },
+          ],
+        },
+      });
+    } finally {
+      put.mockRestore();
+    }
+  });
+
+  it("respects added_folders hint in Add Directory modal", async () => {
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({ data: hinted([]), response: new Response(null, { status: 200 }) } as never);
+    try {
+      render(Harness, { props: { client: new QueryClient(), flat: true, stack: hinted([]) } });
+      await fireEvent.click(screen.getByRole("button", { name: "Add Directory" }));
+      const dialog = screen.getByRole("dialog", { name: "Add Directory" });
+      await fireEvent.input(within(dialog).getByLabelText("Host Directory"), { target: { value: "/var/mnt/pool/photos" } });
+      const nameInput = within(dialog).getByLabelText("Name") as HTMLInputElement;
+      expect(nameInput.value).toBe("photos");
+      expect(within(dialog).getByRole("button", { name: "Read-write" }).getAttribute("aria-pressed")).toBe("true");
+      const add = within(dialog).getByRole("button", { name: "Add" }) as HTMLButtonElement;
+      await fireEvent.input(nameInput, { target: { value: "a/b" } });
+      expect(add.disabled).toBe(true);
+      await fireEvent.input(nameInput, { target: { value: "Photos" } });
+      await fireEvent.click(add);
+      expect(put).toHaveBeenCalledWith("/stacks/{name}/folders", {
+        params: { path: { name: "media" } },
+        body: { folders: [{ path: "/var/mnt/pool/photos", mount: "/shares/Photos", read_only: false }] },
+      });
+    } finally {
+      put.mockRestore();
+    }
+  });
+
+  it("disables Add Variable and Add Directory when variables cannot be read", () => {
+    const locked = {
+      ...stack([variable("TZ", { declared: true, kind: "env", set: false, source: "unset" })]),
+      variables_key_mismatch: true,
+      variables_error: "variables are sealed to another host's age key",
+    } as Stack;
+    render(Harness, { props: { client: new QueryClient(), flat: true, stack: locked } });
+    expect((screen.getByRole("button", { name: "Add Variable" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole("button", { name: "Add Directory" }) as HTMLButtonElement).disabled).toBe(true);
   });
 });
