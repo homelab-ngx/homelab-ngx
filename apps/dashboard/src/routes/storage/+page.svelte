@@ -217,7 +217,7 @@
   {/if}
 </div>
 
-<div role="tablist" aria-label="Storage" class="mt-4 flex items-center gap-5 overflow-x-auto border-b border-line">
+<div role="tablist" aria-label="Storage" class="mt-4 flex items-center gap-3 overflow-x-auto border-b border-line sm:gap-5">
   <button
     bind:this={tabButtons.arrays}
     id="tab-arrays"
@@ -301,7 +301,7 @@
       <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
         <div class="flex flex-wrap items-center gap-2.5">
           <Pill tone="info">{found.length} unimported {found.length === 1 ? "array" : "arrays"}</Pill>
-          <span class="text-muted">Existing bcachefs storage found on attached disks.</span>
+          <span class="text-muted">The host detected bcachefs on the attached disks.</span>
         </div>
         <button type="button" class="btn btn-sm" onclick={() => selectTab("disks")}>Review Disks</button>
       </div>
@@ -418,8 +418,7 @@
     <form id="new-subvolume" class="grid gap-1.5" onsubmit={create}>
       <div class="text-muted">
         <Help label="Name">
-          A directory the Cache or Pool keeps as its own unit, with its own size and snapshots. Moving files between subvolumes copies them, and
-          hard links cannot cross: keep downloads and the library they link to in one.
+          Moving files between subvolumes copies the data. Keep files and their hard links in the same subvolume.
         </Help>
       </div>
       <div class="flex items-center gap-1.5">

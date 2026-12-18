@@ -1,6 +1,7 @@
 <script lang="ts">
   import { LoaderCircle } from "@lucide/svelte";
   import type { Schema } from "#lib/api/client.ts";
+  import Disclosure from "#lib/components/Disclosure.svelte";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
@@ -45,6 +46,7 @@
   const reconcileMeta = $derived(p.usage?.reconcile_metadata_bytes ?? 0);
   const counts = $derived(diskCounts(p));
   const metaBlocked = $derived(metadataReconcileBlocked(p));
+  const missingSSDs = $derived(p.metadata_replicas - counts.ssd);
   const noun = $derived(roleNoun(p.role));
   const flagged = $derived(flaggedDisks(p.disks));
 
@@ -81,14 +83,17 @@
       </Tooltip>
     {/if}
     <span class="ml-auto flex flex-wrap items-center gap-2">
-      <span class="text-xs text-muted">
-        <Help label={p.data_replicas > 1 ? `${p.data_replicas} copies of each file` : "1 copy of each file"}>
+      <span class="inline-flex items-baseline gap-1.5 tabular-nums">
+        <Help label="Default Copies" class="text-muted">
           {#if p.data_replicas > 1}
-            Each copy is on a different disk, so one disk can fail without losing files. Sizes on this page count one copy.
+            The array stores copies on separate disks. Subvolumes inherit this setting unless you change their copy count.
+          {:else if p.data_replicas === 1}
+            By default, the array has no disk redundancy. If a disk fails, restore its data from a backup.
           {:else}
-            If a disk fails, data on it is lost and can only be recovered from backups.
+            The host could not determine the default number of data copies for this array.
           {/if}
         </Help>
+        <span class="font-medium">{p.data_replicas > 0 ? p.data_replicas : "Unknown"}</span>
       </span>
       <RowMenu name={p.label} items={menuItems} />
     </span>
@@ -121,19 +126,8 @@
           <span class="h-full bg-accent" style:width="{cap.percent}%" title="{bytes(cap.used)} used"></span>
         {/if}
       </div>
-      {#if segs.length > 0}
-        <div class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted">
-          {#each segs as s, i (s.label)}
-            <span class="inline-flex items-center gap-1.5">
-              <span aria-hidden="true" class="size-2 rounded-sm" style:background={segmentColor(i, s.other)}></span>
-              <span>{s.label}</span>
-              <span class="tabular-nums">{bytes(s.bytes)}</span>
-            </span>
-          {/each}
-        </div>
-      {/if}
     {:else}
-      <p class="text-muted">The {noun}'s size could not be read.</p>
+      <p class="text-muted">Array capacity is unavailable.</p>
     {/if}
 
     {#if p.operation}
@@ -167,47 +161,51 @@
         {/each}
       </ul>
     {/if}
+
+    {#if mounted && (cachedBytes > 0 || reconcileData > 0 || reconcileMeta > 0)}
+      <div class="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        {#if metaBlocked}
+          <p class="text-warn">Add {missingSSDs} {missingSSDs === 1 ? "SSD" : "SSDs"} for the remaining metadata {missingSSDs === 1 ? "copy" : "copies"}.</p>
+        {/if}
+        <Disclosure label="Usage Details" class="min-w-0 open:w-full">
+          <dl class="grid gap-1.5 tabular-nums">
+            {#if cachedBytes > 0}
+              <div class="flex justify-between gap-2">
+                <dt class="text-muted">
+                  <Help label="Cached Data">The array keeps extra copies of recently accessed data on SSDs until it needs the space.</Help>
+                </dt>
+                <dd>{bytes(cachedBytes)}</dd>
+              </div>
+            {/if}
+            {#if reconcileData > 0}
+              <div class="flex justify-between gap-2">
+                <dt class="text-muted">
+                  <Help label="Pending Data">The array moves data between disks and adjusts the number of copies in the background.</Help>
+                </dt>
+                <dd>{bytes(reconcileData)}</dd>
+              </div>
+            {/if}
+            {#if reconcileMeta > 0}
+              <div class="flex justify-between gap-2">
+                <dt class="text-muted">
+                  <Help label="Pending Metadata">
+                    {#if metaBlocked}
+                      Each metadata copy needs a separate SSD. This array has {counts.ssd} of the {p.metadata_replicas} required.
+                    {:else}
+                      The array moves metadata between disks and adjusts the number of copies in the background.
+                    {/if}
+                  </Help>
+                </dt>
+                <dd>{bytes(reconcileMeta)}</dd>
+              </div>
+            {/if}
+          </dl>
+        </Disclosure>
+      </div>
+    {/if}
   </div>
 
-  {#if mounted && (cachedBytes > 0 || reconcileData > 0 || reconcileMeta > 0)}
-    <dl class="flex flex-wrap items-center gap-x-6 gap-y-1.5 border-t border-line px-3 py-2 text-xs tabular-nums">
-      {#if cachedBytes > 0}
-        <div class="flex items-center gap-2">
-          <dt class="text-muted">
-            <Help label="On Fast Disks">
-              bcachefs keeps recently written or read data on the fast disks as well, and drops it as space is needed.
-            </Help>
-          </dt>
-          <dd>{bytes(cachedBytes)}</dd>
-        </div>
-      {/if}
-      {#if reconcileData > 0}
-        <div class="flex items-center gap-2">
-          <dt class="text-muted">
-            <Help label="Pending Data">Data waiting to move to its target tier or copy count in the background.</Help>
-          </dt>
-          <dd>{bytes(reconcileData)}</dd>
-        </div>
-      {/if}
-      {#if reconcileMeta > 0}
-        <div class="flex items-center gap-2">
-          <dt class="text-muted">
-            <Help label="Pending Metadata">
-              {#if metaBlocked}
-                bcachefs keeps {p.metadata_replicas} metadata copies on the fast disks, while the {noun} has {counts.ssd} SSD. Pending metadata waits until a second SSD is added.
-              {:else}
-                Metadata waiting to move to its target tier or copy count in the background.
-              {/if}
-            </Help>
-          </dt>
-          <dd>{bytes(reconcileMeta)}</dd>
-          {#if metaBlocked}<dd class="text-warn">Waits for another SSD.</dd>{/if}
-        </div>
-      {/if}
-    </dl>
-  {/if}
-
-  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-3 py-2 text-xs text-muted tabular-nums">
+  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-3 py-2 text-muted tabular-nums">
     <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
       {#if p.disks.length === 0}
         <span>No disks</span>
@@ -220,7 +218,7 @@
       {#if blocked}<span>{blocked}</span>{/if}
     </div>
     {#if onViewDisks}
-      <button type="button" class="link text-xs" onclick={onViewDisks}>View Disks</button>
+      <button type="button" class="link" onclick={onViewDisks}>View Disks</button>
     {/if}
   </div>
 </section>

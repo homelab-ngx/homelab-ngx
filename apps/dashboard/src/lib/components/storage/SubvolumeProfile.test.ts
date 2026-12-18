@@ -68,11 +68,11 @@ describe("SubvolumeProfileDialog", () => {
       expect(save).toHaveProperty("disabled", true);
 
       await fireEvent.click(screen.getByRole("radio", { name: /Hot/ }));
-      expect(screen.getByText("Extra copies spill to HDD.")).toBeTruthy();
+      expect(screen.getByText("The array stores additional copies on HDDs.")).toBeTruthy();
 
       await fireEvent.click(screen.getByRole("radio", { name: /^1$/ }));
       expect(screen.getByText("No disk redundancy for this subvolume.")).toBeTruthy();
-      expect(screen.queryByText("Extra copies spill to HDD.")).toBeNull();
+      expect(screen.queryByText("The array stores additional copies on HDDs.")).toBeNull();
 
       await fireEvent.click(save);
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
@@ -129,7 +129,7 @@ describe("SubvolumeProfileDialog", () => {
 });
 
 describe("PoolBox stats and PhysicalDisksBox disk details", () => {
-  it("shows cached bytes and pending reconcile note on PoolBox", () => {
+  it("keeps the SSD requirement visible when usage details are closed", async () => {
     render(Harness, {
       props: {
         client: new QueryClient(),
@@ -137,9 +137,13 @@ describe("PoolBox stats and PhysicalDisksBox disk details", () => {
       },
     });
 
+    const summary = screen.getByText("Usage Details").closest("summary")!;
+    expect(summary.parentElement).toHaveProperty("open", false);
+    expect(screen.getByText("Add 1 SSD for the remaining metadata copy.").closest("details")).toBeNull();
+    await fireEvent.click(summary);
+    expect(summary.parentElement).toHaveProperty("open", true);
     expect(screen.getByText("846 GB")).toBeTruthy();
     expect(screen.getByText("4.9 GB")).toBeTruthy();
-    expect(screen.getByText("Waits for another SSD.")).toBeTruthy();
   });
 
   it("shows per-disk labels, usage, spare disks, and Remove Disk in PhysicalDisksBox", async () => {

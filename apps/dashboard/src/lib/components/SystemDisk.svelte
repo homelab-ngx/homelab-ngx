@@ -30,11 +30,11 @@
       <h2 id="system-disk-h" class="min-w-0 font-semibold">
         <Help label={disk.own ? "Nix Store" : "System Disk"}>
           {#if disk.own}
-            Partition holding the Nix store for stack builds.
+            This partition holds the Nix store for stack builds.
           {:else}
-            Holds host settings, logs, stack data not on an array, and the Nix store.
+            The system disk holds host settings, logs, the Nix store and stack data stored outside arrays.
           {/if}
-          Each stack keeps its running version and two earlier ones; older builds are cleaned up automatically.
+          Automatic cleanup keeps the running version of each stack and two earlier versions.
         </Help>
       </h2>
       {#if store.data.collecting || store.data.collected_at}
@@ -80,7 +80,7 @@
         <dl class="mt-3 border-t border-line pt-2 text-xs">
           <dt class="text-muted">
             <Help label="Pre-built Stack Base Images">
-              Shared NixOS base built ahead for each channel so stack updates only fetch app packages. Removed once every stack on that channel updates.
+              Stacks on the same channel share a NixOS base image. The host removes it once all stacks on that channel update.
             </Help>
           </dt>
           {#each bases as b (b.id)}

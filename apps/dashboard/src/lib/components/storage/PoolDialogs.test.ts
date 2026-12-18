@@ -24,16 +24,16 @@ describe("CreatePoolDialog", () => {
       expect(screen.getByRole("radio", { name: "2" })).toHaveProperty("disabled", true);
 
       await fireEvent.click(screen.getByRole("checkbox", { name: /sdb/ }));
-      expect(screen.getByText("1 copy: if a disk fails, all data is lost. Use 2 copies or back up critical data.")).toBeTruthy();
+      expect(screen.getByText("A disk failure can cause data loss. Use two copies or back up critical data.")).toBeTruthy();
       await fireEvent.click(screen.getByRole("checkbox", { name: /sda/ }));
-      expect(screen.queryByText(/all data is lost/)).toBeNull();
+      expect(screen.queryByText(/disk failure can cause data loss/)).toBeNull();
       expect(screen.getByText("Fast disks: 1 SSD · Storage disks: 1 HDD")).toBeTruthy();
       // Two disks: a Pool keeps two copies unless changed; switching to 1 copy warns again.
       expect(screen.getByRole("radio", { name: "2" })).toHaveProperty("checked", true);
       await fireEvent.click(screen.getByRole("radio", { name: "1" }));
-      expect(screen.getByText("1 copy: if a disk fails, all data is lost. Use 2 copies or back up critical data.")).toBeTruthy();
+      expect(screen.getByText("A disk failure can cause data loss. Use two copies or back up critical data.")).toBeTruthy();
       await fireEvent.click(screen.getByRole("radio", { name: "2" }));
-      expect(screen.queryByText(/all data is lost/)).toBeNull();
+      expect(screen.queryByText(/disk failure can cause data loss/)).toBeNull();
       await fireEvent.click(create);
       await vi.waitFor(() => expect(onClose).toHaveBeenCalled());
       expect(post).toHaveBeenCalledWith("/storage/pools", {

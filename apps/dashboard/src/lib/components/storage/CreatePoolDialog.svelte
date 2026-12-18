@@ -81,8 +81,7 @@
     <fieldset class="grid gap-2 sm:grid-cols-2">
       <legend class="mb-1 text-muted">
         <Help label="Role">
-          A Cache holds app data on fast disks, one copy. A Pool holds bulk files, two copies on two or more disks. Either can hold
-          anything.
+          A Cache stores app data on fast disks by default. A Pool provides bulk storage.
         </Help>
       </legend>
       {#each ["cache", "pool"] as const as r (r)}
@@ -103,7 +102,7 @@
 
     <dl class="flex gap-1.5">
       <dt class="text-muted">
-        <Help label="Mount Point">The lowest free path of the role. It never changes; the label can.</Help>
+        <Help label="Mount Point">The host assigns the first available mount point for this role. Renaming the array does not change it.</Help>
       </dt>
       <dd>{path || "–"}</dd>
     </dl>
@@ -124,8 +123,7 @@
     <fieldset class="flex flex-wrap items-center gap-x-4 gap-y-1">
       <legend class="mb-1 text-muted">
         <Help label="Copies">
-          Each copy of a file is on a different disk. With 2 copies one disk can fail without losing files, and the {noun} holds half as
-          much.
+          The array stores each copy on a separate disk. Two copies use twice the disk space.
         </Help>
       </legend>
       {#each [1, 2, 3] as n (n)}
@@ -139,7 +137,7 @@
     {#each warnings as w (w)}
       <p class="text-warn">
         {#if w === "one_copy"}
-          1 copy: if a disk fails, all data is lost. Use 2 copies or back up critical data.
+          A disk failure can cause data loss. Use two copies or back up critical data.
         {:else}
           An HDD is slow for app data. A Cache is meant for SSDs.
         {/if}

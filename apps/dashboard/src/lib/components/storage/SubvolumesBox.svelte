@@ -36,7 +36,7 @@
 </script>
 
 {#snippet poolActions(g: { pool: Pool; folders: Subvolume[] })}
-  <span class="text-xs text-muted">{calculated(g.folders)}</span>
+  {#if g.folders.length > 0}<span class="text-xs text-muted">{calculated(g.folders)}</span>{/if}
   <button type="button" class="btn btn-sm" disabled={busy} onclick={() => onNew(g.pool)}>Add Subvolume</button>
 {/snippet}
 
@@ -44,8 +44,7 @@
   <div class="flex flex-wrap items-center gap-x-3 gap-y-1 bg-sunken px-3 py-2 {single ? 'border-b border-line' : ''}">
     <h2 id="subvolumes-h" class="min-w-0 font-semibold">
       <Help label="Subvolumes">
-        Directories where stacks and backups keep files. Sizes are recalculated every few hours, before compression; data that files share
-        is counted once.
+        The host recalculates subvolume sizes every few hours. Each size counts shared data once, before compression.
       </Help>
     </h2>
     <span class="ml-auto flex flex-wrap items-center gap-2">
@@ -89,11 +88,11 @@
             {#if anyEditable}
               <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">
                 <Help label="Profile">
-                  Where files are kept and how many copies the pool holds. Hot stays on SSD; Cached writes to SSD and moves to HDD; Cold stays on HDD.
+                  The profile sets the disk type and number of copies. Hot favors SSDs, Cold favors HDDs, and Cached moves new data from SSDs to HDDs.
                 </Help>
               </th>
             {/if}
-            <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">Used By</th>
+            <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">Used by</th>
             <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
@@ -123,18 +122,18 @@
                   <span class="mt-1 flex flex-wrap gap-1 pl-4.5 sm:hidden"><StackChips names={users} {stacks} /></span>
                 {/if}
               </td>
-              <td class="px-3 py-2 text-right whitespace-nowrap">{f.used_bytes < 0 ? "–" : bytes(f.used_bytes)}</td>
+              <td class="px-3 py-2 text-right whitespace-nowrap">{f.used_bytes < 0 ? "Unknown" : bytes(f.used_bytes)}</td>
               {#if anyEditable}
                 <td class="px-3 py-2 whitespace-nowrap max-sm:hidden">
                   {#if !editable}
-                    <span class="text-muted">–</span>
+                    <span class="text-muted">Default</span>
                   {:else if tiered && f.profile}
                     <span class={f.profile === "cached" ? "text-muted" : ""}>{profileLabel[f.profile]}</span>
                     {#if copiesCustom}
                       <span class={copies === 1 && poolCopies > 1 ? "text-warn" : "text-muted"}>· {copies}×</span>
                     {/if}
                   {:else if tiered}
-                    <span class="text-muted">{copiesCustom ? `${copies}×` : "–"}</span>
+                    <span class="text-muted">{copiesCustom ? `${copies}×` : "Unknown"}</span>
                   {:else}
                     <span class={copiesCustom && copies === 1 && poolCopies > 1 ? "text-warn" : copiesCustom ? "" : "text-muted"}>{copies}×</span>
                   {/if}
@@ -144,7 +143,7 @@
                 {#if users.length > 0}
                   <span class="flex flex-wrap gap-1"><StackChips names={users} {stacks} /></span>
                 {:else}
-                  <span class="text-muted">–</span>
+                  <span class="text-muted">No path mappings</span>
                 {/if}
               </td>
               <td class="px-3 py-2 text-right">

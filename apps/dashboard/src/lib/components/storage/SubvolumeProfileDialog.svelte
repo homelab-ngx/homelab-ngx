@@ -54,9 +54,9 @@
   }
 
   const options = [
-    { value: "hot", label: "Hot", desc: "SSD only" },
+    { value: "hot", label: "Hot", desc: "Prefer SSDs" },
     { value: "cached", label: "Cached", desc: "SSD → HDD" },
-    { value: "cold", label: "Cold", desc: "HDD only" },
+    { value: "cold", label: "Cold", desc: "Prefer HDDs" },
   ] as const;
 </script>
 
@@ -66,7 +66,7 @@
       <fieldset class="grid gap-1.5">
         <legend class="mb-1 text-muted">
           <Help label="Placement">
-            New writes follow the profile at once; existing files move in the background.
+            The new profile applies to new writes immediately. The array moves existing files in the background.
           </Help>
         </legend>
         {#each options as opt (opt.value)}
@@ -81,7 +81,7 @@
           <p class="text-xs text-muted">Custom bcachefs targets are set.</p>
         {/if}
         {#if profile === "hot" && copies > ssdCount}
-          <p class="text-xs text-muted">Extra copies spill to HDD.</p>
+          <p class="text-xs text-muted">The array stores additional copies on HDDs.</p>
         {/if}
       </fieldset>
     {/if}
@@ -90,7 +90,7 @@
       <fieldset class="grid gap-1.5">
         <legend class="mb-1 text-muted">
           <Help label="Copies">
-            How many disks hold each file in this subvolume. Use 1 copy only for disposable data.
+            Each copy uses a separate disk. Select the default to inherit the copy count from the array.
           </Help>
         </legend>
         <div class="flex flex-wrap items-center gap-x-4 gap-y-1">
