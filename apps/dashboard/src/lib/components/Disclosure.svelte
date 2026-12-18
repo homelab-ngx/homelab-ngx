@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ChevronRight } from "@lucide/svelte";
   import type { Snippet } from "svelte";
-  import { help as helpState } from "#lib/help.svelte.ts";
+  import Help from "./Help.svelte";
 
   interface Props {
     /** What is inside; it stays in place open or closed. */
@@ -16,7 +16,7 @@
     /** A bordered box, for a fold that is a section of a form. */
     boxed?: boolean;
     class?: string;
-    /** Shown at the top of the fold while the header's Help switch is on. */
+    /** Optional explanation beside the fold control. */
     help?: Snippet;
     children: Snippet;
   }
@@ -53,12 +53,10 @@
   >
     <ChevronRight class="size-3.5 shrink-0 text-muted transition-transform group-open:rotate-90 motion-reduce:transition-none" aria-hidden="true" />
     <span class={section ? "font-semibold" : ""}>{label}</span>
+    {#if help}<Help {label} icon children={help} />{/if}
     {#if summary}<span class="min-w-0 truncate text-muted {section ? 'ml-2' : ''}">{summary}</span>{/if}
   </summary>
   <div class="mt-2">
-    {#if help && helpState.all}
-      <p class="mb-2 border-l-2 border-accent/50 pl-3 text-muted">{@render help()}</p>
-    {/if}
     {@render children()}
   </div>
 </details>

@@ -125,7 +125,7 @@
     }
     if (e.key !== "F1") return;
     e.preventDefault();
-    toggleHelp();
+    if (!e.repeat) toggleHelp();
   }
 
   const client = useQueryClient();
@@ -354,8 +354,8 @@
       <button
         type="button"
         class="flex w-full items-center gap-2.5 rounded-md px-2.5 py-1.5 text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
-        aria-pressed={help.all}
-        title="Show the help under every label (F1). A single label unfolds its own when clicked."
+        aria-pressed={help.enabled}
+        title="Show help on hover or focus (F1). Click or tap an underlined label for help anytime."
         onclick={toggleHelp}
       >
         <CircleQuestionMark class="size-4 shrink-0" aria-hidden="true" />
@@ -455,9 +455,9 @@
         <button
           type="button"
           class="flex shrink-0 items-center gap-1 rounded-md px-2 py-1 text-xs text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
-          aria-pressed={help.all}
+          aria-pressed={help.enabled}
           aria-label="Help (F1)"
-          title="Show the help under every label (F1). A single label unfolds its own when clicked."
+          title="Show help on hover or focus (F1). Click or tap an underlined label for help anytime."
           onclick={toggleHelp}
         >
           <CircleQuestionMark class="size-4" aria-hidden="true" />
