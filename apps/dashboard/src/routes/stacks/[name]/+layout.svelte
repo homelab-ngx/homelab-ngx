@@ -240,7 +240,7 @@
 
 <!-- A stack's page is tabs, each its own address. -->
 <nav aria-label="Stack" class="mt-4 border-b border-line">
-  <div bind:this={tabsEl} class="-mb-px flex min-w-0 items-stretch overflow-x-auto">
+  <div bind:this={tabsEl} class="tab-strip -mb-px flex min-w-0 items-stretch">
     {#each tabs as t (t.href)}
       {@const on = normalizedPath === t.href}
       <a

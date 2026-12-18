@@ -217,7 +217,8 @@
   {/if}
 </div>
 
-<div role="tablist" aria-label="Storage" class="mt-4 flex items-center gap-3 overflow-x-auto border-b border-line sm:gap-5">
+<div class="mt-4 border-b border-line">
+  <div role="tablist" aria-label="Storage" class="tab-strip -mb-px flex min-w-0 items-center gap-3 sm:gap-5">
   <button
     bind:this={tabButtons.arrays}
     id="tab-arrays"
@@ -228,7 +229,7 @@
     aria-controls="panel-arrays"
     onclick={() => selectTab("arrays")}
     onkeydown={onTabKeydown}
-    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'arrays'
+    class="inline-flex shrink-0 items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'arrays'
       ? 'border-accent text-accent'
       : 'border-transparent text-muted hover:text-fg'}"
   >
@@ -244,7 +245,7 @@
     aria-controls="panel-disks"
     onclick={() => selectTab("disks")}
     onkeydown={onTabKeydown}
-    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'disks'
+    class="inline-flex shrink-0 items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'disks'
       ? 'border-accent text-accent'
       : 'border-transparent text-muted hover:text-fg'}"
   >
@@ -269,12 +270,13 @@
     aria-controls="panel-settings"
     onclick={() => selectTab("settings")}
     onkeydown={onTabKeydown}
-    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'settings'
+    class="inline-flex shrink-0 items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'settings'
       ? 'border-accent text-accent'
       : 'border-transparent text-muted hover:text-fg'}"
   >
     <span>Settings</span>
   </button>
+  </div>
 </div>
 
 {#if error}

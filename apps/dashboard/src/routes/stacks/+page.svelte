@@ -132,7 +132,8 @@
   {/if}
 </div>
 
-<div role="tablist" aria-label="Stacks" class="mt-4 flex items-center gap-5 border-b border-line">
+<div class="mt-4 border-b border-line">
+  <div role="tablist" aria-label="Stacks" class="tab-strip -mb-px flex min-w-0 items-center gap-5">
   <button
     bind:this={installedTab}
     id="tab-installed"
@@ -142,7 +143,7 @@
     aria-controls="panel-installed"
     onclick={() => (activeTab = "installed")}
     onkeydown={onTabKeydown}
-    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'installed'
+    class="inline-flex shrink-0 items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'installed'
       ? 'border-accent text-accent'
       : 'border-transparent text-muted hover:text-fg'}"
   >
@@ -166,7 +167,7 @@
     aria-controls="panel-drafts"
     onclick={() => (activeTab = "drafts")}
     onkeydown={onTabKeydown}
-    class="-mb-px inline-flex items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'drafts'
+    class="inline-flex shrink-0 items-center gap-2 border-b-2 px-0.5 py-2.5 font-medium whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent {activeTab === 'drafts'
       ? 'border-accent text-accent'
       : 'border-transparent text-muted hover:text-fg'}"
   >
@@ -181,6 +182,7 @@
       </span>
     {/if}
   </button>
+  </div>
 </div>
 
 {#if activeTab === "installed"}

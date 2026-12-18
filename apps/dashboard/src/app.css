@@ -196,4 +196,15 @@ body {
   .link {
     @apply rounded-sm text-accent hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent;
   }
+  /* Horizontal tab strip: scrolls sideways on narrow screens without a bar.
+     Keep -mb-px on the strip (not its tabs) so the active underline overlaps
+     the outer border without creating vertical overflow. */
+  .tab-strip {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .tab-strip::-webkit-scrollbar {
+    display: none;
+  }
 }
