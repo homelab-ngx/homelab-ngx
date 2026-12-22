@@ -10,6 +10,14 @@ The first domain in the list is the primary domain. It serves the dashboard at `
 
 Each domain gets its own wildcard certificate, either through DNS-01 (Cloudflare, Porkbun, DuckDNS or Route 53, with an optional ACME contact email and AWS region for Route 53) or from Caddy's own local authority (`tls internal`) when no DNS provider is set. DNS credentials are sealed to the host's age key and never displayed again. Certificates from Caddy's local authority are not trusted by browsers unless you trust that CA or reach the route through a published Cloudflare tunnel.
 
+## WireGuard VPN endpoint
+
+In **Settings › Network › VPN**, enable **Dynamic DNS** to use the Dynamic DNS name and **Listen Port** in WireGuard device configurations.
+Dynamic DNS requires a primary domain with a DNS provider and credentials. The dashboard hides **Public Endpoint** while Dynamic DNS is enabled.
+
+With Dynamic DNS disabled, enter a hostname or IP address and port in **Public Endpoint**, such as `vpn.example.com:51820`.
+The host retains that value for use when Dynamic DNS is disabled again. Existing configurations on devices keep their original endpoint until you update them.
+
 ## Host routes
 
 A host route pairs a name (`<label>.<domain>`, on one of the host's configured domains) with a target stack, a TCP port and an optional request body limit (such as `500MB` or `50GB`). Two routes cannot share the same `<label>.<domain>`, while two routes may point at the same stack and port. The dashboard's hostname on the primary domain and the sign-in gate label (`signin` by default) in every domain are reserved. Routes target installed stacks only, not arbitrary LAN addresses.

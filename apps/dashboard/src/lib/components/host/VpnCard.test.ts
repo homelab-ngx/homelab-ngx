@@ -200,6 +200,7 @@ describe("VpnCard", () => {
     expect(await screen.findByText("Config for phone")).toBeTruthy();
     expect(screen.getByText(/PublicKey = host-pub-key-123/)).toBeTruthy();
     expect(screen.getByText(/Address = 10\.10\.0\.2\/32/)).toBeTruthy();
+    expect(screen.getByText(/Endpoint = vpn\.example\.com:51820/)).toBeTruthy();
     await fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
 
@@ -330,6 +331,50 @@ describe("VpnCard", () => {
 
     expect(screen.getByText(".home.example.com")).toBeTruthy();
     expect(screen.getByText("vpn.home.example.com → 203.0.113.5")).toBeTruthy();
+  });
+
+  it("uses the saved Dynamic DNS name for View Config and accepts a typed endpoint when turned off", async () => {
+    const initial = makeSettings({
+      domain: {
+        dashboard_label: "homelab",
+        domains: [{ name: "home.example.com", dns_provider: "cloudflare", dns_credentials_set: true }],
+      },
+      ddns: { enabled: true, name: "remote" },
+      wireguard: {
+        enabled: true,
+        address: "10.10.0.1/24",
+        listen_port: 51821,
+        endpoint: "old-vpn.example.net:51820",
+        public_key: "host-pub-key-123",
+        peers: [{ name: "phone", public_key: "phone-pub-key-1", address: "10.10.0.2/32" }],
+      },
+    });
+    const put = vi.spyOn(api, "PUT").mockResolvedValue({
+      data: initial,
+      response: new Response(null, { status: 200 }),
+    } as never);
+    render(VpnCard, { props: { settings: initial, readOnly: false, onSaved: vi.fn() } });
+
+    expect(screen.queryByRole("textbox", { name: "Public Endpoint" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Detect IP" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "View Config" }));
+    expect(await screen.findByText(/Endpoint = remote\.home\.example\.com:51821/)).toBeTruthy();
+    expect(screen.queryByText(/old-vpn\.example\.net/)).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+
+    await fireEvent.click(screen.getByRole("switch", { name: "Dynamic DNS" }));
+    const input = screen.getByRole<HTMLInputElement>("textbox", { name: "Public Endpoint" });
+    expect(input.value).toBe("old-vpn.example.net:51820");
+    const endpoint = "new-vpn.example.net:51821";
+    await fireEvent.input(input, { target: { value: endpoint } });
+    expect(input.validity.valid).toBe(true);
+    await fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    await vi.waitFor(() => {
+      expect(put).toHaveBeenCalledWith("/host-settings/wireguard", {
+        body: expect.objectContaining({ endpoint }),
+      });
+      expect(put).toHaveBeenCalledWith("/host-settings/ddns", { body: { enabled: false, name: "remote" } });
+    });
   });
 
   it("hides edit actions when NixOS-managed (readOnly) while keeping View Config", () => {

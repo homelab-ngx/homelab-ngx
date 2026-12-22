@@ -44,6 +44,9 @@ func (s *Service) AddWireGuardDevice(ctx context.Context, in DeviceAdd) (AddedDe
 	}
 	endpoint := Endpoint(cur)
 	if endpoint == "" {
+		if cur.DDNS.Enabled {
+			return AddedDevice{}, invalid("Set a primary domain to use Dynamic DNS for device configs.")
+		}
 		return AddedDevice{}, invalid("endpoint: say how devices reach the host from outside first, such as vpn.example.com:%d", wgPort(w))
 	}
 	addr, err := nextFreeAddress(w)
@@ -63,13 +66,13 @@ func (s *Service) AddWireGuardDevice(ctx context.Context, in DeviceAdd) (AddedDe
 	return AddedDevice{Settings: st, Config: DeviceConfig(st.WireGuard, endpoint, peer, base64.StdEncoding.EncodeToString(k.Bytes()))}, nil
 }
 
-// Endpoint is how devices reach the host's VPN: the one set, else the
-// dynamic DNS name with the VPN's port.
+// Endpoint is how devices reach the host's VPN. Dynamic DNS takes precedence
+// over the manual endpoint whenever it is enabled.
 func Endpoint(st HostSettings) string {
-	if st.WireGuard.Endpoint != "" {
+	if !st.DDNS.Enabled {
 		return st.WireGuard.Endpoint
 	}
-	if n := DDNSName(st); n != "" && st.DDNS.Enabled {
+	if n := DDNSName(st); n != "" {
 		return fmt.Sprintf("%s:%d", n, wgPort(st.WireGuard))
 	}
 	return ""

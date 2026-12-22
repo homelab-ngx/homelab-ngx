@@ -38,7 +38,8 @@
 
   const port = $derived(vpnPort({ listen_port: Number(draft.listen_port) || 0 }));
   const lan = $derived(lanAddress(settings));
-  const record = $derived(ddnsName(settings, draft.ddns.name));
+  const record = $derived(ddnsName(settings, settings.ddns.name ?? ""));
+  const endpoint = $derived(settings.ddns.enabled ? (record ? `${record}:${vpnPort(w)}` : "") : w.endpoint);
   const ddnsStatus = $derived(settings.ddns.status);
   const primary = $derived(primaryDomain(settings.domain));
   const canDDNS = $derived(!!primary?.name && !!primary.dns_provider && primary.dns_credentials_set);
@@ -51,8 +52,10 @@
         : "Turn the VPN on and apply first."
       : dirty
         ? "Apply the changes first."
-        : !w.endpoint && !settings.ddns.enabled
-          ? "Set the endpoint first."
+        : !endpoint
+          ? settings.ddns.enabled
+            ? "Set a primary domain first."
+            : "Set the endpoint first."
           : "",
   );
 
@@ -203,31 +206,33 @@
         </div>
       </div>
 
-      <div class="grid max-w-xl gap-1">
-        <div class="text-muted">
-          <Help label="Public Endpoint">
-            How devices reach the host from outside, written into their configs. Empty with dynamic DNS on: its name. The public address is asked of Cloudflare, only on a click.
-          </Help>
-        </div>
-        <div class="flex items-center gap-2">
-          <input
-            id="{id}-ep"
-            class="input min-w-0 flex-1"
-            aria-label="Public Endpoint"
-            autocomplete="off"
-            placeholder={draft.ddns.enabled && record ? `${record}:${port}` : `vpn.example.com:${port}`}
-            bind:value={draft.endpoint}
-          />
-          {#if !readOnly}
-            <button type="button" class="btn shrink-0" disabled={lookingUp} onclick={usePublicAddress}>
-              {lookingUp ? "Detecting…" : "Detect IP"}
-            </button>
+      {#if !draft.ddns.enabled}
+        <div class="grid max-w-xl gap-1">
+          <div class="text-muted">
+            <Help label="Public Endpoint">
+              Enter a hostname or IP address with a port. Device configs use this endpoint. Detect IP checks your public IPv4 address with Cloudflare.
+            </Help>
+          </div>
+          <div class="flex items-center gap-2">
+            <input
+              id="{id}-ep"
+              class="input min-w-0 flex-1"
+              aria-label="Public Endpoint"
+              autocomplete="off"
+              placeholder={`vpn.example.com:${port}`}
+              bind:value={draft.endpoint}
+            />
+            {#if !readOnly}
+              <button type="button" class="btn shrink-0" disabled={lookingUp} onclick={usePublicAddress}>
+                {lookingUp ? "Detecting…" : "Detect IP"}
+              </button>
+            {/if}
+          </div>
+          {#if lookupError}
+            <p role="alert" class="mt-1 rounded-md bg-bad-soft px-3 py-2 text-bad">{lookupError}</p>
           {/if}
         </div>
-        {#if lookupError}
-          <p role="alert" class="mt-1 rounded-md bg-bad-soft px-3 py-2 text-bad">{lookupError}</p>
-        {/if}
-      </div>
+      {/if}
 
       <div class="grid gap-2.5 border-t border-line pt-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -262,7 +267,7 @@
               Keeps a name pointed at the home's public address, which can change, by writing it at the domain's DNS provider every time it does. It checks every 5 minutes with Cloudflare. Needs the domain's provider and credentials (Domain).
             </Help>
           </div>
-          <p class="mt-0.5 text-xs text-muted">Keep a DNS record pointed at your home public IP.</p>
+          <p class="mt-0.5 text-xs text-muted">Use the Dynamic DNS name and listen port in device configs.</p>
         </div>
         <Switch
           checked={draft.ddns.enabled}
@@ -381,7 +386,7 @@
 
 {#if shown}
   <Modal open={true} onOpenChange={(o) => !o && (shown = null)} title="Config for {shown.name || shown.address}" description="The device's own private key goes in the PrivateKey line.">
-    <pre class="overflow-x-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs">{peerConfig(settings.wireguard, shown)}</pre>
+    <pre class="overflow-x-auto rounded-md border border-line bg-sunken p-3 font-mono text-xs">{peerConfig({ ...w, endpoint }, shown)}</pre>
   </Modal>
 {/if}
 

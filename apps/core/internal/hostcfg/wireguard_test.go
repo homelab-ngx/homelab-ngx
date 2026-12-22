@@ -52,6 +52,17 @@ func TestParseTrace(t *testing.T) {
 	}
 }
 
+func TestEndpointWithoutPrimaryDomain(t *testing.T) {
+	t.Parallel()
+	st := HostSettings{
+		WireGuard: WireGuard{Endpoint: "manual-vpn.example.net:51820"},
+		DDNS:      DDNS{Enabled: true},
+	}
+	if got := Endpoint(st); got != "" {
+		t.Errorf("endpoint with Dynamic DNS enabled and no primary domain = %q, want empty", got)
+	}
+}
+
 // Adding a device makes its keys, keeps only the public one, and answers
 // with a config that holds the private one.
 func TestAddWireGuardDevice(t *testing.T) {
@@ -94,8 +105,31 @@ func TestAddWireGuardDevice(t *testing.T) {
 	if _, err := s.AddWireGuardDevice(ctx, DeviceAdd{Name: "phone"}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("a second device of the same name: %v", err)
 	}
+	if _, err := s.SetDomain(ctx, DomainsSet{Domains: []DomainSet{{
+		Name: "home.example.com", DNSProvider: DNSCloudflare, DNSCredentials: map[string]string{"api_token": "test-token"},
+	}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetDDNS(ctx, DDNSSet{Enabled: true, Name: "remote"}); err != nil {
+		t.Fatal(err)
+	}
+	w := d.Settings.WireGuard
+	w.ListenPort = 51821
+	st, err := s.SetWireGuard(ctx, w)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.WireGuard.Endpoint != "vpn.example.com:51820" {
+		t.Fatalf("stored manual endpoint = %q", st.WireGuard.Endpoint)
+	}
 	d2, err := s.AddWireGuardDevice(ctx, DeviceAdd{Name: "laptop"})
-	if err != nil || d2.Settings.WireGuard.Peers[1].Address != "10.10.0.3/32" {
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ps := d2.Settings.WireGuard.Peers; len(ps) != 2 || ps[1].Address != "10.10.0.3/32" {
 		t.Errorf("second device: %+v %v", d2.Settings.WireGuard.Peers, err)
+	}
+	if !strings.Contains(d2.Config, "Endpoint = remote.home.example.com:51821\n") || strings.Contains(d2.Config, st.WireGuard.Endpoint) {
+		t.Error("device config did not use the Dynamic DNS endpoint")
 	}
 }
