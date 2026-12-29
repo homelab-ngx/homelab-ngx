@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
@@ -117,7 +118,7 @@ func (s *Service) parseNix(ctx context.Context, path, text string) (string, erro
 	// iets's own record is about the file.
 	code, msg := "", ""
 	if res.ExitCode == 1 {
-		code, msg = parseError(res.Stderr)
+		code, msg = parseError(res.Stderr, text)
 	}
 	switch {
 	case code == "parse" || code == "undefined-var":
@@ -140,9 +141,15 @@ func (s *Service) parseNix(ctx context.Context, path, text string) (string, erro
 const checkFailed = "draft_check_failed"
 
 // parseError is the error iets reported: its code (parse, undefined-var or
-// io) and one line, "syntax error, unexpected ';' (line 2, column 7)". Both
-// are "" when stderr has no such record.
-func parseError(stderr string) (code, msg string) {
+// io) and its message. A syntax error or undefined variable is shown with its
+// line and column, the offending source line and a caret under the column:
+//
+//	line 2, column 7: syntax error, unexpected ';'
+//	    x = ;
+//	        ^
+//
+// Both are "" when stderr has no such record.
+func parseError(stderr, text string) (code, msg string) {
 	for l := range strings.SplitSeq(stderr, "\n") {
 		var rec struct {
 			Code   string `json:"code"`
@@ -156,11 +163,102 @@ func parseError(stderr string) (code, msg string) {
 		}
 		msg, _, _ = strings.Cut(strings.TrimSpace(ansiRE.ReplaceAllString(rec.Msg, "")), "\n")
 		if rec.Line > 0 {
-			msg += fmt.Sprintf(" (line %d, column %d)", rec.Line, rec.Column)
+			msg = fmt.Sprintf("line %d, column %d: %s", rec.Line, rec.Column, msg)
+			if src, caret, ok := sourceContext(text, rec.Line, rec.Column); ok {
+				msg += "\n" + src + "\n" + caret
+			}
 		}
 		return rec.Code, msg
 	}
 	return "", ""
+}
+
+const (
+	sourceIndent   = "  "
+	sourceTabWidth = 4
+	maxSourceWidth = 120
+)
+
+// sourceContext renders line (1-based) of text and a caret under the byte
+// column (1-based). Tabs expand to spaces on 4-column stops, and a long line
+// is cut to at most maxSourceWidth columns around the column with an ellipsis
+// on the side that was cut.
+func sourceContext(text string, line, column int) (src, caret string, ok bool) {
+	if line < 1 {
+		return "", "", false
+	}
+	lines := strings.Split(text, "\n")
+	if line > len(lines) {
+		return "", "", false
+	}
+	raw := strings.TrimSuffix(lines[line-1], "\r")
+	targetByte := column - 1
+	if targetByte < 0 {
+		targetByte = 0
+	}
+	var expanded strings.Builder
+	vis, targetVis := 0, -1
+	for off := 0; off < len(raw); {
+		if targetVis < 0 && off >= targetByte {
+			targetVis = vis
+		}
+		r, size := utf8.DecodeRuneInString(raw[off:])
+		if r == '\t' {
+			n := sourceTabWidth - vis%sourceTabWidth
+			expanded.WriteString(strings.Repeat(" ", n))
+			vis += n
+		} else {
+			expanded.WriteRune(r)
+			vis++
+		}
+		off += size
+	}
+	if targetVis < 0 {
+		targetVis = vis // at or past the end of the line
+	}
+	display := []rune(expanded.String())
+	start, end := 0, len(display)
+	left, right := false, false
+	if len(display) > maxSourceWidth {
+		width := maxSourceWidth - 2 // room for an ellipsis on each side
+		start = targetVis - width/2
+		if start < 0 {
+			start = 0
+		}
+		end = start + width
+		if end > len(display) {
+			end = len(display)
+			start = end - width
+			if start < 0 {
+				start = 0
+			}
+		}
+		left, right = start > 0, end < len(display)
+	}
+	offset := targetVis - start
+	if offset < 0 {
+		offset = 0
+	}
+	if offset > end-start {
+		offset = end - start
+	}
+	var s strings.Builder
+	s.WriteString(sourceIndent)
+	if left {
+		s.WriteRune('…')
+	}
+	s.WriteString(string(display[start:end]))
+	if right {
+		s.WriteRune('…')
+	}
+	var c strings.Builder
+	c.WriteString(sourceIndent)
+	if left {
+		c.WriteByte(' ')
+	}
+	c.WriteString(strings.Repeat(" ", offset))
+	c.WriteByte('^')
+	return s.String(), c.String(), true
 }
 
 // CheckFiles is what a check finds in a manifest and flake.nix installed as

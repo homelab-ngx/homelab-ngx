@@ -218,6 +218,22 @@ describe("DraftEditor", () => {
     expect((screen.getByRole("button", { name: "Build Draft" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("shows a Nix check error with its source line and caret", async () => {
+    const message = "line 2, column 7: syntax error, unexpected ';'\n    x = ;\n        ^";
+    const checkResult: DraftCheck = {
+      checked_at: "2026-11-26T12:05:00Z",
+      ok: false,
+      saved: true,
+      rev: "abcdef0123",
+      problems: [{ file: "flake.nix", message }],
+    };
+    vi.spyOn(api, "POST").mockResolvedValue(ok(checkResult) as never);
+    show();
+    await fireEvent.click(screen.getByRole("button", { name: "Check Draft" }));
+    const pre = await screen.findByText((_, el) => el?.tagName === "PRE" && el.textContent === message);
+    expect(pre.className).toContain("font-mono");
+  });
+
   it("caps attached tabs on large repos, supports quick-picker search, All Files filter, and New File modal", async () => {
     show(largeDraft());
     const tablist = screen.getByRole("tablist", { name: "Open files" });

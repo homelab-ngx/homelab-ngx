@@ -43,7 +43,11 @@
           {#each check.problems as p, i (i)}
             <li class="flex flex-col gap-0.5">
               <button type="button" class="link self-start text-xs font-medium" onclick={() => onShow(p.file)}>{p.file}</button>
-              <span class="break-words text-bad">{p.message}</span>
+              {#if p.message.includes("\n")}
+                <pre class="overflow-x-auto font-mono text-xs leading-relaxed whitespace-pre text-bad">{p.message}</pre>
+              {:else}
+                <span class="break-words text-bad">{p.message}</span>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -97,7 +101,11 @@
           {#each check.problems as p, i (i)}
             <li class="flex flex-wrap items-baseline gap-x-2">
               <button type="button" class="link shrink-0 text-xs" onclick={() => onShow(p.file)}>{p.file}</button>
-              <span class="min-w-0 break-words text-bad">{p.message}</span>
+              {#if p.message.includes("\n")}
+                <pre class="min-w-0 overflow-x-auto font-mono text-xs leading-relaxed whitespace-pre text-bad">{p.message}</pre>
+              {:else}
+                <span class="min-w-0 break-words text-bad">{p.message}</span>
+              {/if}
             </li>
           {/each}
         </ul>

@@ -416,32 +416,38 @@ func (r parseRunner) Run(ctx context.Context, c cmdrunner.Cmd) (cmdrunner.Result
 func TestParseNix(t *testing.T) {
 	s, _ := newService(t)
 	for _, tc := range []struct {
-		name         string
+		name, source string
 		exit         int
 		stderr, want string // the problem
 		failed       string // the error of a file that was not checked
 	}{
-		{"valid", 0, "", "", ""},
-		{"syntax", 1,
+		{"valid", "{ }", 0, "", "", ""},
+		{"syntax", "{\n  x = ;\n}", 1,
 			`@nix {"action":"msg","code":"parse","column":7,"file":"/dev/stdin:2:7","level":0,"line":2,"msg":"error: syntax error, unexpected ';'\n       at /dev/stdin:2:7","raw_msg":"syntax error, unexpected ';'"}` + "\n",
-			"syntax error, unexpected ';' (line 2, column 7)", ""},
-		{"undefined variable", 1,
-			`@nix {"action":"msg","code":"undefined-var","column":10,"line":2,"raw_msg":"undefined variable 'foo'"}`,
-			"undefined variable 'foo' (line 2, column 10)", ""},
-		{"unreadable", 1,
+			"line 2, column 7: syntax error, unexpected ';'\n    x = ;\n        ^", ""},
+		{"undefined variable", "{\n  x = foo;\n}", 1,
+			`@nix {"action":"msg","code":"undefined-var","column":7,"line":2,"raw_msg":"undefined variable 'foo'"}`,
+			"line 2, column 7: undefined variable 'foo'\n    x = foo;\n        ^", ""},
+		{"tab", "{\n\tx = y;\n}", 1,
+			`@nix {"code":"parse","column":6,"line":2,"raw_msg":"undefined variable 'y'"}`,
+			"line 2, column 6: undefined variable 'y'\n      x = y;\n          ^", ""},
+		{"unreadable", "{ }", 1,
 			`@nix {"action":"msg","code":"io","column":null,"file":null,"line":null,"raw_msg":"cannot read /dev/stdin: Is a directory"}`,
 			"", "Could not check web.nix: cannot read /dev/stdin: Is a directory."},
-		{"after another line", 1,
+		{"after another line", "x", 1,
 			"warning: x\n" + `@nix {"code":"parse","column":1,"line":1,"raw_msg":"syntax error"}`,
-			"syntax error (line 1, column 1)", ""},
-		{"scope not started", 1, "Failed to start transient scope unit: Access denied\n", "", "Could not check web.nix. See the daemon log for details."},
-		{"cut record", 1, `@nix {"code":"par`, "", "Could not check web.nix. See the daemon log for details."},
-		{"another code", 1, `@nix {"code":"internal","raw_msg":"bug"}`, "", "Could not check web.nix. See the daemon log for details."},
-		{"killed or missing", -1, "", "", "Could not check web.nix. See the daemon log for details."},
+			"line 1, column 1: syntax error\n  x\n  ^", ""},
+		{"line past end", "{ }", 1,
+			`@nix {"code":"parse","column":1,"line":2,"raw_msg":"syntax error"}`,
+			"line 2, column 1: syntax error", ""},
+		{"scope not started", "{ }", 1, "Failed to start transient scope unit: Access denied\n", "", "Could not check web.nix. See the daemon log for details."},
+		{"cut record", "{ }", 1, `@nix {"code":"par`, "", "Could not check web.nix. See the daemon log for details."},
+		{"another code", "{ }", 1, `@nix {"code":"internal","raw_msg":"bug"}`, "", "Could not check web.nix. See the daemon log for details."},
+		{"killed or missing", "{ }", -1, "", "", "Could not check web.nix. See the daemon log for details."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s.r = parseRunner{t, "{ }", cmdrunner.Result{ExitCode: tc.exit, Stderr: tc.stderr}}
-			got, err := s.parseNix(t.Context(), "web.nix", "{ }")
+			s.r = parseRunner{t, tc.source, cmdrunner.Result{ExitCode: tc.exit, Stderr: tc.stderr}}
+			got, err := s.parseNix(t.Context(), "web.nix", tc.source)
 			failed := ""
 			if err != nil {
 				failed = err.Error()
@@ -453,6 +459,30 @@ func TestParseNix(t *testing.T) {
 				t.Fatalf("code = %q", code(err))
 			}
 		})
+	}
+}
+
+func TestParseNixTruncatesALongLineAroundTheColumn(t *testing.T) {
+	s, _ := newService(t)
+	source := strings.Repeat("a", 149) + "?" + strings.Repeat("b", 150) + "\n"
+	s.r = parseRunner{t: t, source: source, result: cmdrunner.Result{ExitCode: 1,
+		Stderr: `@nix {"code":"parse","column":150,"line":1,"raw_msg":"syntax error"}`}}
+	got, err := s.parseNix(t.Context(), "web.nix", source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(got, "\n")
+	if len(lines) != 3 || lines[0] != "line 1, column 150: syntax error" {
+		t.Fatalf("problem = %q", got)
+	}
+	src := strings.TrimPrefix(lines[1], sourceIndent)
+	runes := []rune(src)
+	if len(runes) > maxSourceWidth || !strings.HasPrefix(src, "…") || !strings.HasSuffix(src, "…") {
+		t.Fatalf("source line was not cut to %d columns: %q", maxSourceWidth, src)
+	}
+	spaces := strings.Count(strings.TrimPrefix(lines[2], sourceIndent), " ")
+	if spaces >= len(runes) || runes[spaces] != '?' {
+		t.Fatalf("caret is not under column 150: %q\n%s", lines[1], lines[2])
 	}
 }
 
@@ -552,8 +582,9 @@ func TestCheckParsesFlakeNix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.OK || len(c.Problems) != 1 || c.Problems[0].File != "flake.nix" || !strings.Contains(c.Problems[0].Message, "syntax error") ||
-		!strings.Contains(c.Problems[0].Message, "(line 1, column 2)") {
+	if c.OK || len(c.Problems) != 1 || c.Problems[0].File != "flake.nix" ||
+		!strings.HasPrefix(c.Problems[0].Message, "line 1, column 2: syntax error") ||
+		!strings.Contains(c.Problems[0].Message, "\n  {{{{") {
 		t.Fatalf("check = %+v", c)
 	}
 	if c, _ := s.Check(ctx, "site", &[]DraftChange{}); !c.OK {
@@ -574,7 +605,7 @@ func TestCheckParsesFlakeNix(t *testing.T) {
 	}
 	changes = []DraftChange{write("modules/web.nix", "{\n  x = a: foo;\n}")}
 	c, err = s.Check(ctx, "site", &changes)
-	if err != nil || len(c.Problems) != 1 || c.Problems[0].Message != "undefined variable 'foo' (line 2, column 10)" {
+	if err != nil || len(c.Problems) != 1 || c.Problems[0].Message != "line 2, column 10: undefined variable 'foo'\n    x = a: foo;\n           ^" {
 		t.Fatalf("undefined variable = %+v, %v", c, err)
 	}
 }
