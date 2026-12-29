@@ -2846,6 +2846,10 @@ function build(
     started_at: iso(h.now()),
     steps,
     step: kind === "update" ? "build" : "switch",
+    nix:
+      kind === "update"
+        ? { client: "iets", cpu_limit: 4, fallbacks: [] }
+        : undefined,
   };
   h.updates.unshift({
     id,

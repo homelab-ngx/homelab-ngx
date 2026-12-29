@@ -40,6 +40,43 @@ describe("OperationCard", () => {
     expect(screen.queryByText(/goes back/)).toBeNull();
   });
 
+  const nix = { client: "iets", cpu_limit: 4, fallbacks: [] as string[] };
+  const text = () => document.body.textContent?.replace(/\s+/g, " ") ?? "";
+  const show = (operation: object, over: Partial<StackUpdate> = {}) => {
+    cleanup();
+    render(Harness, { props: { client: withLog("", over), stack: stack(operation), attempt: attempt(over) } });
+  };
+
+  it("names the Nix client and its CPU limit while it builds", () => {
+    show({ nix });
+    expect(text()).toMatch(/Nix Client iets · up to 4 cores/);
+    expect(text()).not.toContain("Nix Fallback");
+    show({ nix: { ...nix, cpu_limit: 1 } });
+    expect(text()).toMatch(/up to 1 core(?!s)/);
+    show({ nix: { ...nix, cpu_limit: 1.5 } });
+    expect(text()).toContain("up to 1.5 cores");
+    show({ nix: { ...nix, cpu_limit: undefined } });
+    expect(text()).toContain("Nix Client iets");
+    expect(text()).not.toContain("up to");
+    show({ nix, step: "switch" });
+    expect(text()).not.toContain("Nix Client");
+    show({});
+    expect(text()).not.toContain("Nix Client");
+  });
+
+  it("marks what fell back to Nix, also after the build and at the end", () => {
+    const fell = { ...nix, fallbacks: ["nix flake lock", "nix build"] };
+    for (const [op, over] of [
+      [{ nix: fell }, {}],
+      [{ nix: fell, step: "health" }, {}],
+      [{ nix: fell, finished_at: new Date().toISOString() }, { result: "healthy" }],
+    ] as [object, Partial<StackUpdate>][]) {
+      show(op, over);
+      expect(text()).toMatch(/Nix Fallback nix flake lock ?nix build/);
+      expect(text().includes("up to")).toBe(!("step" in op) && !("finished_at" in op));
+    }
+  });
+
   it("shows no meters before nix has a plan, or once the build is over", () => {
     const build = { built: 0, to_build: 0, fetched: 0, to_fetch: 0, fetched_bytes: 0, to_fetch_bytes: 0, fetching: 0, building: [] };
     render(Harness, { props: { client: withLog(""), stack: stack({ phase: "building 66bc947", build }), attempt: attempt() } });

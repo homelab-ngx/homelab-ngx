@@ -76,6 +76,8 @@ type operation struct {
 	log          BuildLog
 	// nix follows the build while it runs; nil otherwise.
 	nix *nixLog
+	// Commands iets handed to Nix, or nil if no build was started.
+	nixFallbacks []string
 	// check: the monitor holds the slot for a health check, not for work
 	// the operator would miss.
 	check bool
@@ -290,6 +292,9 @@ func (s *Service) operationView(name string) *StackOperation {
 	if o.jobID != 0 {
 		id := o.jobID
 		v.JobId = &id
+	}
+	if o.nixFallbacks != nil {
+		v.Nix = &StackOperationNix{Client: iets, CPULimit: s.host.NixCPULimit, Fallbacks: slices.Clone(o.nixFallbacks)}
 	}
 	if !o.finished.IsZero() {
 		t := o.finished
@@ -884,6 +889,7 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 		return store.StackGeneration{}, err
 	}
 	s.at(o, StackStepBuild)
+	ctx = s.trackNix(ctx, o)
 	s.phase(o, "building %s with nixpkgs %s", short(r.ApprovedRev), short(nixpkgsRev))
 	system, hostIDs, err := s.buildWrapped(ctx, o, r, m, nixpkgsRev)
 	if err != nil {

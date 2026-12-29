@@ -26,6 +26,14 @@ func TestCPUQuota(t *testing.T) {
 	}
 }
 
+func TestCPULimitIsTheQuotaInCPUs(t *testing.T) {
+	for cpus, want := range map[int]float64{0: 1, 1: 1, 2: 1, 3: 1.5, 4: 2, 8: 4, 64: 32} {
+		if got := CPULimit(cpus); got != want {
+			t.Errorf("CPULimit(%d) = %v, want %v", cpus, got, want)
+		}
+	}
+}
+
 func TestCapCPUSetsOnlyTheCPU(t *testing.T) {
 	r := cmdrunnertest.NewFake()
 	r.On("systemctl").Reply("")

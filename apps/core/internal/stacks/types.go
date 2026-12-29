@@ -865,6 +865,9 @@ type StackOperation struct {
 	JobId      *int64             `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
 	Kind       StackOperationKind `json:"kind" enum:"start,stop,restart,update,rollback,restore,previous_copy"`
 
+	// Nix What builds the stack. Absent when the operation has built nothing.
+	Nix *StackOperationNix `json:"nix,omitempty" doc:"Client and CPU quota for a stack build. Absent before a build starts."`
+
 	// Phase What it is doing, or did last, in words. Nothing reads meaning from it.
 	Phase     string    `json:"phase" doc:"What it is doing, or did last, in words. Read step for where it is."`
 	StartedAt time.Time `json:"started_at"`
@@ -874,6 +877,18 @@ type StackOperation struct {
 
 	// Steps The steps this operation goes through, in order.
 	Steps []StackStep `json:"steps,omitempty" enum:"fetch,build,switch,start,health" doc:"The steps this operation goes through, in order: an update of a stopped stack only fetches and builds. Absent for one with no steps, such as a stop."`
+}
+
+// StackOperationNix is the Nix client of an operation that builds a stack.
+type StackOperationNix struct {
+	// Client The Nix client that runs the build.
+	Client string `json:"client" doc:"The Nix client that runs the build."`
+
+	// CPULimit How many logical CPUs all Nix builds on the host may use together.
+	CPULimit float64 `json:"cpu_limit,omitempty" doc:"Shared CPU quota for Nix builds in logical cores. Absent when the daemon has not set a quota."`
+
+	// Fallbacks The commands the client handed to the host's Nix.
+	Fallbacks []string `json:"fallbacks" doc:"Commands the client handed to the host's Nix, such as nix flake lock. Each appears once."`
 }
 
 // StackInvalid is why the host cannot read a stack's stored manifest.

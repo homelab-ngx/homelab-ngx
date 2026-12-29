@@ -65,8 +65,16 @@ func UseDaemon(socket string) string {
 // and at least one whole CPU, so a one- or two-CPU host still builds at
 // the speed of one.
 func CPUQuota(cpus int) string {
-	return strconv.Itoa(max(100, cpus*50)) + "%"
+	return strconv.Itoa(quotaPercent(cpus)) + "%"
 }
+
+// CPULimit is CPUQuota as a number of logical CPUs: 4 on a host with 8, and
+// 1.5 on a host with 3.
+func CPULimit(cpus int) float64 {
+	return float64(quotaPercent(cpus)) / 100
+}
+
+func quotaPercent(cpus int) int { return max(100, cpus*50) }
 
 // CapCPU sets Slice's CPUQuota for cpus logical CPUs and its Weight, as
 // runtime properties: they are gone after a reboot, and set again at the

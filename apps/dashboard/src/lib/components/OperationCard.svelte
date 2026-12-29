@@ -71,6 +71,7 @@
   const log = $derived(logged && output.data?.id === logged.id ? (output.data.log ?? "").trimEnd() : "");
   /** How far nix is, while it builds. */
   const build = $derived(running ? op.build : undefined);
+  const building = $derived(running && op.step === "build");
   const planned = $derived(!!build && build.to_build + build.to_fetch > 0);
 
   /** The package whose output shows: the operator's pick, else the one that failed, else all. */
@@ -90,6 +91,20 @@
   });
 </script>
 
+<!-- The Nix client, its CPU limit while it builds, and what the host's Nix ran instead. -->
+{#snippet nixFacts(nix: NonNullable<typeof op.nix>)}
+  <dt class="text-muted">Nix Client</dt>
+  <dd>
+    {nix.client}{#if building && nix.cpu_limit}{" · "}up to {nix.cpu_limit} {nix.cpu_limit === 1 ? "core" : "cores"} (shared){/if}
+  </dd>
+  {#if nix.fallbacks.length > 0}
+    <dt class="text-muted">Nix Fallback</dt>
+    <dd class="flex flex-wrap gap-x-3">
+      {#each nix.fallbacks as command (command)}<Pill tone="warn">{command}</Pill>{/each}
+    </dd>
+  {/if}
+{/snippet}
+
 <section class="card" aria-live="polite" aria-label="{title} progress">
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="font-semibold">{title}</h3>
@@ -103,6 +118,9 @@
   </div>
   {#if steps.length > 0}
     <div class="mt-3"><Steps {steps} {current} failed={!running && !!op.error} /></div>
+  {/if}
+  {#if running && op.nix && (building || op.nix.fallbacks.length > 0)}
+    <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-0.5 text-xs tabular-nums">{@render nixFacts(op.nix)}</dl>
   {/if}
   {#if build && planned}
     <div class="mt-4 grid gap-3 tabular-nums sm:grid-cols-2" aria-live="off">
@@ -150,7 +168,7 @@
     {/if}
   {/if}
   {#if !running}
-    <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-0.5 text-xs tabular-nums">
+    <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-0.5 text-xs tabular-nums">
       <dt class="text-muted">Duration</dt>
       <dd>{duration(op.started_at, op.finished_at, now)}</dd>
       {#if totals.built || totals.fetched}
@@ -159,6 +177,7 @@
         <dt class="text-muted">Fetched</dt>
         <dd>{totals.fetched} {totals.fetched === 1 ? "package" : "packages"}</dd>
       {/if}
+      {#if op.nix}{@render nixFacts(op.nix)}{/if}
     </dl>
   {/if}
   {#if op.error}

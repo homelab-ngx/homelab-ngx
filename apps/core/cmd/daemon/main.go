@@ -135,13 +135,20 @@ func run(configPath string) error {
 	// limits (the memory profile's, and half the CPUs), not in this one.
 	// The nix clients' evaluation runs in nix-eval.slice; both are in
 	// nix.slice, which holds half the CPUs and weighs less than the stacks.
-	if store := nixbuild.UseDaemon(nixbuild.Socket); store != "daemon" {
-		log.Warn("nix builds run outside nix-daemon", "nix_remote", store)
+	nixStore := nixbuild.UseDaemon(nixbuild.Socket)
+	if nixStore != "daemon" {
+		log.Warn("nix builds run outside nix-daemon", "nix_remote", nixStore)
 	}
+	// nixCPULimit stays 0, no limit to show, where the quota is not set.
+	var nixCPULimit float64
 	if hostcfg.Detect("/etc/os-release") == hostcfg.ManagedImage {
-		if q, err := nixbuild.CapCPU(ctx, r, runtime.NumCPU()); err != nil {
+		cpus := runtime.NumCPU()
+		if q, err := nixbuild.CapCPU(ctx, r, cpus); err != nil {
 			log.Warn("nix builds' CPU quota not set", "error", err)
 		} else {
+			if nixStore == "daemon" {
+				nixCPULimit = nixbuild.CPULimit(cpus)
+			}
 			r = nixbuild.InSlice(r)
 			log.Info("nix builds' CPU quota set", "slice", nixbuild.Slice, "eval_slice", nixbuild.EvalSlice,
 				"cpu_quota", q, "cpu_weight", nixbuild.Weight)
@@ -155,6 +162,7 @@ func run(configPath string) error {
 	stackLog := logging.Logger("stacks")
 	stackHost := stacks.DefaultHost(r, nix.Paths.Cache())
 	stackHost.DraftsDir = filepath.Join(nix.Paths.StateDir, "drafts")
+	stackHost.NixCPULimit = nixCPULimit
 	stackHost.Relay = stacks.NewDiscoveryRelay(stackLog)
 	stackHost.Tunnel = stacks.NewMcastTunnel(stackLog)
 	stackHost.Announcer = stacks.NewAnnouncer(stackLog)

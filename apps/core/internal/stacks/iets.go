@@ -45,37 +45,65 @@ func ietsBuild(target string, flags ...string) cmdrunner.Cmd {
 		[]string{"--iets-option", "build-gc-root", "false", "--", target})...)
 }
 
-// runIets runs c. The line that says iets ran nix is not part of what went
-// wrong, so it is left out of the result and the error; it is logged once per
-// call instead, so the operator can see that the host's Nix ran.
+type fallbackKey struct{}
+
+// trackNix records which commands iets hands to Nix during this build.
+// An empty list means the operation builds a stack but has no fallbacks.
+func (s *Service) trackNix(ctx context.Context, o *operation) context.Context {
+	s.mu.Lock()
+	o.nixFallbacks = []string{}
+	s.mu.Unlock()
+	return context.WithValue(ctx, fallbackKey{}, func(command string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !slices.Contains(o.nixFallbacks, command) {
+			o.nixFallbacks = append(o.nixFallbacks, command)
+		}
+	})
+}
+
+// runIets leaves the fallback notice out of the result and the error.
+// Report it once even when the error repeats the command's output.
 func runIets(ctx context.Context, r cmdrunner.Runner, c cmdrunner.Cmd) (cmdrunner.Result, error) {
-	res, err := r.Run(ctx, c)
-	var found []string
 	seen := map[string]bool{}
-	note := func(lines []string) {
-		for _, l := range lines {
+	strip := func(s string) string {
+		kept, found := stripFallbackLines(s)
+		for _, l := range found {
 			if !seen[l] {
 				seen[l] = true
-				found = append(found, l)
+				logFallback(ctx, c, l)
+			}
+		}
+		return kept
+	}
+	// Builds drop stderr. Locking and prefetching can also take a long
+	// time, so report their fallback immediately. Keep large JSON output
+	// (archive and eval) off the line scanner, which limits line length.
+	live := false
+	if ctx.Value(fallbackKey{}) != nil {
+		switch ietsNixCommand(c) {
+		case "nix flake lock", "nix flake prefetch":
+			live = true
+		}
+	}
+	if onLine := c.OnLine; onLine != nil || live {
+		c.OnLine = func(stream, line string) {
+			if stream == "stderr" && strings.Contains(line, ietsFallback) {
+				strip(line)
+			}
+			if onLine != nil {
+				onLine(stream, line)
 			}
 		}
 	}
+	res, err := r.Run(ctx, c)
 	var ce *cmdrunner.Error
 	if errors.As(err, &ce) {
-		var f []string
-		ce.Result.Stderr, f = stripFallbackLines(ce.Result.Stderr)
-		note(f)
-		ce.Result.Stdout, f = stripFallbackLines(ce.Result.Stdout)
-		note(f)
+		ce.Result.Stderr = strip(ce.Result.Stderr)
+		ce.Result.Stdout = strip(ce.Result.Stdout)
 	}
-	var f []string
-	res.Stderr, f = stripFallbackLines(res.Stderr)
-	note(f)
-	res.Stdout, f = stripFallbackLines(res.Stdout)
-	note(f)
-	for _, l := range found {
-		logFallback(c, l)
-	}
+	res.Stderr = strip(res.Stderr)
+	res.Stdout = strip(res.Stdout)
 	return res, err
 }
 
@@ -89,7 +117,13 @@ func stripFallbackLines(s string) (string, []string) {
 	lines := strings.Split(s, "\n")
 	var kept, found []string
 	for _, l := range lines {
-		if rest, ok := strings.CutPrefix(l, ietsFallback); ok {
+		// With --log-format internal-json, look only at client messages.
+		// A package's own output can contain the same words.
+		msg := l
+		if ev, ok := parseNixEvent(l); ok && ev.Action == "msg" {
+			msg = ansiRE.ReplaceAllString(ev.Msg, "")
+		}
+		if rest, ok := strings.CutPrefix(msg, ietsFallback); ok {
 			found = append(found, rest)
 			continue
 		}
@@ -100,7 +134,7 @@ func stripFallbackLines(s string) (string, []string) {
 
 // logFallback records that iets fell back to Nix for the command c. fallback
 // is what follows ietsFallback, "nix: subcommand 'flake'".
-func logFallback(c cmdrunner.Cmd, fallback string) {
+func logFallback(ctx context.Context, c cmdrunner.Cmd, fallback string) {
 	name, reason, _ := strings.Cut(fallback, ": ")
 	if name == "" {
 		name = ietsNixName
@@ -110,6 +144,11 @@ func logFallback(c cmdrunner.Cmd, fallback string) {
 		target = ietsNixCommand(c)
 	}
 	ietsLog.Warn("iets fell back to Nix: "+target, "reason", reason)
+	// Progress shows only the command name from our invocation, never
+	// arguments or arbitrary text from stderr.
+	if report, ok := ctx.Value(fallbackKey{}).(func(string)); ok {
+		report(ietsNixCommand(c))
+	}
 }
 
 // ietsNixCommand names the Nix command of c for a fallback note, such as

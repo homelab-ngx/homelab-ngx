@@ -148,6 +148,9 @@ func TestJobsInstallUpdateRollbackAndRoutineExcluded(t *testing.T) {
 	if updateJob.Links.FeatureRecordKind != "stack_update" || updateJob.Links.FeatureRecordID == "" {
 		t.Errorf("update job missing stack_update link: %+v", updateJob.Links)
 	}
+	if v := svc.operationView("immich"); v == nil || v.Nix == nil || v.Nix.Client != "iets" || len(v.Nix.Fallbacks) != 0 {
+		t.Errorf("update operation does not name its Nix client: %+v", v)
+	}
 
 	// 4. Unhealthy Update rolls back -> job ends in StateRolledBack.
 	svc.healthTimeout = 0

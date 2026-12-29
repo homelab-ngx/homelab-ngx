@@ -12695,6 +12695,10 @@
             ],
             "type": "string"
           },
+          "nix": {
+            "$ref": "#/components/schemas/StackOperationNix",
+            "description": "Client and CPU quota for a stack build. Absent before a build starts."
+          },
           "phase": {
             "description": "What it is doing, or did last, in words. Read step for where it is.",
             "type": "string"
@@ -12733,6 +12737,32 @@
           "kind",
           "phase",
           "started_at"
+        ],
+        "type": "object"
+      },
+      "StackOperationNix": {
+        "additionalProperties": false,
+        "properties": {
+          "client": {
+            "description": "The Nix client that runs the build.",
+            "type": "string"
+          },
+          "cpu_limit": {
+            "description": "Shared CPU quota for Nix builds in logical cores. Absent when the daemon has not set a quota.",
+            "format": "double",
+            "type": "number"
+          },
+          "fallbacks": {
+            "description": "Commands the client handed to the host's Nix, such as nix flake lock. Each appears once.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "client",
+          "fallbacks"
         ],
         "type": "object"
       },

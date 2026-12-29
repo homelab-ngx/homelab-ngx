@@ -8182,6 +8182,8 @@ export interface components {
             job_id?: number;
             /** @enum {string} */
             kind: "start" | "stop" | "restart" | "update" | "rollback" | "restore" | "previous_copy";
+            /** @description Client and CPU quota for a stack build. Absent before a build starts. */
+            nix?: components["schemas"]["StackOperationNix"];
             /** @description What it is doing, or did last, in words. Read step for where it is. */
             phase: string;
             /** Format: date-time */
@@ -8193,6 +8195,17 @@ export interface components {
             step?: "fetch" | "build" | "switch" | "start" | "health";
             /** @description The steps this operation goes through, in order: an update of a stopped stack only fetches and builds. Absent for one with no steps, such as a stop. */
             steps?: ("fetch" | "build" | "switch" | "start" | "health")[];
+        };
+        StackOperationNix: {
+            /** @description The Nix client that runs the build. */
+            client: string;
+            /**
+             * Format: double
+             * @description Shared CPU quota for Nix builds in logical cores. Absent when the daemon has not set a quota.
+             */
+            cpu_limit?: number;
+            /** @description Commands the client handed to the host's Nix, such as nix flake lock. Each appears once. */
+            fallbacks: string[];
         };
         StackOwnNixpkgs: {
             /** @description The stack's input that brings it; a/b is the input b of the input a. */

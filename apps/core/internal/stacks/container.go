@@ -74,6 +74,9 @@ type Host struct {
 	// BuildsDir holds one wrapper flake per version 7 stack: the stack's
 	// module on the daemon's base. Daemon state, not backed up.
 	BuildsDir string
+	// NixCPULimit is how many logical CPUs Nix builds may use together
+	// (nixbuild.CPULimit). Zero: no limit is set.
+	NixCPULimit float64
 	// StoreDir is the Nix store, and StoreFile where the daemon keeps what
 	// it knows of the store's size and last collection. Without StoreDir
 	// the store is neither collected nor measured. StoreDataDir is the host's

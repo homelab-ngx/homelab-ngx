@@ -144,3 +144,56 @@ func TestBaseKeepsItsBuildTools(t *testing.T) {
 		}
 	}
 }
+
+func TestOperationTracksNixFallbacksWhileBuilding(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := newV7Runtime(t)
+	svc.host.NixCPULimit = 4
+	o := &operation{stack: "x", kind: opUpdate}
+	svc.ops["x"] = o
+	if v := svc.operationView("x"); v.Nix != nil {
+		t.Errorf("before the build: %+v", v.Nix)
+	}
+	ctx := svc.trackNix(context.Background(), o)
+	initial := svc.operationView("x").Nix
+	if initial == nil || initial.Client != "iets" || initial.CPULimit != 4 || initial.Fallbacks == nil || len(initial.Fallbacks) != 0 {
+		t.Fatalf("before a fallback: %+v", initial)
+	}
+
+	f := cmdrunnertest.NewFake()
+	f.On("iets", "nix").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		if c.OnLine == nil {
+			t.Fatal("missing live fallback handler")
+		}
+		if !c.DropStderr {
+			const notice = "iets: falling back to nix: subcommand 'flake'"
+			c.OnLine("stderr", notice)
+			if got := svc.operationView("x").Nix.Fallbacks; !slices.Equal(got, []string{"nix flake lock"}) {
+				t.Errorf("while locking: %q", got)
+			}
+			return cmdrunner.Result{Stderr: notice + "\n"}, nil
+		}
+		// Builds drop stderr. Only the live client message counts.
+		c.OnLine("stderr", `@nix {"action":"result","fields":["iets: falling back to nix: package output"]}`)
+		if got := svc.operationView("x").Nix.Fallbacks; !slices.Equal(got, []string{"nix flake lock"}) {
+			t.Errorf("before the build message: %q", got)
+		}
+		c.OnLine("stderr", `@nix {"action":"msg","level":3,"msg":"iets: falling back to nix: unsupported feature"}`)
+		if got := svc.operationView("x").Nix.Fallbacks; !slices.Equal(got, []string{"nix flake lock", "nix build"}) {
+			t.Errorf("during the build: %q", got)
+		}
+		return cmdrunner.Result{Stdout: "/nix/store/system\n"}, nil
+	})
+	for range 2 {
+		if _, err := runIets(ctx, f, ietsNix("flake", "lock", "path:/x")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	svc.r = f
+	if _, err := svc.runBuild(ctx, o, "", "path:/x#system", ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(initial.Fallbacks) != 0 {
+		t.Errorf("earlier view changed: %+v", initial)
+	}
+}
