@@ -347,6 +347,32 @@ describe("Stack detail (Version A)", () => {
     expect(within(logsHeader).getByText("Definition and app")).toBeTruthy();
   });
 
+  it("names each app in the update band and sets its row apart from the others", () => {
+    setup(
+      baseStack({
+        update_state: "commits_available",
+        update_reasons: ["app"],
+        app_updates: [
+          { package: "config.services.prowlarr.package", from: "2.0.5", to: "2.1.0" },
+          { package: "config.services.sabnzbd.package", from: "4.5.3", to: "4.5.5" },
+          // The same app by another attribute: the rows are keyed by package.
+          { package: "sabnzbd", from: "4.5.3", to: "4.5.5" },
+        ],
+      }),
+      { showOverview: true },
+    );
+    const band = screen.getByRole("heading", { level: 2, name: "App Update" }).closest("section")!;
+    expect(band.textContent).not.toContain("config.services");
+    expect(within(band).getAllByText("sabnzbd")).toHaveLength(2);
+
+    const app = within(band).getByText("prowlarr");
+    expect(app.classList.contains("label")).toBe(true);
+    expect(app.nextElementSibling?.textContent).toBe("2.0.5 → 2.1.0");
+    const channel = within(band).getByText("Channel");
+    for (const el of [app, app.nextElementSibling!]) expect(el.classList.contains("font-semibold")).toBe(true);
+    for (const el of [channel, channel.nextElementSibling!]) expect(el.classList.contains("font-semibold")).toBe(false);
+  });
+
   it("adapts header controls and metrics strip for frozen and stopped stacks", () => {
     setup(baseStack({ frozen: true }));
     expect(screen.getByRole("button", { name: "Thaw" })).toBeTruthy();

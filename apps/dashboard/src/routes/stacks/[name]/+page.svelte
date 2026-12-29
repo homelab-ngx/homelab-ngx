@@ -235,9 +235,9 @@
                   {s.new_services.map((svc) => serviceDisplayName(svc, s.name)).join(", ")}
                 </dd>
               {/if}
-              {#each banner.apps as a (a.name)}
-                <dt class="label self-baseline">{a.name}</dt>
-                <dd class="min-w-0 text-muted">{a.from} → {a.to}</dd>
+              {#each banner.apps as a (a.package)}
+                <dt class="label self-baseline font-semibold text-fg">{a.name}</dt>
+                <dd class="min-w-0 font-semibold text-fg">{a.from} → {a.to}</dd>
               {/each}
               {#if banner.packages}
                 {@const pkg = banner.packages}

@@ -376,7 +376,8 @@ export interface UpdateBanner {
     commits: number;
     access: UpdateAccessChange;
   };
-  apps: { name: string; from: string; to: string }[];
+  /** Keyed by package: two packages can share a name. */
+  apps: { package: string; name: string; from: string; to: string }[];
   packages?: {
     channel: string;
     from: string;
@@ -384,6 +385,17 @@ export interface UpdateBanner {
     dependenciesOnly: boolean;
   };
   ownersChanged: boolean;
+}
+
+/**
+ * The app a nixpkgs attribute belongs to: prowlarr for
+ * config.services.prowlarr.package. It matches the daemon's appName, which
+ * names the apps in app_versions.
+ */
+export function appName(pkg: string): string {
+  const parts = pkg.split(".");
+  if (parts.length > 2 && parts[0] === "config" && parts[1] === "services") return parts[2] ?? pkg;
+  return parts.at(-1) ?? pkg;
 }
 
 /** Structured update facts for the stack page's update banner. */
@@ -423,7 +435,7 @@ export function updateBanner(s: Stack): UpdateBanner {
     definition = { from, to, commits: s.commits.length, access };
   }
 
-  const apps = (s.app_updates ?? []).map((a) => ({ name: a.package, from: a.from, to: a.to }));
+  const apps = (s.app_updates ?? []).map((a) => ({ package: a.package, name: appName(a.package), from: a.from, to: a.to }));
   const packages = hasPkg
     ? {
         channel: packageChannelLabel(s),

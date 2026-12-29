@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, ServiceInfo, Stack } from "./api/client.ts";
-import { hostUnitName, isActionableIdleReason, isStoppedStack, setupUnfinished, stackIcon, stackMark, stackSlug, storageBlocked, unitIcon, unitWord, nixpkgsLabel, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, stackUptime, unitUptime, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
+import { appName, hostUnitName, isActionableIdleReason, isStoppedStack, setupUnfinished, stackIcon, stackMark, stackSlug, storageBlocked, unitIcon, unitWord, nixpkgsLabel, packageChannelLabel, runningNixpkgs, runningRev, stackTitle, stackTitles, stackUptime, unitUptime, operationSteps, updateBanner, updateChipKind, updateReasons, validStackName } from "./stacks.ts";
 
 const unit = (name: string, active_state: string): ServiceInfo =>
   ({ name, stack: "media", active_state, sub_state: "", type: "Native", description: "", unit_name: name, started_at: null }) as ServiceInfo;
@@ -104,6 +104,14 @@ describe("updateReasons, updateChipKind, and updateBanner", () => {
     expect(updateChipKind(stack({ generation: 2, update_state: "commits_available", update_reasons: ["dependencies"] }))).toBe("dependencies");
   });
 
+  it("names the app a package attribute belongs to", () => {
+    expect(appName("config.services.prowlarr.package")).toBe("prowlarr");
+    expect(appName("config.services.sabnzbd.package")).toBe("sabnzbd");
+    expect(appName("config.services.authelia.instances.main.package")).toBe("authelia");
+    expect(appName("python3Packages.example")).toBe("example");
+    expect(appName("maintainerr")).toBe("maintainerr");
+  });
+
   it("names the app versions an update brings, and a dependency-only one", () => {
     const base = {
       generation: 2,
@@ -118,7 +126,7 @@ describe("updateReasons, updateChipKind, and updateBanner", () => {
       kind: "app",
       action: "update",
       definition: undefined,
-      apps: [{ name: "mealie", from: "3.31", to: "3.32" }],
+      apps: [{ package: "mealie", name: "mealie", from: "3.31", to: "3.32" }],
       packages: { channel: "NixOS 26.11", from: "1111111aaa", to: "2222222bbb", dependenciesOnly: false },
       ownersChanged: false,
     });
