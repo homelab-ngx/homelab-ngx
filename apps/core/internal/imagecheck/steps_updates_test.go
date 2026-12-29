@@ -115,8 +115,10 @@ func updateSteps(s *S) {
 				signed += "; nix-daemon moved to nix.slice, capped and weighing less than the stacks"
 			}
 			if s.has("iets", s.probe("test -e /usr/bin/iets")) {
+				from := s.must("date +%s")
 				s.iets()
 				s.draftCheck()
+				s.ietsStacks(from)
 				signed += "; iets runs, checks a draft, and falls back to the image's Nix"
 			}
 			if s.has("multiple domains", s.apiHas("host-settings", func(v any) bool { return hasKey(at(v, "domain"), "domains") })) {

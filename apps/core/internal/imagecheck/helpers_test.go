@@ -2558,6 +2558,13 @@ func (s *S) stackFork(rev string) {
 	if a := sAt(st, "approved.rev"); a != saved {
 		s.die("the saved commit %s is not approved: %s", saved, a)
 	}
+	s.siteUpdate(saved)
+	s.ok("stack site forked into a draft; a saved file arrived as an update and runs (commit %.12s)", saved)
+}
+
+// siteUpdate updates stack site and waits until it runs the commit rev.
+func (s *S) siteUpdate(rev string) {
+	s.t.Helper()
 	s.ask("POST", "stacks/site/update", nil, "update refused")
 	start := time.Now()
 	for {
@@ -2569,7 +2576,7 @@ func (s *S) stackFork(rev string) {
 		if err == nil {
 			runs := false
 			for _, g := range st.Generations {
-				if g.ID == st.Generation && g.Rev == saved {
+				if g.ID == st.Generation && g.Rev == rev {
 					runs = true
 				}
 			}
@@ -2581,11 +2588,10 @@ func (s *S) stackFork(rev string) {
 			}
 		}
 		if time.Since(start) > 10*time.Minute {
-			s.die("the stack did not run %s within 10 minutes", saved)
+			s.die("the stack did not run %s within 10 minutes", rev)
 		}
 		time.Sleep(5 * time.Second)
 	}
-	s.ok("stack site forked into a draft; a saved file arrived as an update and runs (commit %.12s)", saved)
 }
 
 // stackLongName: a stack name longer than the 12 characters its interface
@@ -4265,6 +4271,79 @@ func (s *S) draftCheck() {
 		s.die("the check found %q, want %q", got, want)
 	}
 	s.ask("DELETE", "drafts/draft-check", nil, "the draft was not deleted")
+}
+
+// ietsStacks adds a stack from a source, builds it and removes it, then
+// updates stack site to a commit that adds a package. Every Nix client the
+// daemon started since then must be iets. With IETS_NIX_FALLBACK=always, the
+// way back to Nix without another Live Extension, site updates again.
+func (s *S) ietsStacks(since string) {
+	s.t.Helper()
+	s.stackLongName(s.st.Pool)
+
+	flake, err := s.r.template(s.r.Version, "flake.nix")
+	s.dieIf(err, "read the drafts template")
+	save := func(pkg string) string {
+		text := strings.NewReplacer("NAME", "site", "{ ... }:", "{ pkgs, ... }:",
+			"services.nginx = {", "environment.systemPackages = [ pkgs."+pkg+" ];\n        services.nginx = {").Replace(string(flake))
+		if !strings.Contains(text, "{ pkgs, ... }:") || !strings.Contains(text, "pkgs."+pkg) {
+			s.die("the drafts template has changed: %s is not added to it", pkg)
+		}
+		r := s.call("PUT", "drafts/site", map[string]any{"message": "Add " + pkg,
+			"changes": []any{map[string]string{"path": "flake.nix", "content": text}}})
+		if r.Status/100 != 2 {
+			s.die("the save was refused: %s", r)
+		}
+		return sAt(parse(r.Body), "rev")
+	}
+	// update is the attempt that brought site to rev.
+	update := func(rev string) any {
+		s.siteUpdate(rev)
+		s.stackUp(20*time.Second, "after its update")
+		u := at(s.getJ("stack-updates?stack=site&limit=1"), "0")
+		if sAt(u, "rev") != rev || sAt(u, "result") != "healthy" {
+			s.die("the update to %.12s: %s", rev, compact(u))
+		}
+		return u
+	}
+
+	u := update(save("hello"))
+	if c := find(u, "changes", "name", "hello"); sAt(c, "kind") != "added" || sAt(c, "to") == "" {
+		s.die("the update that adds hello lists %s", compact(at(u, "changes")))
+	}
+	// systemd logs the command of each scope in nix-eval.slice.
+	started := s.out(`journalctl -q -o cat _PID=1 --since=@` + since + ` | grep -E '^Started run-.*\.scope - \[systemd-run\] '`)
+	if direct := regexp.MustCompile(`(?m)^.*\[systemd-run\] \S*/nix(-[a-z-]+)? .*$`).FindString(started); direct != "" {
+		s.die("the daemon ran Nix itself: %s", direct)
+	}
+	for what, args := range map[string]string{
+		"a source fetch":  " flake prefetch ",
+		"a lock":          " flake lock ",
+		"a build":         " build ",
+		"an update diff":  " diff --closure ",
+		"a draft's check": " parse --check ",
+	} {
+		if !grep(`(?m)\[systemd-run\] /usr/bin/iets .*`+regexp.QuoteMeta(strings.TrimSpace(args)), started) {
+			s.die("%s did not run iets; the scopes were: %s", what, oneLine(started))
+		}
+	}
+	s.ok("a stack added and built, site updated with its package changes (hello %s), and only iets ran", sAt(find(u, "changes", "name", "hello"), "to"))
+
+	env := "/var/lib/homelab/daemon.env"
+	s.must("echo IETS_NIX_FALLBACK=always >> " + env + " && systemctl restart homelab-daemon")
+	if !s.daemon(120 * time.Second) {
+		s.die("the daemon does not answer with IETS_NIX_FALLBACK=always")
+	}
+	u = update(save("figlet"))
+	if log := sAt(s.getJ("stack-updates/"+sAt(u, "id")), "log"); !strings.Contains(log, "IETS_NIX_FALLBACK is always") {
+		s.die("the build did not go to Nix: %.2000s", log)
+	}
+	s.must("sed -i /^IETS_NIX_FALLBACK=/d " + env + " && systemctl restart homelab-daemon")
+	if !s.daemon(120 * time.Second) {
+		s.die("the daemon does not answer without IETS_NIX_FALLBACK")
+	}
+	s.hostCheck()
+	s.ok("with IETS_NIX_FALLBACK=always the OS Image's Nix built site's next update")
 }
 
 // Exercise the updated daemon even when the previous release already

@@ -95,6 +95,9 @@ daemon-test:
 	go vet -tags imagecheck ./internal/imagecheck/...
 	go test -c -tags imagecheck -o /dev/null ./internal/imagecheck
 	go test -race $(if $(RUN),-run '$(RUN)') $(PKG)
+	# The source-reading tests read files outside their own package, which
+	# Go's test cache does not see; run them without the cache.
+	go test -count=1 -run 'TestGoCallsOnlyIets|TestScriptsCallOnlyIets|TestDirectCallsAreFound' ./internal/nixbuild
 	go build ./cmd/daemon/ ./cmd/cli/
 
 # The backup runner is its own module with no dependencies. Its fake rclone
@@ -152,10 +155,14 @@ nix-check:
 
 # The image's and CI's scripts run on Linux, in a VM, as root or on a runner:
 # this is the check of them that runs anywhere. update-hashes-test runs
-# update-hashes.sh with a stand-in for iets.
+# update-hashes.sh with a stand-in for iets. The Go test fails on a script that
+# calls Nix instead of iets; Go's test cache does not see the scripts change,
+# hence -count=1.
 sh-check:
 	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/update-hashes-test
 	scripts/update-hashes-test
+	cd apps/core
+	go test -count=1 -run 'TestScriptsCallOnlyIets|TestDirectCallsAreFound' ./internal/nixbuild
 
 # The 1.x manifest corpus and released schema snapshots are append-only:
 # existing fixtures cannot be edited or removed.
