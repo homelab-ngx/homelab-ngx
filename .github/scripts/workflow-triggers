@@ -1,0 +1,86 @@
+#!/usr/bin/env bash
+# Usage: git diff --no-renames --name-only <before> <after> | .github/scripts/workflow-triggers
+#
+# Prints the workflows that a push to main starts when it changes the files
+# on stdin, one file name per line. It reads `on.push` in each workflow and
+# matches `paths` as GitHub does: * stops at a slash, ** does not, and the
+# last pattern that matches a file decides (! leaves it out). It knows the
+# forms this repository uses, and fails on any other.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/../.." && pwd)
+mapfile -t files
+
+# push_block <workflow>: the lines under on.push, without comments.
+push_block() {
+  awk '
+    /^[ \t]*(#|$)/ { next }
+    /^[^ ]/ { on = ($0 == "on:"); push = 0; next }
+    on && /^  [^ ]/ { push = ($0 == "  push:"); next }
+    on && push
+  ' "$1"
+}
+
+# regex <pattern>
+regex() {
+  local p=$1
+  # Only names, slashes and stars: no quotes, and nothing a regex reads.
+  if [[ ! $p =~ ^[A-Za-z0-9_./*-]+$ ]]; then
+    echo "workflow-triggers: cannot read the pattern $p" >&2
+    return 1
+  fi
+  p=${p//./\\.}
+  p=${p//\*\*/$'\001'}
+  p=${p//\*/[^/]*}
+  printf '^%s$' "${p//$'\001'/.*}"
+}
+
+# fires <patterns...>: one of the files matches.
+fires() {
+  local f p re hit
+  local -a res=() neg=()
+  for p in "$@"; do
+    case $p in '!'*) neg+=(1) ;; *) neg+=(0) ;; esac
+    re=$(regex "${p#!}") || exit 1
+    res+=("$re")
+  done
+  for f in "${files[@]}"; do
+    hit=0
+    for p in "${!res[@]}"; do
+      if [[ $f =~ ${res[p]} ]]; then hit=$((1 - neg[p])); fi
+    done
+    [ "$hit" = 0 ] || return 0
+  done
+  return 1
+}
+
+for wf in "$root"/.github/workflows/*.yml; do
+  block=$(push_block "$wf")
+  if [ -z "$block" ]; then
+    # `on: push`, `on: [push]`, `- push` in a list, or a push without filters.
+    if grep -qE '^(on|"on"):.*push|^  (push:|- push)' "$wf"; then
+      echo "workflow-triggers: $wf: cannot read its push trigger" >&2
+      exit 1
+    fi
+    continue
+  fi
+  key='' main=0 patterns=()
+  while IFS= read -r line; do
+    case $line in
+      '    branches: [main]') main=1 key='' ;;
+      '    tags: '*) key='' ;;
+      '    paths:') key=paths ;;
+      '      - '*)
+        [ "$key" = paths ] || { echo "workflow-triggers: $wf: cannot read: $line" >&2; exit 1; }
+        p=${line#      - }
+        p=${p#\'} p=${p%\'}
+        patterns+=("$p")
+        ;;
+      *) echo "workflow-triggers: $wf: cannot read: $line" >&2; exit 1 ;;
+    esac
+  done <<<"$block"
+  [ "$main" = 1 ] || continue
+  if [ "${#patterns[@]}" -eq 0 ] || fires "${patterns[@]}"; then
+    basename "$wf"
+  fi
+done

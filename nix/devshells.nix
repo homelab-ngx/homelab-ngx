@@ -68,7 +68,10 @@ in
       nodejs
       nixfmt
       gnumake
+      # make sh-check: actionlint runs shellcheck on the workflows' steps, and
+      # the CI scripts' tests need jq.
       shellcheck
+      actionlint
       # scripts/release-test: a signing key, a release server and its answers.
       gnupg
       python3

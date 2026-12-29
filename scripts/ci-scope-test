@@ -1,0 +1,254 @@
+#!/usr/bin/env bash
+# ci-scope-test: how much of the image check a release needs
+# (.github/scripts/release-check-scope, in a temporary repo) and when it may
+# use a check that already passed (.github/scripts/image-check-reuse, with a
+# stand-in for gh, on records written by .github/scripts/image-check-record).
+set -euo pipefail
+# From a git hook these name the repository around, not the temporary one.
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+
+scripts=$(cd "$(dirname "$0")/../.github/scripts" && pwd)
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+unset FULL_CHECK
+
+fail() { printf 'ci-scope-test: %s\n' "$*" >&2; exit 1; }
+field() { sed -n "s/^$1=//p"; }
+inplace() { sed "$1" "$2" >"$2.new" && mv "$2.new" "$2"; }
+
+# --- release-check-scope ---
+
+mkdir -p "$dir/repo"
+cd "$dir/repo"
+git init -q
+git config user.name test
+git config user.email test@example.com
+put() { mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" >"$1"; }
+put image/base/mkosi.conf $'[Distribution]\nSnapshot=2026/01/01\n\n[Content]\nPackages=\n        base\n        linux'
+put image/base/mkosi.repart/10-root.conf "[Partition]"
+put image/build.sh 1
+put flake.lock 1
+put nix/pkgs/core-extension.nix 1
+put README.md 1
+git add -A
+git commit -qm base
+git tag v1.0.0
+
+# scope <name> <fallback> <only> <text in the reason> [prev-ref]; what the
+# case changed is committed, checked against v1.0.0 and taken back.
+scope() {
+  local out ref=${5-v1.0.0}
+  git add -A
+  git commit -q --allow-empty -m "$1"
+  out=$("$scripts/release-check-scope" "$ref" HEAD) || fail "$1: exit $?"
+  if [ "$(field fallback <<<"$out")" != "$2" ] || [ "$(field only <<<"$out")" != "$3" ] ||
+    [[ "$(field reason <<<"$out")" != *"$4"* ]]; then
+    fail "$1: $out"
+  fi
+  git reset -q --hard v1.0.0
+}
+
+scope "nothing changed" false updates,under "no Arch snapshot"
+put flake.lock 2
+scope "flake.lock" false updates,under "no Arch snapshot"
+put image/build.sh 2
+scope "image/build.sh" false updates,under "no Arch snapshot"
+put image/base/mkosi.conf $'[Distribution]\nSnapshot=2026/01/01\n\n[Content]\nPackages=\n        base'
+scope "a package" false updates,under "no Arch snapshot"
+put image/base/mkosi.conf $'[Distribution]\nSnapshot=2026/02/02\n\n[Content]\nPackages=\n        base\n        linux'
+scope "the Arch snapshot" true "" "Snapshot (2026/01/01 -> 2026/02/02)"
+put nix/pkgs/core-extension.nix 2
+scope "the core extension's package" true "" nix/pkgs/core-extension.nix
+git mv image/base/mkosi.repart/10-root.conf README.root
+scope "a boot file moved away" true "" image/base/mkosi.repart/10-root.conf
+scope "no previous release" false "" "no older published release" ""
+scope "a baseline that is not in git" true "" "v0.9.9 not found" v0.9.9
+export FULL_CHECK=true
+scope "full_check" true "" "full_check"
+scope "full_check without a previous release" false "" "no older published release" ""
+unset FULL_CHECK
+if "$scripts/release-check-scope" v1.0.0 nowhere >/dev/null 2>&1; then fail "a missing head was accepted"; fi
+
+# --- scenario-list ---
+
+list() { [ "$("$scripts/scenario-list" "$1")" = "$2" ] || fail "scenario-list '$1' is not '$2'"; }
+list "" ""
+list "  " ""
+list updates updates
+list updates,under updates,under
+list "updates under" updates,under
+list $' updates ,\tunder,\n' updates,under
+# shellcheck disable=SC2016 # not to be expanded
+if "$scripts/scenario-list" 'updates;$(id)' >/dev/null 2>&1; then fail "scenario-list took a command"; fi
+
+# --- image-check-reuse ---
+
+sha=1111111111111111111111111111111111111111
+later=2222222222222222222222222222222222222222
+mkdir -p "$dir/bin" "$dir/runs"
+export PATH="$dir/bin:$PATH" RUNS="$dir/runs" GITHUB_REPOSITORY=o/r
+
+# The stand-in: `gh api <path> --jq <expr>` runs the expression on the runs of
+# the commit in the path, `gh run download <id> ... -D <dir>` copies a record.
+cat >"$dir/bin/gh" <<'GH'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" = api ]; then
+  [ ! -e "$RUNS/down" ] || exit 1
+  case $2 in *"head_sha=$SHA&branch=main"*) ;; *) echo "gh: unexpected $2" >&2; exit 1 ;; esac
+  jq -r "$4" "$RUNS/api.json"
+else
+  cat >/dev/null # as gh may, so the list of runs must not be its stdin
+  [ -f "$RUNS/$3" ] || { echo "no artifact" >&2; exit 1; }
+  mkdir -p "${*: -1}"
+  cp "$RUNS/$3" "${*: -1}/image-check-record"
+fi
+GH
+chmod +x "$dir/bin/gh"
+export SHA=$sha
+
+all=installer,host,updates,beside,under
+# covered <scenarios> <fallback> [host_build]: a check's own file.
+covered() {
+  local steps=1,2,3,4,5,6,7,8 line=''
+  case ",$1," in *,updates,*) steps+=,9,10,11 ;; esac
+  [ "$2" = false ] || line="1.0.1.1 installs in one operation; its broken image falls back to 1.0.1"
+  printf 'scenarios=%s\nsteps=%s\nfallback=%s\nfallback_line=%s\nhost_build=%s\nnot_checked=\n' \
+    "$1" "$steps" "$2" "$line" "${3:-false}" >"$dir/coverage"
+}
+none() { echo '{"workflow_runs":[]}' >"$RUNS/api.json"; rm -f "$RUNS"/[0-9]*; }
+# run <id> <status> <conclusion> [sha]
+run() {
+  jq --argjson id "$1" --arg s "$2" --arg c "$3" --arg h "${4:-$sha}" \
+    '.workflow_runs += [{id: $id, head_sha: $h, status: $s, conclusion: (if $c == "" then null else $c end), html_url: "https://x/\($id)"}]' \
+    "$RUNS/api.json" >"$RUNS/new" && mv "$RUNS/new" "$RUNS/api.json"
+}
+record() { "$scripts/image-check-record" "$2" "$3" "$4" "$5" "$dir/coverage" >"$RUNS/$1"; }
+# one <scenarios> <fallback> <image>: one passed run of the commit, from 1.0.0.
+one() {
+  none
+  run 7 completed success
+  covered "$1" "$2"
+  record 7 "$sha" 1.0.0 "$3" ""
+}
+# reuse <name> <run or empty> <text in the reason> <image> <fallback> <only> [prev]
+reuse() {
+  local out want=false
+  [ -z "$2" ] || want=true
+  out=$("$scripts/image-check-reuse" "$sha" "${7-1.0.0}" "$4" "$5" "$6") || fail "$1: exit $?"
+  if [ "$(wc -l <<<"$out")" != 3 ] || [ "$(field reused <<<"$out")" != "$want" ] ||
+    [ "$(field run <<<"$out")" != "${2:+https://x/$2}" ] || [[ "$(field reason <<<"$out")" != *"$3"* ]]; then
+    fail "$1: $out"
+  fi
+}
+
+none
+reuse "no run" "" "$sha (image 1.0.0) updating from 1.0.0, scope updates: none ran on main for this commit" 1.0.0 false updates
+
+one installer,host,updates false 1.0.0
+reuse "core-only release, core-only check" 7 "passed on $sha (image 1.0.0), updating from 1.0.0: installer,host,updates; the fall back not checked" 1.0.0 false updates
+reuse "image release, core-only check" "" "https://x/7 passed, but it checked image 1.0.0" self false updates,under
+reuse "another reused image" "" "it checked image 1.0.0" 0.9.0 false updates
+reuse "another previous release" "" "it updated from 1.0.0" 1.0.0 false updates 1.0.1
+
+one $all false self
+reuse "routine release, check without the fall back" 7 "own image" self false updates,under
+reuse "core-only release, check of a new image" 7 "own image" 1.0.0 false updates
+reuse "full release, check without the fall back" "" "did not cover: the-fall-back" self true ""
+
+one $all true self
+reuse "full release, full check" 7 "the fall back checked" self true ""
+reuse "routine release, full check" 7 "" self false updates,under
+
+one installer,host,updates,under false self
+reuse "commas" 7 "" self false updates,under
+reuse "spaces" 7 "" self false "updates under"
+reuse "commas, spaces and a newline" 7 "" self false $' updates , under\n'
+reuse "a scenario that did not run" "" "did not cover: beside" self false "updates, beside"
+reuse "a full release" "" "did not cover: beside the-fall-back" self true ""
+
+# Only the previous release's absence makes the scope empty without fallback.
+one installer,host,beside,under false self
+record 7 "$sha" "" self ""
+reuse "no previous release" 7 "updating from no previous release" self false "" ""
+for left in beside under; do
+  one "installer,host,$([ "$left" = under ] && echo beside || echo under)" false self
+  record 7 "$sha" "" self ""
+  reuse "no previous release, $left not run" "" "did not cover: $left" self false "" ""
+done
+one installer,host,beside,under false self
+reuse "an empty scope with a previous release" "" "did not cover: updates step-9" self false ""
+one $all true self
+if "$scripts/image-check-reuse" "$sha" 1.0.0 self "" "" >/dev/null 2>&1; then fail "no fallback argument was accepted"; fi
+
+# GitHub not answering is no match: the release checks for itself.
+touch "$RUNS/down"
+reuse "GitHub is down" "" "did not list" self false updates
+rm "$RUNS/down"
+
+# An error while a record is read never counts as a match.
+mkdir "$dir/broken"
+cp "$scripts/scenario-list" "$dir/broken/"
+# shellcheck disable=SC2016 # expanded when the copy runs
+sed 's/^  local s out=$/&; : "$unset_variable"/' "$scripts/image-check-reuse" >"$dir/broken/image-check-reuse"
+chmod +x "$dir/broken/image-check-reuse"
+if cmp -s "$scripts/image-check-reuse" "$dir/broken/image-check-reuse"; then fail "the broken copy is not broken"; fi
+if "$dir/broken/image-check-reuse" "$sha" 1.0.0 self true "" 2>/dev/null | grep reused=true; then fail "an error counted as a match"; fi
+
+# An updates scenario that had nothing to update to.
+one $all false self
+inplace 's/^steps=.*/steps=1,2,3,12/' "$RUNS/7"
+reuse "updates without step 9" "" "did not cover: step-9" self false updates
+
+# Exactly this commit.
+none
+run 8 completed success $later
+covered $all true
+record 8 $later 1.0.0 self ""
+reuse "a later commit's run" "" "none ran on main for this commit" self false updates
+none
+run 8 completed success
+record 8 $later 1.0.0 self ""
+reuse "a record of another commit" "" "its record names commit $later" self false updates
+
+# Records that cannot be read.
+none
+run 7 completed success
+reuse "no record" "" "https://x/7 passed, but has no record" self false updates
+printf 'sha=%s\nprev=1.0.0\nimage=self\nonly=\nvariant=true\n' "$sha" >"$RUNS/7"
+reuse "a record from before the format had a version" "" "its record has another format" self false updates
+covered $all true
+record 7 "$sha" 1.0.0 self ""
+inplace 's/^record=2$/record=3/' "$RUNS/7"
+reuse "a record of a later format" "" "its record has another format" self false updates
+
+# Every run's state, and a later match among them.
+none
+run 10 in_progress ""
+run 11 completed cancelled
+run 12 completed failure
+reuse "no run passed" "" "https://x/10 is in_progress; https://x/11 ended as cancelled; https://x/12 ended as failure" self false updates
+run 13 completed success
+covered $all true true
+record 13 "$sha" 1.0.0 self ""
+reuse "a match after them" 13 "" self true ""
+run 14 completed success
+covered installer false
+record 14 "$sha" 1.0.0 self ""
+jq '.workflow_runs |= reverse' "$RUNS/api.json" >"$RUNS/new" && mv "$RUNS/new" "$RUNS/api.json"
+reuse "a match after a passed run that covers less" 13 "" self true ""
+
+# The record and the summary say what ran.
+[ "$(grep -cxE 'record=2|host_build=true' "$RUNS/13")" = 2 ] || fail "the record: $(cat "$RUNS/13")"
+sum=$("$scripts/image-check-summary" "$RUNS/13")
+[[ $sum == *"Step 11: 1.0.1.1 installs"*"falls back to 1.0.1"* && $sum == *"Step 12: the host built an update"* ]] || fail "summary: $sum"
+covered installer,host,updates false
+sum=$("$scripts/image-check-summary" "$dir/coverage")
+[[ $sum == *"scenarios installer,host,updates;"* && $sum == *"Step 11: the fall back from a broken image was not checked"* &&
+  $sum == *"Step 12: a build on the host was not checked"* ]] || fail "summary: $sum"
+for key in scenarios steps fallback fallback_line host_build not_checked; do
+  covered installer,host,updates false
+  inplace "/^$key=/d" "$dir/coverage"
+  if "$scripts/image-check-record" "$sha" 1.0.0 self "" "$dir/coverage" >/dev/null 2>&1; then fail "coverage without $key was recorded"; fi
+done
+echo "ci-scope-test passed."

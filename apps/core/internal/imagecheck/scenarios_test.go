@@ -239,6 +239,16 @@ func (s *S) Step(n int, title string, fn func()) {
 	s.r.P.Took(s.sc.name, n, time.Since(start))
 	if !ok {
 		s.failed = true
+		return
+	}
+	s.r.stepPassed(n, title)
+}
+
+// noStep prints the heading of a step that this run leaves out. The step
+// does not count as covered.
+func (s *S) noStep(n int, why string) {
+	if !s.failed {
+		s.r.P.Step(s.sc.name, n, why)
 	}
 }
 

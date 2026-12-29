@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Usage: .github/scripts/scenario-list <text>
+#
+# Prints the image check's scenarios named in <text> separated by commas,
+# whether commas, spaces or line breaks separated them. Fails on anything that
+# cannot be a scenario's name.
+set -euo pipefail
+
+list=$(tr -s ', \t\n' ',' <<<"${1-}")
+list=${list#,} list=${list%,}
+if [[ ! $list =~ ^[a-z,]*$ ]]; then
+  echo "scenario-list: not a list of scenarios: ${1-}" >&2
+  exit 2
+fi
+echo "$list"

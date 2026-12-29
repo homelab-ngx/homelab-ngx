@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Usage: .github/scripts/release-check-scope [prev-ref] [head-ref]
 #
-# Decides whether a release needs the full 19-step image check (including the
-# broken-image/core fallback checks in step 11 and the extra install scenarios
-# in step 13) or only the routine check (steps 1-10 and 14-19: ONLY=updates,under).
+# Decides whether a release needs the full image check (every step but 12, with
+# the broken-image/core fallback checks in step 11 and the extra install
+# scenario in step 13) or only the routine check (steps 1-10 and 14-19: ONLY=updates,under).
 #
 # Environment:
 #   FULL_CHECK=true   forces the full check when a previous release exists.
@@ -49,7 +49,7 @@ if [ -z "$base_sha" ]; then
   exit 0
 fi
 
-if ! changed=$(git diff --name-only "$base_sha" "$head_sha"); then
+if ! changed=$(git diff --no-renames --name-only "$base_sha" "$head_sha"); then
   emit true "" "git diff failed between ${prev_ref} and ${head_ref}; running full check"
   exit 0
 fi

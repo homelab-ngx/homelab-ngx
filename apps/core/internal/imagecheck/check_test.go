@@ -61,6 +61,7 @@ type Run struct {
 	ukis    map[string][]byte // the versions' UKIs, read once
 	ids     []string          // every install's machine ID
 	skipped []string          // what was not checked, on which version
+	steps   map[int]string    // the steps that passed, with their headings
 	peak    int64
 }
 
@@ -261,6 +262,10 @@ func (r *Run) lock(t *testing.T) {
 	if err := os.MkdirAll(r.VM, 0o755); err != nil {
 		refuse(t, "%v", err)
 	}
+	// What an earlier run covered says nothing about this one.
+	if err := os.RemoveAll(r.coverageFile()); err != nil {
+		refuse(t, "%v", err)
+	}
 	tmp, err := os.MkdirTemp("", "imagecheck")
 	if err != nil {
 		refuse(t, "%v", err)
@@ -375,6 +380,19 @@ func (r *Run) skip(what string) bool {
 	r.skipped = append(r.skipped, what)
 	return true
 }
+
+// stepPassed notes a step that ran and passed.
+func (r *Run) stepPassed(n int, title string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.steps == nil {
+		r.steps = map[int]string{}
+	}
+	r.steps[n] = title
+}
+
+// coverageFile is where a run that passed leaves what it covered.
+func (r *Run) coverageFile() string { return filepath.Join(r.Out, "check-coverage") }
 
 // roomUsed notes the most the machines' files have taken so far.
 func (r *Run) roomUsed() {
@@ -510,16 +528,18 @@ func (r *Run) runScenarios(t *testing.T) {
 		t.Fail()
 		return
 	}
-	nextSummary := ifs(r.Next != "", " → "+r.Next)
-	if r.coreOnly() {
-		nextSummary = fmt.Sprintf(" → core %s (image %s)", r.Next, r.NextImage)
+	c := coverage{Steps: r.steps, Broken: r.Broken, Skipped: r.skipped}
+	for _, s := range scenarios {
+		if results[s.name] == passed {
+			c.Scenarios = append(c.Scenarios, s.name)
+		}
 	}
-	line := fmt.Sprintf("\nimage-check passed in %s: %s%s%s (the disks of the VM took at most %d MB)",
-		report.Took(r.P.Since()), r.Version, nextSummary, ifs(r.Broken != "", ", fell back from "+r.Broken), r.peak/1_000_000)
-	if len(r.Only) > 0 {
-		line = strings.Replace(line, "passed", "passed ("+strings.Join(r.Only, ", ")+")", 1)
+	r.P.Plain(fmt.Sprintf("\nimage-check passed in %s %s (the disks of the VM took at most %d MB)",
+		report.Took(r.P.Since()), c.summary(r.plan), r.peak/1_000_000))
+	if err := os.WriteFile(r.coverageFile(), []byte(c.file()), 0o644); err != nil {
+		r.P.Plain(fmt.Sprintf("image-check: could not write what it covered: %v", err))
+		t.Fail()
 	}
-	r.P.Plain(line)
 	if len(r.skipped) > 0 {
 		r.P.Plain("not checked, on a version from before it: " + strings.Join(r.skipped, ", "))
 	}

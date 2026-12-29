@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Usage: .github/scripts/image-check-record <sha> <prev> <image> <only> <coverage>
+#
+# Prints the record of an image check that passed: what it checked, and what
+# it covered. image-check.yml keeps it as the image-check-record artifact,
+# and image-check-reuse reads it for a release.
+#
+# <prev> is the release it updated from, <image> is "self" for an image built
+# from the commit or the version of the reused image, and <only> is the scope
+# asked for (empty for every scenario). <coverage> is the file the check
+# leaves in image/out/check-coverage. It names what ran, which can be less
+# than what was asked for: a core-only check leaves out beside and under.
+#
+# Output (key=value lines):
+#   record=2                 the version of this format; a reader refuses others
+#   sha= prev= image= only=  the arguments
+#   scenarios=<list>         the scenarios that ran and passed
+#   steps=<list>             the steps that passed
+#   fallback=true|false      step 11 broke an image and the host fell back
+#   fallback_line=<text>     that step's heading, or empty
+#   host_build=true|false    step 12 built an update on the host
+#   not_checked=<text>       parts left out on the previous release, which is
+#                            from before them
+set -euo pipefail
+
+if [ "$#" -ne 5 ]; then
+  echo "usage: $0 <sha> <prev> <image> <only> <coverage>" >&2
+  exit 2
+fi
+
+[ -f "$5" ] || { echo "image-check-record: no coverage file $5" >&2; exit 1; }
+for key in scenarios steps fallback fallback_line host_build not_checked; do
+  if [ "$(grep -c "^$key=" "$5")" -ne 1 ]; then
+    echo "image-check-record: $5 does not have one $key line" >&2
+    exit 1
+  fi
+done
+
+printf 'record=2\nsha=%s\nprev=%s\nimage=%s\nonly=%s\n' "$1" "$2" "$3" "$4"
+cat "$5"

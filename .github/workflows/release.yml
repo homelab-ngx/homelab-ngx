@@ -7,13 +7,15 @@
 #     and leaves /installer pointing at the newest image's installer;
 #   - when the key changed, the previous image has no key, or image=build,
 #     builds the installer and update images (make image), runs the VM check
-#     (routine steps 1-10 and 14-19, or full 1-19 with variant X.Y.Z.1 when
-#     Arch snapshot or boot/fallback files changed or full_check=true), signs
-#     and uploads /<version>/ with image and image-key, and moves /installer.
+#     (routine steps 1-10 and 14-19, or every step but 12 with variant X.Y.Z.1
+#     when Arch snapshot or boot/fallback files changed or full_check=true),
+#     signs and uploads /<version>/ with image and image-key, and moves
+#     /installer.
 # Nothing is uploaded or tagged when the check fails. The VM check is not run
-# again when image-check.yml already passed on main for this commit, previous
-# release, checked image (a core-only release also reuses a full self-image
-# check on the same commit) and scope (.github/scripts/image-check-reuse);
+# again when image-check.yml already passed on main for exactly this commit
+# (never a later one that contains it), previous release, checked image (a
+# core-only release also reuses a full self-image check on the same commit)
+# and scope (.github/scripts/image-check-reuse);
 # rerun_check=true runs it anyway. The build, signature and upload always run.
 # Image runs on main also sync missing Arch snapshot packages and update the
 # build caches.
@@ -71,7 +73,7 @@ on:
           - build
         default: auto
       full_check:
-        description: Run the full 19-step image check (including step 11 fallback checks) even when no Arch snapshot or boot/fallback files changed (image releases only)
+        description: Run the full image check (every step but 12, including the step 11 fallback checks) even when no Arch snapshot or boot/fallback files changed (image releases only)
         type: boolean
         default: false
       rerun_check:
@@ -235,13 +237,13 @@ jobs:
           only=$(printf '%s\n' "$out" | sed -n 's/^only=//p')
           reason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p')
           if [ "$BUILD_IMAGE" != true ]; then
-            echo "Image check: core-only ($only; installer, host, updates; no broken variant, beside or under): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Image check needed: core-only ($only; installer, host, updates; no broken variant, beside or under): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
           elif [ "$fallback" = true ]; then
-            echo "Image check: full (steps 1-19): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Image check needed: full (steps 1-11 and 13-19): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
           elif [ -n "$only" ]; then
-            echo "Image check: routine ($only; step 11 fallback and step 13 skipped): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Image check needed: routine ($only; without the step 11 fallback and steps 12 and 13): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
           else
-            echo "Image check: single-version (steps 1-8, 13-19): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Image check needed: single-version (steps 1-8, 13-19): $reason" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Image check passed already?
@@ -262,8 +264,11 @@ jobs:
           fi
           printf '%s\n' "$out"
           printf '%s\n' "$out" >> "$GITHUB_OUTPUT"
+          reason=$(printf '%s\n' "$out" | sed -n 's/^reason=//p')
           if [ "$(printf '%s\n' "$out" | sed -n 's/^reused=//p')" = true ]; then
-            echo "Image check: not run again, $(printf '%s\n' "$out" | sed -n 's/^reason=//p'): $(printf '%s\n' "$out" | sed -n 's/^run=//p')" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "Image check: not run again, $reason: $(printf '%s\n' "$out" | sed -n 's/^run=//p')" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Image check: runs here, $reason" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
 
       - uses: ./.github/actions/image-env
@@ -314,7 +319,9 @@ jobs:
         env:
           ONLY: ${{ steps.scope.outputs.only }}
           GOPROXY: https://proxy.golang.org|direct
-        run: make image-check CPUS="$(nproc)" ONLY="$ONLY"
+        run: |
+          make image-check CPUS="$(nproc)" ONLY="$ONLY"
+          .github/scripts/image-check-summary image/out/check-coverage >> "$GITHUB_STEP_SUMMARY"
 
       # A failed check leaves its logs behind (image/out/vm/logs, a folder per
       # scenario): each boot's serial log, QEMU's log with the machine's
@@ -403,18 +410,21 @@ jobs:
           path: ${{ runner.temp }}/homelab-image.tar.zst
           key: ${{ steps.env.outputs.image-cache-key }}
 
+      # As in image-env: a cache used in the last hour may be another run's.
       - name: Purge old image caches
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.pack.outputs.packed == '1' }}
         env:
           GH_TOKEN: ${{ github.token }}
           KEEP_KEY: ${{ steps.env.outputs.image-cache-key }}
         run: |
+          cutoff=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
           for prefix in "buildroot-$RUNNER_OS-" "image-$RUNNER_OS-"; do
             gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?key=$prefix" \
-              --jq '.actions_caches[] | "\(.id)\t\(.key)"' |
-            while IFS=$'\t' read -r id key; do
+              --jq '.actions_caches[] | "\(.id)\t\(.key)\t\(.last_accessed_at)"' |
+            while IFS=$'\t' read -r id key used; do
               [ -n "$id" ] || continue
               [ "$key" = "$KEEP_KEY" ] && continue
+              [[ $used > $cutoff ]] && continue
               echo "deleting old cache $id ($key)"
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || true
             done
