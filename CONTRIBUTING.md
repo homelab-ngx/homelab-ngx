@@ -377,6 +377,17 @@ and uploads it. Pass `rerun_check=true` to run the check anyway.
 The **verify** workflow (`.github/workflows/verify.yml`) runs `make verify`
 on every push to main.
 
+The verify, image check, release and reproducible jobs end with a summary on the
+run's page: the result, size and time of each cache, the time of each job
+step, and the time of each image check step. The same facts are JSON in the
+run's `ci-summary-<job>-<attempt>` artifact.
+
+Only runs on main save caches. The header of `verify.yml` and
+`.github/actions/image-env/action.yml` list the keys. The **cache prune**
+workflow deletes the superseded entries after those runs, and
+`.github/scripts/cache-prune` says how many of each stay. To see what it
+would delete, run it by hand: `gh workflow run cache-prune.yml --ref main`.
+
 The **reproducible** workflow (`.github/workflows/reproducible.yml`) builds
 the same commit on two separate runners weekly and on demand, and fails if
 their `SHA256SUMS` differ. Pass `-f tag=vX.Y.Z` to rebuild a release tag on

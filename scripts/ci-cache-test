@@ -1,0 +1,113 @@
+#!/usr/bin/env bash
+# ci-cache-test: run .github/scripts/ci-summary and cache-prune with a
+# stand-in for gh that answers from files and notes what is deleted.
+set -euo pipefail
+
+scripts=$(cd "$(dirname "$0")/../.github/scripts" && pwd)
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+mkdir "$dir/bin"
+# gh api [--paginate] <path> [--jq <filter>] | gh api -X DELETE <path>
+cat > "$dir/bin/gh" <<'GH'
+#!/usr/bin/env bash
+[ -z "${GH_FAILS:-}" ] || exit 1
+filter=. path=
+shift
+while [ $# -gt 0 ]; do
+  case $1 in
+    -X) echo "$3" >> "$FIXTURE/deleted"; exit 0 ;;
+    --jq) filter=$2; shift ;;
+    --paginate) ;;
+    *) path=$1 ;;
+  esac
+  shift
+done
+case $path in
+  *actions/caches*) jq -c "$filter" "$FIXTURE/caches.json" ;;
+  *actions/runs/7/attempts/1/jobs*) jq -c "$filter" "$FIXTURE/jobs.json" ;;
+  *) exit 1 ;;
+esac
+GH
+chmod +x "$dir/bin/gh"
+export PATH="$dir/bin:$PATH" FIXTURE=$dir GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=7 GITHUB_RUN_ATTEMPT=1 RUNNER_NAME=r1 CI_SUMMARY_WAIT=0
+export GITHUB_JOB=check GITHUB_STEP_SUMMARY=$dir/summary.md
+
+failed=0
+is() { # <what> <expected> <got>
+  [ "$2" = "$3" ] || { printf 'ci-cache-test: %s:\nexpected %s\ngot      %s\n' "$1" "$2" "$3" >&2; failed=1; }
+}
+
+# cache-prune: the newest entries of each namespace on main stay, whatever
+# order they come in. An unknown key, another ref and an entry in use stay.
+cat > "$dir/caches.json" <<'J'
+{"actions_caches": [
+  {"id": 1, "key": "nix-Linux-old", "ref": "refs/heads/main", "size_in_bytes": 4000000000, "created_at": "2026-12-01T10:00:00.123456Z", "last_accessed_at": "2026-12-01T10:00:00Z"},
+  {"id": 2, "key": "nix-Linux-new", "ref": "refs/heads/main", "size_in_bytes": 4100000000, "created_at": "2026-12-02T10:00:00Z", "last_accessed_at": "2026-12-02T10:00:00Z"},
+  {"id": 3, "key": "nix-verify-Linux-c", "ref": "refs/heads/main", "size_in_bytes": 400000000, "created_at": "2026-12-03T10:00:00Z", "last_accessed_at": "2026-12-03T10:00:00Z"},
+  {"id": 4, "key": "nix-verify-Linux-a", "ref": "refs/heads/main", "size_in_bytes": 400000000, "created_at": "2026-12-01T10:00:00Z", "last_accessed_at": "2026-12-01T10:00:00Z"},
+  {"id": 5, "key": "nix-verify-Linux-b", "ref": "refs/heads/main", "size_in_bytes": 400000000, "created_at": "2026-12-02T10:00:00Z", "last_accessed_at": "2026-12-02T10:00:00Z"},
+  {"id": 6, "key": "deps-verify-Linux-x", "ref": "refs/heads/main", "size_in_bytes": 600000000, "created_at": "2026-12-02T10:00:00Z", "last_accessed_at": "2026-12-02T10:00:00Z"},
+  {"id": 7, "key": "deps-verify-Linux-y", "ref": "refs/heads/main", "size_in_bytes": 600000000, "created_at": "2026-12-02T10:00:00Z", "last_accessed_at": "2026-12-04T11:58:00.5Z"},
+  {"id": 8, "key": "nix-Linux-old", "ref": "refs/heads/ci/x", "size_in_bytes": 1, "created_at": "2026-11-01T10:00:00Z", "last_accessed_at": "2026-11-01T10:00:00Z"},
+  {"id": 9, "key": "something-else", "ref": "refs/heads/main", "size_in_bytes": 1, "created_at": "2026-11-01T10:00:00Z", "last_accessed_at": "2026-11-01T10:00:00Z"}
+]}
+J
+NOW=$(date -ud 2026-12-04T12:00:00Z +%s)
+export NOW
+DRY_RUN=true "$scripts/cache-prune" > /dev/null
+is "a dry run deletes" "" "$(cat "$dir/deleted" 2>/dev/null || true)"
+"$scripts/cache-prune" > /dev/null
+is "deleted" "1 4 6" "$(sed 's|.*/||' "$dir/deleted" | sort -n | xargs)"
+echo '{"actions_caches": []}' > "$dir/none.json"
+cp "$dir/caches.json" "$dir/some.json" && cp "$dir/none.json" "$dir/caches.json"
+"$scripts/cache-prune" > /dev/null || is "no caches" "exit 0" "exit $?"
+cp "$dir/some.json" "$dir/caches.json"
+
+# ci-summary: the job is found by its runner, and its last step runs.
+cat > "$dir/jobs.json" <<'J'
+{"jobs": [
+  {"runner_name": "r2", "status": "in_progress", "steps": [{"number": 1, "name": "Other", "status": "completed", "conclusion": "success", "started_at": "2026-12-04T10:00:00Z", "completed_at": "2026-12-04T11:00:00Z"}]},
+  {"runner_name": "r1", "status": "in_progress", "steps": [
+    {"number": 1, "name": "Deps cache", "status": "completed", "conclusion": "success", "started_at": "2026-12-04T10:00:00Z", "completed_at": "2026-12-04T10:00:12Z"},
+    {"number": 2, "name": "make core", "status": "completed", "conclusion": "success", "started_at": "2026-12-04T10:00:12.000Z", "completed_at": "2026-12-04T10:02:55.000Z"},
+    {"number": 3, "name": "make image", "status": "completed", "conclusion": "skipped", "started_at": "2026-12-04T10:02:55Z", "completed_at": "2026-12-04T10:02:55Z"},
+    {"number": 4, "name": "Save deps", "status": "completed", "conclusion": "success", "started_at": "2026-12-04T10:02:55Z", "completed_at": "2026-12-04T10:03:04Z"},
+    {"number": 5, "name": "Save nothing", "status": "completed", "conclusion": "skipped", "started_at": "2026-12-04T10:03:04Z", "completed_at": "2026-12-04T10:03:04Z"},
+    {"number": 6, "name": "Run summary", "status": "in_progress", "conclusion": null, "started_at": "2026-12-04T10:03:04Z", "completed_at": null}]}
+]}
+J
+printf '%s\n' '' 'progress: 0%' '▸ 6. a stack, from the template' '  ✓ fine' '  step 6 took 4 min 07 s' \
+  '[under] ▸ 14. a blank disk' '[under]   step 14 took 0 min 09 s' > "$dir/check.log"
+export CHECK_LOG=$dir/check.log CACHES='
+  Nix store|nix-Linux-new|nix-Linux-new|72|Save nothing
+  Deps|deps-verify-Linux-z|deps-verify-Linux-x|Deps cache|
+  Verify store|nix-verify-Linux-c|nix-verify-Linux-b|Deps cache|Save deps
+  npm|npm-1||Deps cache|Save nothing
+  Build root||||
+'
+"$scripts/ci-summary" "$dir/out/report.json" > /dev/null
+report() { jq -c "$1" "$dir/out/report.json"; }
+is "caches" '["Nix store","exact",4100000000,72,null,null]
+["Deps","partial",600000000,12,null,null]
+["Verify store","partial",400000000,12,400000000,9]
+["npm","miss",null,12,null,null]
+["Build root","not used",null,null,null,null]' \
+  "$(report '.caches[] | [.name, .result, .restored_bytes, .restore_seconds, .saved_bytes, .save_seconds]')"
+is "steps" '[["Deps cache",12],["make core",163],["Save deps",9]]' "$(report '[.steps[] | [.name, .seconds]]')"
+is "image check" '[[6,null,"a stack, from the template",247],[14,"under","a blank disk",9]]' \
+  "$(report '[.image_check[] | [.step, .scenario, .title, .seconds]]')"
+is "the summary's row" '| Deps | partial | 600 MB | 12 s |  |  |' "$(grep '^| Deps |' "$dir/summary.md")"
+
+# Nothing to read is an empty report, not a failure.
+for missing in GH_FAILS=1 CACHES= CHECK_LOG=/nonexistent RUNNER_NAME=r9; do
+  rm -f "$dir/out/report.json"
+  env "$missing" "$scripts/ci-summary" "$dir/out/report.json" > /dev/null 2>&1 || is "$missing" "exit 0" "exit $?"
+  is "$missing writes a report" 1 "$(report .schema)"
+done
+printf 'not json' > "$dir/jobs.json"
+printf 'not json' > "$dir/caches.json"
+"$scripts/ci-summary" "$dir/out/report.json" > /dev/null 2>&1 || is "bad answers" "exit 0" "exit $?"
+is "bad answers give no steps" '[]' "$(report .steps)"
+
+[ "$failed" = 0 ] || exit 1
+echo "ci-cache-test: ok"

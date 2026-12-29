@@ -159,8 +159,9 @@ nix-check:
 # call of Nix in image/; Go's test cache does not see the scripts change, hence
 # -count=1.
 sh-check:
-	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/update-hashes-test
+	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/update-hashes-test scripts/ci-cache-test
 	scripts/update-hashes-test
+	scripts/ci-cache-test
 	cd apps/core
 	go test -count=1 -run 'TestScriptsCallOnlyIets|TestDirectCallsAreFound' ./internal/nixbuild
 
@@ -187,7 +188,7 @@ verify-changed:
 			apps/core/*) add daemon-test ;;
 			apps/dashboard/*) add dashboard-test ;;
 			*.nix|flake.lock|nix/*) add nix-check ;;
-			image/*.sh|.github/scripts/*|scripts/image-key|scripts/release-notes|scripts/update-hashes*) add sh-check ;;
+			image/*.sh|.github/scripts/*|scripts/image-key|scripts/release-notes|scripts/update-hashes*|scripts/ci-cache-test) add sh-check ;;
 			scripts/corpus-check) add sh-check corpus-check ;;
 			docs/*|*.md|scripts/run) ;;
 			*) add verify ;;

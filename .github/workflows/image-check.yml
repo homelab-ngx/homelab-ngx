@@ -73,7 +73,7 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: read
-      actions: write # purge older Nix and build root caches
+      actions: read # the run summary
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -168,7 +168,6 @@ jobs:
       - uses: ./.github/actions/image-env
         id: env
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
           image-cache: ${{ steps.decide.outputs.build_image }}
 
       # The version before this one, from the release server: the check boots
@@ -238,7 +237,10 @@ jobs:
           ONLY: ${{ github.event_name == 'push' && steps.scope.outputs.only || inputs.only }}
           BUILD: ${{ inputs.build && '1' || '' }}
           GOPROXY: https://proxy.golang.org|direct
-        run: make image-check CPUS="$(nproc)" ONLY="$ONLY" BUILD="$BUILD"
+        # The output is kept for the run summary's step times.
+        run: |
+          set -o pipefail
+          make image-check CPUS="$(nproc)" ONLY="$ONLY" BUILD="$BUILD" 2>&1 | tee "$RUNNER_TEMP/image-check.log"
 
       # What this run checked, for release.yml: a release of this commit
       # that would run the same scope on the same image from the same previous
@@ -316,11 +318,11 @@ jobs:
           "$retry" "$b2" bucket get "$RELEASE_B2_BUCKET" >/dev/null && echo "bucket $RELEASE_B2_BUCKET is visible to the key"
           echo "image check: $VERSION built, checked and signed; nothing published" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The Nix store saves itself at the end of a green job (image-env).
-      # Only the Arch build root is cached (without pacman's downloaded
-      # packages); mkosi fetches the snapshot's packages from the Arch mirror
-      # on dl.homelab-ngx.com. Saved once make image has passed, even when
-      # the check fails.
+      # Of the image build only the Arch build root is cached, without pacman's
+      # downloaded packages: mkosi fetches the snapshot's packages from the Arch
+      # mirror on dl.homelab-ngx.com. Saved once make image has passed, even
+      # when the check fails. .github/workflows/cache-prune.yml deletes the
+      # superseded caches.
       - name: Pack the image cache
         id: pack
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.image.outcome == 'success' && steps.env.outputs.image-cache-hit != 'true' }}
@@ -341,19 +343,20 @@ jobs:
           path: ${{ runner.temp }}/homelab-image.tar.zst
           key: ${{ steps.env.outputs.image-cache-key }}
 
-      - name: Purge old image caches
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.pack.outputs.packed == '1' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KEEP_KEY: ${{ steps.env.outputs.image-cache-key }}
-        run: |
-          for prefix in "buildroot-$RUNNER_OS-" "image-$RUNNER_OS-"; do
-            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?key=$prefix" \
-              --jq '.actions_caches[] | "\(.id)\t\(.key)"' |
-            while IFS=$'\t' read -r id key; do
-              [ -n "$id" ] || continue
-              [ "$key" = "$KEEP_KEY" ] && continue
-              echo "deleting old cache $id ($key)"
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || true
-            done
-          done
+      - name: Save the Nix store cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.env.outputs.nix-cache-hit != 'true' }}
+        continue-on-error: true
+        uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: ${{ steps.env.outputs.nix-cache-key }}
+
+      - name: Run summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-summary
+        with:
+          name: image-check
+          check-log: ${{ runner.temp }}/image-check.log
+          caches: |
+            Nix store|${{ steps.env.outputs.nix-cache-key }}|${{ steps.env.outputs.nix-cache-restored-key }}|${{ steps.env.outputs.nix-cache-seconds }}|Save the Nix store cache
+            Arch build root|${{ steps.env.outputs.image-cache-key }}|${{ steps.env.outputs.image-cache-restored-key }}|${{ steps.env.outputs.image-cache-seconds }}|Save the image cache
