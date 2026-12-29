@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"time"
 
 	"homelab-ngx.com/core/internal/stackbackup"
@@ -529,9 +530,9 @@ func (s *Service) FolderUsers(ctx context.Context) (map[string][]string, error) 
 	return out, nil
 }
 
-// HostFolders lists the host directories bound into the installed stacks:
-// storage grants and path variables with a value. A stack whose manifest or
-// variables cannot be read is skipped.
+// HostFolders lists each installed stack's App Data directory and bind
+// sources for the file browser. Unreadable manifests or variables only
+// prevent listing the bind sources.
 func (s *Service) HostFolders(ctx context.Context) ([]string, error) {
 	rows, err := s.st.Queries().ListStacks(ctx)
 	if err != nil {
@@ -539,6 +540,13 @@ func (s *Service) HostFolders(ctx context.Context) ([]string, error) {
 	}
 	var out []string
 	for _, r := range rows {
+		if path, err := s.stateDirRead(ctx, r.Name); err == nil {
+			// A symlink in place of the state directory must not grant access to its target.
+			if dir, err := os.OpenFile(path, os.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW, 0); err == nil {
+				dir.Close()
+				out = append(out, path)
+			}
+		}
 		m, err := s.folderManifest(ctx, r)
 		if err != nil {
 			continue

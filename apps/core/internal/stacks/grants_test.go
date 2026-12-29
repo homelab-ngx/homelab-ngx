@@ -224,8 +224,8 @@ func TestDeclineEveryGrantKindAtApprove(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(folders) != 0 {
-		t.Errorf("HostFolders = %v, want empty when storage declined", folders)
+	if !slices.Equal(folders, []string{s.AppData.Path}) {
+		t.Errorf("HostFolders = %v, want only App Data %q when storage grants are declined", folders, s.AppData.Path)
 	}
 }
 
