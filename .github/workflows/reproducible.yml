@@ -134,6 +134,9 @@ jobs:
     needs: plan
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read # the run summary
     strategy:
       fail-fast: false
       matrix:
@@ -150,8 +153,8 @@ jobs:
           fetch-depth: 0
 
       - uses: ./.github/actions/image-env
+        id: env
         with:
-          save: false
           image-cache: ${{ needs.plan.outputs.mode == 'image' }}
 
       # When the Nix store cache already holds this commit's outputs, force
@@ -225,6 +228,17 @@ jobs:
           name: sha256sums-${{ matrix.runner }}
           path: ${{ runner.temp }}/repro-out
           retention-days: 7
+
+      # A tag from before this action does not have it.
+      - name: Run summary
+        if: ${{ !cancelled() && hashFiles('.github/actions/ci-summary/action.yml') != '' }}
+        continue-on-error: true
+        uses: ./.github/actions/ci-summary
+        with:
+          name: build-${{ matrix.runner }}
+          caches: |
+            Nix store|${{ steps.env.outputs.nix-cache-key }}|${{ steps.env.outputs.nix-cache-restored-key }}|${{ steps.env.outputs.nix-cache-seconds }}|
+            Arch build root|${{ steps.env.outputs.image-cache-key }}|${{ steps.env.outputs.image-cache-restored-key }}|${{ steps.env.outputs.image-cache-seconds }}|
 
   compare:
     needs: [plan, build]

@@ -1,0 +1,36 @@
+# The last step of a job: what its caches gave it and where its time went, in
+# the run's summary, in the log and as the ci-summary-<name>-<attempt>
+# artifact (.github/scripts/ci-summary). Call it with
+#   if: ${{ !cancelled() }}
+#   continue-on-error: true
+# and the name "Run summary", which the script looks for in the job's steps.
+# The job needs actions: read.
+name: run summary
+description: Report a job's cache results, sizes and times
+inputs:
+  name:
+    description: Names the artifact; one per job of a run
+    required: true
+  caches:
+    description: A line per cache, name|key|restored key|restore step or seconds|save step or seconds
+    default: ''
+  check-log:
+    description: The output of make image-check
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Report
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        CACHES: ${{ inputs.caches }}
+        CHECK_LOG: ${{ inputs.check-log }}
+      run: .github/scripts/ci-summary "$RUNNER_TEMP/ci-summary/ci-summary.json"
+
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ci-summary-${{ inputs.name }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/ci-summary/ci-summary.json
+        if-no-files-found: ignore
+        retention-days: 90

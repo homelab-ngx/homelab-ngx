@@ -155,8 +155,8 @@ nix-check:
 
 # The image's and CI's scripts run on Linux, in a VM, as root or on a runner:
 # this is the check of them that runs anywhere. actionlint checks the workflows
-# and runs shellcheck on the shell in their steps. ci-triggers-test and
-# ci-scope-test run CI's scripts in temporary repos with a stand-in for gh, and
+# and runs shellcheck on the shell in their steps. ci-triggers-test,
+# ci-scope-test and ci-cache-test run CI's scripts with a stand-in for gh, and
 # update-hashes-test runs update-hashes.sh with a stand-in for iets. The Go
 # test finds a direct call of Nix in image/; Go's test cache does not see the
 # scripts change, hence -count=1.
@@ -166,6 +166,7 @@ sh-check:
 	scripts/ci-triggers-test
 	scripts/ci-scope-test
 	scripts/update-hashes-test
+	scripts/ci-cache-test
 	cd apps/core
 	go test -count=1 -run 'TestScriptsCallOnlyIets|TestDirectCallsAreFound' ./internal/nixbuild
 
