@@ -116,7 +116,8 @@ func updateSteps(s *S) {
 			}
 			if s.has("iets", s.probe("test -e /usr/bin/iets")) {
 				s.iets()
-				signed += "; iets runs, and falls back to the image's Nix"
+				s.draftCheck()
+				signed += "; iets runs, checks a draft, and falls back to the image's Nix"
 			}
 			if s.has("multiple domains", s.apiHas("host-settings", func(v any) bool { return hasKey(at(v, "domain"), "domains") })) {
 				hs := s.getJ("host-settings")
