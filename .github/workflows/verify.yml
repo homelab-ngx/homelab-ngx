@@ -1,57 +1,38 @@
-# make verify on every push to main: gen-check, then the daemon, runner and
-# dashboard tests, nix-check, sh-check and corpus-check. A contributor runs it
-# before pushing; this run catches a push that did not.
-#
-# Three caches, each saved by a run on main when its key is new: the Nix
-# store (the dev shell's closure), Go's module and build caches, and npm's
-# download cache. The keys follow the files that change them, so a push that
-# changes none of those files restores everything and saves nothing.
+# Temporary: measures cold and warm caches on a branch. Never landed.
 name: verify
-
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
-
 permissions:
   contents: read
-
-concurrency:
-  group: verify-${{ github.ref }}
-  cancel-in-progress: true
-
+  actions: read
 jobs:
   verify:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: write # purge older Nix caches
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [cold, nonix, nogobuild, nonpm, warm]
+        n: [1, 2]
     env:
       GOPROXY: https://proxy.golang.org|direct
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
       - uses: cachix/install-nix-action@382a9ed9481c7c1f94f68b72ef105b3417c73877 # v32.1.0
         with:
           extra_nix_config: |
             experimental-features = nix-command flakes
-
       - name: Nix store cache
-        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        id: nix
+        if: ${{ matrix.mode != 'cold' && matrix.mode != 'nonix' }}
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: nix-verify-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/devshells.nix', 'nix/default.nix') }}
           restore-prefixes-first-match: nix-verify-${{ runner.os }}-
-          save: ${{ github.ref == 'refs/heads/main' }}
-          purge: ${{ github.ref == 'refs/heads/main' }}
-          purge-prefixes: nix-verify-${{ runner.os }}-
-          purge-created: 0
-          purge-primary-key: never
-
       - name: Go and npm caches
-        id: deps
+        if: ${{ matrix.mode != 'cold' }}
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
@@ -60,26 +41,23 @@ jobs:
             ~/.npm
           key: deps-verify-${{ runner.os }}-${{ hashFiles('flake.lock', 'apps/core/go.sum', 'apps/backup-runner/go.mod', 'apps/dashboard/package-lock.json') }}
           restore-keys: deps-verify-${{ runner.os }}-
-
+      - name: Drop one
+        run: |
+          case ${{ matrix.mode }} in
+            nogobuild) rm -rf ~/.cache/go-build ;;
+            nonpm) rm -rf ~/.npm ;;
+          esac
+      - name: Toolchain
+        run: nix develop -c sh -c 'readlink -f "$(command -v go)" "$(command -v gcc)" "$(command -v node)"; go env GOVERSION GOCACHE GOMODCACHE; npm config get cache'
       - name: make dashboard-deps
         run: make dashboard-deps
-
       - name: make verify
-        env:
-          BEFORE: ${{ github.event.before }}
+        run: make verify BASE=HEAD~1
+      - name: Sizes
+        if: ${{ matrix.n == 1 && (matrix.mode == 'warm' || matrix.mode == 'cold') }}
         run: |
-          base=HEAD~1
-          if [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
-            base=$BEFORE
-          fi
-          make verify BASE="$base"
-
-      - name: Save the Go and npm caches
-        if: ${{ github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-            ~/.npm
-          key: ${{ steps.deps.outputs.cache-primary-key }}
+          for d in ~/.cache/go-build ~/go/pkg/mod ~/.npm /nix; do
+            echo "SIZE $d raw=$(sudo du -sb "$d" | cut -f1) zst=$(sudo tar -cf - "$d" 2>/dev/null | zstd -T0 -3 | wc -c)"
+          done
+          curl -sS -H "Authorization: Bearer ${{ github.token }}" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            jq -c --arg r "$RUNNER_NAME" '.jobs[]|select(.runner_name==$r)|[.id,.name,(.steps[]|[.name,.status,.started_at,.completed_at])]'

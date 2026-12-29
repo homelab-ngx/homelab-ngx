@@ -13,6 +13,9 @@ inputs:
   save:
     description: Save the Nix store at the end of a green job, and purge the older Nix caches (needs actions write). The image cache is saved by the caller (image-cache-key).
     default: 'false'
+  cold:
+    description: measure without the cache
+    default: 'false'
   image-cache:
     description: Restore and unpack the Arch build root cache (only needed when building an image)
     default: 'true'
@@ -62,6 +65,7 @@ runs:
           experimental-features = nix-command flakes
 
     - name: Nix store cache
+      if: inputs.cold != 'true'
       uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
       with:
         primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', '**/*.nix', 'apps/core/go.sum', 'apps/dashboard/package-lock.json') }}
