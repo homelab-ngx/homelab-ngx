@@ -5,16 +5,23 @@
 # already passed instead of booting the VMs again. <prev> is the previous
 # release it updates from (empty for none), <image> is "self" when the
 # release builds its own image or the reused image version when core-only,
-# and <fallback> and <only> are its scope.
+# and <fallback> and <only> are its scope. <only> is separated by commas or
+# spaces.
 #
 # A run of image-check.yml counts when it ran on main, passed, and its
-# image-check-record artifact says it checked the same commit, updated from
-# the same previous release, checked the same image ("self" or reused image
-# version; a core-only release also accepts "self" because its image key
-# matches the reused image), and covered the release's scope:
-#   fallback=true   the record ran every scenario and built the broken variant
-#   only=<list>     the record ran every scenario, or each one in the list
-#   neither         the record ran every scenario
+# image-check-record artifact (.github/scripts/image-check-record) says it
+# checked the same commit, updated from the same previous release, checked
+# the same image ("self" or reused image version; a core-only release also
+# accepts "self" because its image key matches the reused image), and covered
+# the release's scope:
+#   fallback=true   every scenario ran, and step 11 proved the fall back
+#   only=<list>     each scenario in the list ran
+#   neither         every scenario ran except updates, which needs a previous
+#                   release (release-check-scope asks for this without one)
+# The scope is compared with the scenarios that ran, not the ones asked for.
+# A run of a later commit never counts, though it contains this one: it
+# checked other code. A record in another format does not count either.
+#
 # That run built the commit under another version number (<tag>.<commit
 # time>). The core extension does not carry that number, and the image only
 # in its names and os-release; reproducible.yml checks that a commit and a
@@ -24,55 +31,99 @@
 # Output (key=value lines for GITHUB_OUTPUT):
 #   reused=true|false
 #   run=<url of the run used>|
-#   reason=<single-line explanation>
+#   reason=<single-line explanation; without a match, the state of each of
+#          the commit's runs>
 set -euo pipefail
 
 if [ "$#" -ne 5 ]; then
   echo "usage: $0 <sha> <prev> <image> <fallback> <only>" >&2
   exit 2
 fi
-sha=$1 prev=$2 image=$3 fallback=$4 only=$5
+sha=$1 prev=$2 image=$3 fallback=$4
+# Comma-separated, whatever separated it.
+only=$(tr -s ', \t\n' ',' <<<"$5")
+only=${only#,} only=${only%,}
 repo=${GITHUB_REPOSITORY:?}
-img_label=$([ "$image" = self ] && echo "own image" || echo "image $image")
 
 emit() { printf 'reused=%s\nrun=%s\nreason=%s\n' "$1" "$2" "$3"; }
+label() { if [ "$1" = self ]; then echo "own image"; else echo "image $1"; fi; }
 
-# covers <record only> <record variant>: the record's scope holds the release's.
-covers() {
-  local ronly=$1 rvariant=$2 s
-  if [ "$fallback" = true ]; then
-    [ -z "$ronly" ] && [ "$rvariant" = true ]
-    return
-  fi
-  [ -z "$ronly" ] && return 0
-  [ -n "$only" ] || return 1
-  for s in ${only//,/ }; do
-    case ",$ronly," in *",$s,"*) ;; *) return 1 ;; esac
+if [ "$fallback" = true ]; then
+  need=installer,host,updates,beside,under
+elif [ -n "$only" ]; then
+  need=$only
+else
+  need=installer,host,beside,under
+fi
+
+# missing <scenarios> <steps> <fallback>: what the release needs and the
+# record does not have.
+missing() {
+  local s out=
+  for s in ${need//,/ }; do
+    case ",$1," in *",$s,"*) ;; *) out+=" $s" ;; esac
   done
+  # Without a second version the updates scenario leaves out its updates.
+  case ",$need," in
+    *,updates,*) case ",$2," in *,9,*) ;; *) out+=" step-9" ;; esac ;;
+  esac
+  [ "$fallback" != true ] || [ "$3" = true ] || out+=" the-fall-back"
+  echo "${out# }"
 }
 
-ids=$(gh api "repos/$repo/actions/workflows/image-check.yml/runs?head_sha=$sha&branch=main&status=success&per_page=20" \
-  --jq '.workflow_runs[].id')
-for id in $ids; do
-  d=$(mktemp -d)
-  if ! gh run download "$id" -R "$repo" -n image-check-record -D "$d" >/dev/null 2>&1; then
-    rm -rf "$d"
+# why_not <record>: why the record does not cover the release; empty when it does.
+why_not() {
+  local rec=$1 rimage lacks
+  get() { sed -n "s/^$1=//p" "$rec"; }
+  [ "$(get record)" = 2 ] || { echo "its record has another format"; return; }
+  [ "$(get sha)" = "$sha" ] || { echo "its record names commit $(get sha)"; return; }
+  [ "$(get prev)" = "$prev" ] || { echo "it updated from $(get prev)"; return; }
+  rimage=$(get image)
+  if [ "$rimage" != "$image" ] && ! { [ "$image" != self ] && [ "$rimage" = self ]; }; then
+    echo "it checked $(label "$rimage")"
+    return
+  fi
+  lacks=$(missing "$(get scenarios)" "$(get steps)" "$(get fallback)")
+  [ -z "$lacks" ] || echo "it did not cover: $lacks"
+}
+
+d=$(mktemp -d)
+trap 'rm -rf "$d"' EXIT
+gh api "repos/$repo/actions/workflows/image-check.yml/runs?head_sha=$sha&branch=main&per_page=50" \
+  --jq '.workflow_runs[] | [.id, .head_sha, .status, .conclusion // "none", .html_url] | @tsv' > "$d/runs"
+
+states=()
+while IFS=$'\t' read -r id head status conclusion url; do
+  [ "$head" = "$sha" ] || continue
+  if [ "$status" != completed ]; then
+    states+=("$url is $status")
     continue
   fi
-  rec=$d/image-check-record
-  rsha=$(sed -n 's/^sha=//p' "$rec")
-  rprev=$(sed -n 's/^prev=//p' "$rec")
-  rimage=$(sed -n 's/^image=//p' "$rec")
-  ronly=$(sed -n 's/^only=//p' "$rec")
-  rvariant=$(sed -n 's/^variant=//p' "$rec")
-  rm -rf "$d"
-  [ "$rsha" = "$sha" ] || continue
-  [ "$rprev" = "$prev" ] || continue
-  [ "$rimage" = "$image" ] || { [ "$image" != self ] && [ "$rimage" = self ]; } || continue
-  covers "$ronly" "$rvariant" || continue
-  rimg_label=$([ "$rimage" = self ] && echo "own image" || echo "image $rimage")
-  emit true "https://github.com/$repo/actions/runs/$id" \
-    "image check passed on ${sha:0:12} ($rimg_label), updating from ${prev:-no previous release}, ${ronly:-every scenario}"
+  if [ "$conclusion" != success ]; then
+    states+=("$url ended as $conclusion")
+    continue
+  fi
+  rec=$d/$id/image-check-record
+  if ! gh run download "$id" -R "$repo" -n image-check-record -D "$d/$id" >/dev/null 2>&1 </dev/null || [ ! -f "$rec" ]; then
+    states+=("$url passed, but has no record")
+    continue
+  fi
+  why=$(why_not "$rec")
+  if [ -n "$why" ]; then
+    states+=("$url passed, but $why")
+    continue
+  fi
+  fell="the fall back not checked"
+  [ "$(sed -n 's/^fallback=//p' "$rec")" != true ] || fell="the fall back checked"
+  emit true "$url" "image check passed on $sha ($(label "$(sed -n 's/^image=//p' "$rec")")), updating from ${prev:-no previous release}: $(sed -n 's/^scenarios=//p' "$rec"); $fell"
   exit 0
-done
-emit false "" "no passed image check on main for ${sha:0:12} ($img_label) updating from ${prev:-no previous release} that covers this scope"
+done < "$d/runs"
+
+reason="no image check to reuse for $sha ($(label "$image")) updating from ${prev:-no previous release}, scope $need"
+if [ "${#states[@]}" -eq 0 ]; then
+  reason+=": none ran on main for this commit"
+else
+  reason+=": $(printf '%s; ' "${states[@]}")"
+  reason=${reason%; }
+fi
+emit false "" "$reason"

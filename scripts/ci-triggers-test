@@ -1,0 +1,92 @@
+#!/usr/bin/env bash
+# ci-triggers-test: which workflows a push to main starts, by what it changes,
+# read from the workflows themselves (.github/scripts/workflow-triggers), and
+# whether the image check then builds an OS Image (scripts/image-key).
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+
+fail() { echo "ci-triggers-test: $*" >&2; exit 1; }
+
+# starts <name> <workflows> <files...>
+starts() {
+  local name=$1 want=$2 got
+  shift 2
+  got=$(printf '%s\n' "$@" | "$root/.github/scripts/workflow-triggers" | sed 's/\.yml$//' | paste -sd' ')
+  [ "$got" = "$want" ] || fail "$name: starts '$got', want '$want'"
+  printf '  %-34s %s\n' "$name" "$got"
+}
+
+echo "A push to main that changes only:"
+starts "docs" "verify" README.md CONTRIBUTING.md docs/images/home.png
+starts "flake.lock" "image-check verify" flake.lock
+starts "a Nix package" "image-check verify" nix/pkgs/core-extension.nix
+starts "the OS Image" "image-check verify" image/base/mkosi.conf
+starts "the Live Extension's files" "image-check verify" image/core/usr/lib/systemd/system/caddy.service
+starts "update logic" "image-check verify" apps/core/internal/sysupdates/check.go
+starts "build logic" "image-check verify" apps/core/internal/nixbuild/nixbuild.go
+starts "an API handler" "image-check verify" apps/core/internal/health/http.go
+starts "a file below a handler's package" "verify" apps/core/internal/health/x/http.go
+starts "other daemon code" "verify" apps/core/internal/health/health.go
+starts "the dashboard" "demo verify" apps/dashboard/src/app.css
+starts "the dashboard and flake.lock" "demo image-check verify" apps/dashboard/src/app.css flake.lock
+starts "the image check workflow" "image-check verify" .github/workflows/image-check.yml
+starts "the image check's setup" "image-check verify" .github/actions/image-env/action.yml
+for s in image-key sync-arch-mirror; do starts "scripts/$s" "image-check verify" "scripts/$s"; done
+for s in b2-retry fetch-release image-check-record image-check-summary release-check-scope; do
+  starts "$s" "image-check verify" ".github/scripts/$s"
+done
+starts "the verify workflow" "verify" .github/workflows/verify.yml
+starts "the demo workflow" "demo verify" .github/workflows/demo.yml
+starts "the release workflow" "verify" .github/workflows/release.yml
+starts "the release's reuse of a check" "verify" .github/scripts/image-check-reuse
+starts "a path that only looks alike" "verify" xflake.lock docs/flake.lock ximage/base/a
+
+# Every script the image check workflow runs is in its paths.
+while read -r s; do
+  printf '%s\n' "$s" | "$root/.github/scripts/workflow-triggers" | grep -x image-check.yml >/dev/null ||
+    fail "image-check.yml runs $s, and a push that changes it does not start the workflow"
+done < <(grep -v '^ *#' "$root/.github/workflows/image-check.yml" | grep -oE '(\.github/scripts|scripts)/[a-z0-9-]+' | sort -u)
+
+# The pattern rules, on workflows made up for them.
+mkdir -p "$dir/.github/scripts" "$dir/.github/workflows"
+cp "$root/.github/scripts/workflow-triggers" "$dir/.github/scripts/"
+wf() { printf 'on:\n  push:\n    branches: [main]\n    paths:\n%s\njobs: {}\n' "$1" >"$dir/.github/workflows/a.yml"; }
+hits() { [ "$(echo "$1" | "$dir/.github/scripts/workflow-triggers")" = a.yml ]; }
+wf $'      - "x"\n'
+if "$dir/.github/scripts/workflow-triggers" <<<x >/dev/null 2>&1; then fail "an unknown form was accepted"; fi
+wf "      - 'a/**'
+      - '!a/docs/**'
+      - a/docs/keep.md"
+hits a/b/c.go || fail "** does not cross a slash"
+if hits a/docs/x.md; then fail "! does not leave a path out"; fi
+hits a/docs/keep.md || fail "a later pattern does not take a path back in"
+wf "      - a/*.go"
+hits a/x.go || fail "* does not match"
+if hits a/b/x.go; then fail "* crosses a slash"; fi
+printf 'on:\n  push:\n    tags: ["v*"]\njobs: {}\n' >"$dir/.github/workflows/a.yml"
+if hits x; then fail "a workflow for tags starts on main"; fi
+
+# A pin moved in flake.lock keeps the image key, so the image check builds
+# only the core; the OS Image's own files change it.
+mkdir -p "$dir/repo/scripts" "$dir/repo/image/base"
+cd "$dir/repo"
+git init -q
+git config user.name test
+git config user.email test@example.com
+cp "$root/scripts/image-key" scripts/
+echo 1 | tee image/base/mkosi.conf image/build.sh image/core-extension.sh flake.lock >/dev/null
+commit() { git add -A && git commit -qm "$1" && scripts/image-key; }
+key=$(commit base)
+echo 2 >flake.lock
+[ "$(commit pin)" = "$key" ] || fail "flake.lock changes the image key"
+echo 2 >image/core-extension.sh
+[ "$(commit core)" = "$key" ] || fail "the core extension's build changes the image key"
+echo 2 >image/base/mkosi.conf
+base=$(commit image)
+[ "$base" != "$key" ] || fail "image/base does not change the image key"
+echo 2 >image/build.sh
+[ "$(commit build)" != "$base" ] || fail "image/build.sh does not change the image key"
+echo "ci-triggers-test passed."

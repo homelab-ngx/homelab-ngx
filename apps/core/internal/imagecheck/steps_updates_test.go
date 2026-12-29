@@ -369,7 +369,7 @@ func updateSteps(s *S) {
 			})
 		}
 	} else {
-		s.Step(9, "core and image updates skipped: image/out has one version", func() {})
+		s.noStep(9, "core and image updates skipped: image/out has one version")
 	}
 
 	if !r.coreOnly() {
@@ -513,7 +513,7 @@ func updateSteps(s *S) {
 				s.ok("a core that does not start: core %s back at boot, and the daemon reports it%s", next, again)
 			})
 		} else {
-			s.Step(11, "fall back skipped: image/out has fewer than three versions", func() {})
+			s.noStep(11, "fall back skipped: image/out has fewer than three versions")
 		}
 	}
 

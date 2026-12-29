@@ -314,6 +314,10 @@ A release from before a feature has that part of a step left out, and the
 last line lists what was. On the version under test, a missing feature fails
 the run.
 
+A run that passes writes `image/out/check-coverage`: the scenarios and steps
+that ran, whether step 11 proved the fallback, and whether step 12 built an
+update on the host. CI records this file with the commit.
+
 ## Releasing
 
 Start a release from Actions > **release** > Run workflow on main with
@@ -347,35 +351,57 @@ input instead.
 `release-check-scope` and `full_check=true` apply to image releases only. By
 default an image release runs steps 1-10 and 14-19 (`ONLY=updates,under`),
 installing and updating from the previous published image and booting
-`X.Y.Z`'s own installer. The full 19-step check (broken variant `X.Y.Z.1`,
-step 11 fallback checks, and step 13) runs when the Arch snapshot, boot,
-initrd, repart, sysupdate files, or `nix/pkgs/core-extension.nix` changed
-since the previous image release, or when you pass `full_check=true`
+`X.Y.Z`'s own installer. The full check runs every step but 12. It
+adds step 13 and the step 11 fallback checks, with the broken variant
+`X.Y.Z.1`. It runs when the Arch snapshot, boot, initrd, repart, sysupdate
+files, or `nix/pkgs/core-extension.nix` changed since the previous image
+release, or when you pass `full_check=true`
 (`gh workflow run release.yml --ref main -f version=X.Y.Z -f full_check=true`).
 **Re-run failed jobs** reuses the original inputs; changing them needs a new
 workflow dispatch.
 
 The **image check** workflow (`.github/workflows/image-check.yml`) runs twice
-a week on main, on pushes to main that change storage, stacks, backups, the
-API or the check, and by hand as a dry run without publishing or tagging.
-The scheduled run always builds an image and runs all 19 steps. Push runs and manual runs default to `image=auto`, reusing the newest
-published OS Image when the key matches and building only the Live Extension,
-unless `image=build` is passed or `only` names `beside` or `under`. Runs on main fill the Nix store
-and Arch build root caches that releases read. To check a branch, run it
-there: `gh workflow run image-check.yml --ref <branch>`, with
-`-f only=updates,under`, `-f build=true` for step 12, or `-f image=build` to
-force an image build.
+a week on main, on pushes to main that change what it covers, and by hand as a
+dry run without publishing or tagging. Its `paths` list the storage, stacks,
+backups, update and build code, the API, the OS Image, the Nix files with
+`flake.lock`, and the scripts the workflow runs.
 
-A release does not boot the VMs again when the image check already passed
-on main for the same commit, updating from the same previous release, on the
-same image (`self` for a new OS Image, or the reused OS Image version or `self`
-for a Live Extension-only release), over at least the release's scope. The
-run's `image-check-record` artifact says what it checked
-(`.github/scripts/image-check-reuse`). The release still builds `X.Y.Z`, signs
-and uploads it. Pass `rerun_check=true` to run the check anyway.
+- The scheduled run always builds an image and runs every step but 12.
+- Push runs and manual runs default to `image=auto`. They reuse the newest
+  published OS Image when the key matches, and build only the Live Extension.
+  A pin moved in `flake.lock` does not change the key.
+- `image=build` builds an image. So does an `only` that names `beside` or
+  `under`.
+
+A push does not cancel the check that is running. It waits, and a newer push
+takes the place of the one waiting, whose run GitHub then shows as canceled.
+Scheduled and manual runs never wait for another run. Runs on main fill the
+Nix store and Arch build root caches that releases read.
+
+To check a branch, run the workflow there: `gh workflow run image-check.yml
+--ref <branch>`, with `-f only=updates,under`, `-f build=true` for step 12, or
+`-f image=build` to force an image build.
+
+A release does not boot the VMs again when the image check already passed on
+main for exactly the same commit, updating from the same previous release, on
+the same image (`self` for a new OS Image, or the reused OS Image version or
+`self` for a Live Extension-only release), and ran at least the release's
+scope. A check of a later commit does not count. The run's
+`image-check-record` artifact says what it checked and what ran
+(`.github/scripts/image-check-record`), and `.github/scripts/image-check-reuse`
+compares it with the release. Without a match, the release's summary gives the
+state of each run for the commit. The release still builds `X.Y.Z`, signs and
+uploads it. Pass `rerun_check=true` to run the check anyway.
 
 The **verify** workflow (`.github/workflows/verify.yml`) runs `make verify`
-on every push to main.
+on every push to main. Each push keeps its own result: a later push does not
+cancel the run.
+
+`make sh-check` runs actionlint on the workflows, and shellcheck on the
+scripts and the workflows' steps. It also runs `scripts/ci-triggers-test`,
+which lists the workflows that each kind of push starts, and
+`scripts/ci-scope-test`, which tests how a release chooses its scope and reuses
+a check. When you change a workflow's `paths`, update `ci-triggers-test`.
 
 The **reproducible** workflow (`.github/workflows/reproducible.yml`) builds
 the same commit on two separate runners weekly and on demand, and fails if

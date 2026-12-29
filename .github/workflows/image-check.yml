@@ -1,8 +1,9 @@
 # The image check (make image-check): the newest published image boots and
 # updates to a build of this commit. On schedule (twice a week on main) it
-# always builds a new image and broken variant and runs all 19 steps. On
-# pushes to main touching storage, stacks, backups, the API or the check, and
-# by hand (workflow_dispatch, unless image=build or only asks for beside/under),
+# always builds a new image and broken variant and runs every step but 12 (a
+# build on the host, only by hand with build=true). On pushes to main that
+# change what the check covers (`paths` below), and by hand
+# (workflow_dispatch, unless image=build or only asks for beside/under),
 # it compares scripts/image-key with the newest published image's key: when
 # they match it builds only the core (make core) and runs the core-only check
 # (installer, host, updates); when they differ it builds the image and runs
@@ -17,6 +18,9 @@
 # alone.
 name: image check
 
+# scripts/ci-triggers-test says which kinds of push start this workflow. A
+# pin moved in flake.lock does, and leaves the image key as it is, so it takes
+# the core-only check.
 on:
   push:
     branches: [main]
@@ -30,12 +34,28 @@ on:
       - 'apps/core/internal/drafts/**'
       - 'apps/core/internal/backups/**'
       - 'apps/core/internal/imagecheck/**'
+      - 'apps/core/internal/nixbuild/**'
+      - 'apps/core/internal/sysupdates/**'
       - 'apps/backup-runner/**'
+      # What the image and the core extension are built from.
+      - 'flake.lock'
+      - 'flake.nix'
+      - 'nix/**'
+      - 'image/**'
+      # What decides, fetches, builds and records here.
+      - 'scripts/image-key'
+      - 'scripts/sync-arch-mirror'
+      - '.github/actions/image-env/**'
+      - '.github/scripts/b2-retry'
+      - '.github/scripts/fetch-release'
+      - '.github/scripts/image-check-record'
+      - '.github/scripts/image-check-summary'
+      - '.github/scripts/release-check-scope'
       - '.github/workflows/image-check.yml'
   workflow_dispatch:
     inputs:
       only:
-        description: Scenarios to run (ONLY, e.g. updates,host); empty runs every step
+        description: Scenarios to run (ONLY, e.g. updates,host), separated by commas or spaces; empty runs every step
         required: false
         default: ''
       build:
@@ -55,11 +75,20 @@ on:
 permissions:
   contents: read
 
-# A run started on a branch has a group of its own, so runs on several
-# branches do not cancel each other's queued runs.
+# Pushes share one group. A push does not cancel the check that is running;
+# it waits, and only the newest push waits: GitHub's default queue holds one
+# pending run and cancels the one it replaces. (`queue: max` would hold up to
+# 100, and boot the VMs for each of them.) A commit whose run was replaced has
+# no check of its own, and image-check-reuse says so to its release.
+#
+# The schedule has a group of its own, and each run by hand has one, on main
+# or on a branch: none of them cancels, replaces or waits for another.
 concurrency:
-  group: image-check-${{ github.event_name == 'push' && 'push' || github.ref_name == 'main' && 'full' || github.ref_name }}
-  cancel-in-progress: ${{ github.event_name == 'push' }}
+  group: >-
+    image-check-${{ github.event_name == 'push' && 'push'
+    || github.event_name == 'schedule' && 'schedule'
+    || format('dispatch-{0}', github.run_id) }}
+  cancel-in-progress: false
 
 env:
   # Primary key the signing subkey must belong to (homelab-ngx/infra keys/).
@@ -115,6 +144,10 @@ jobs:
           PREV_IMAGE: ${{ steps.prev.outputs.image }}
           PREV_KEY: ${{ steps.prev.outputs.image_key }}
         run: |
+          # Commas between the scenarios, whatever separated them.
+          only=$(tr -s ', \t\n' ',' <<<"$INPUT_ONLY")
+          only=${only#,} only=${only%,}
+          [[ $only =~ ^[a-z,]*$ ]] || { echo "::error::only takes names of scenarios, got '$INPUT_ONLY'"; exit 1; }
           key=$(scripts/image-key "$GITHUB_SHA")
           if [ "$EVENT_NAME" = schedule ]; then
             build_image=true
@@ -126,11 +159,11 @@ jobs:
             target_image=$VERSION
             check_image=self
             reason="image=build requested"
-          elif [ "$EVENT_NAME" = workflow_dispatch ] && printf ',%s,' "${INPUT_ONLY// /,}" | grep -qE ',(beside|under),'; then
+          elif [ "$EVENT_NAME" = workflow_dispatch ] && [[ ,$only, =~ ,(beside|under), ]]; then
             build_image=true
             target_image=$VERSION
             check_image=self
-            reason="only=$INPUT_ONLY needs a new installer"
+            reason="only=$only needs a new installer"
           elif [ "$HAS_PREV" != true ] || [ -z "$PREV_IMAGE" ]; then
             build_image=true
             target_image=$VERSION
@@ -157,6 +190,7 @@ jobs:
             echo "image=$target_image"
             echo "check_image=$check_image"
             echo "image_key=$key"
+            echo "only=$only"
             echo "reason=$reason"
           } | tee -a "$GITHUB_OUTPUT"
           if [ "$build_image" = true ]; then
@@ -230,36 +264,38 @@ jobs:
       # The check only installs and breaks this one: a copy of the build
       # with a root hash of its own (image/variant.sh), not a second build.
       - name: make image-variant (broken by the check)
-        if: ${{ steps.decide.outputs.build_image == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '') || (github.event_name == 'push' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true')) }}
+        if: ${{ steps.decide.outputs.build_image == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && steps.decide.outputs.only == '') || (github.event_name == 'push' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true')) }}
         run: make image-variant FROM="$VERSION" VERSION="$BROKEN"
 
       - name: make image-check
         env:
-          ONLY: ${{ github.event_name == 'push' && steps.scope.outputs.only || inputs.only }}
+          ONLY: ${{ github.event_name == 'push' && steps.scope.outputs.only || steps.decide.outputs.only }}
           BUILD: ${{ inputs.build && '1' || '' }}
           GOPROXY: https://proxy.golang.org|direct
         run: make image-check CPUS="$(nproc)" ONLY="$ONLY" BUILD="$BUILD"
 
-      # What this run checked, for release.yml: a release of this commit
-      # that would run the same scope on the same image from the same previous
-      # release reuses this result instead of booting the VMs again.
+      # What this run checked and covered, for release.yml: a release of this
+      # commit that needs no more than that, on the same image from the same
+      # previous release, reuses this result instead of booting the VMs again.
       - name: Record the check
-        if: ${{ success() }}
         env:
           PREV: ${{ steps.prev.outputs.prev }}
           IMAGE: ${{ steps.decide.outputs.check_image }}
-          ONLY: ${{ github.event_name == 'push' && steps.scope.outputs.only || inputs.only }}
-          VARIANT: ${{ steps.decide.outputs.build_image == 'true' && (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.only == '') || (github.event_name == 'push' && steps.prev.outputs.has_prev == 'true' && steps.scope.outputs.fallback == 'true')) }}
+          ONLY: ${{ github.event_name == 'push' && steps.scope.outputs.only || steps.decide.outputs.only }}
         run: |
           mkdir -p "$RUNNER_TEMP/record"
-          printf 'sha=%s\nprev=%s\nimage=%s\nonly=%s\nvariant=%s\n' "$GITHUB_SHA" "$PREV" "$IMAGE" "$ONLY" "$VARIANT" | tee "$RUNNER_TEMP/record/image-check-record"
+          rec=$RUNNER_TEMP/record/image-check-record
+          .github/scripts/image-check-record "$GITHUB_SHA" "$PREV" "$IMAGE" "$ONLY" image/out/check-coverage > "$rec"
+          cat "$rec"
+          .github/scripts/image-check-summary "$rec" >> "$GITHUB_STEP_SUMMARY"
 
+      # Run again after a later step failed, the job replaces its record.
       - name: Keep the record
-        if: ${{ success() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-check-record
           path: ${{ runner.temp }}/record/image-check-record
+          overwrite: true
           retention-days: 30
 
       # A failed check leaves its logs behind (image/out/vm/logs, a folder per
@@ -314,7 +350,7 @@ jobs:
           retry=$GITHUB_WORKSPACE/.github/scripts/b2-retry
           "$retry" "$b2" account authorize >/dev/null && echo "B2 key authorizes"
           "$retry" "$b2" bucket get "$RELEASE_B2_BUCKET" >/dev/null && echo "bucket $RELEASE_B2_BUCKET is visible to the key"
-          echo "image check: $VERSION built, checked and signed; nothing published" | tee -a "$GITHUB_STEP_SUMMARY"
+          echo "image check: $GITHUB_SHA built as $VERSION, checked as recorded above, and signed; nothing published" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The Nix store saves itself at the end of a green job (image-env).
       # Only the Arch build root is cached (without pacman's downloaded
@@ -341,18 +377,22 @@ jobs:
           path: ${{ runner.temp }}/homelab-image.tar.zst
           key: ${{ steps.env.outputs.image-cache-key }}
 
+      # As in image-env: a cache used in the last three hours may be another
+      # run's.
       - name: Purge old image caches
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.pack.outputs.packed == '1' }}
         env:
           GH_TOKEN: ${{ github.token }}
           KEEP_KEY: ${{ steps.env.outputs.image-cache-key }}
         run: |
+          cutoff=$(date -u -d '3 hours ago' +%Y-%m-%dT%H:%M:%SZ)
           for prefix in "buildroot-$RUNNER_OS-" "image-$RUNNER_OS-"; do
             gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?key=$prefix" \
-              --jq '.actions_caches[] | "\(.id)\t\(.key)"' |
-            while IFS=$'\t' read -r id key; do
+              --jq '.actions_caches[] | "\(.id)\t\(.key)\t\(.last_accessed_at)"' |
+            while IFS=$'\t' read -r id key used; do
               [ -n "$id" ] || continue
               [ "$key" = "$KEEP_KEY" ] && continue
+              [[ $used > $cutoff ]] && continue
               echo "deleting old cache $id ($key)"
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || true
             done

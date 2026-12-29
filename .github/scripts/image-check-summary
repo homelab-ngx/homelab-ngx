@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Usage: .github/scripts/image-check-summary <coverage or record>
+#
+# Prints what an image check covered, for a run's summary. It reads the
+# check's own file (image/out/check-coverage), so it says what ran and not
+# what was asked for.
+set -euo pipefail
+
+get() { sed -n "s/^$1=//p" "$file"; }
+file=${1:?usage: $0 <coverage or record>}
+
+echo "Image check passed: scenarios $(get scenarios); steps $(get steps)"
+if [ "$(get fallback)" = true ]; then
+  echo "- Step 11: $(get fallback_line)"
+else
+  echo "- Step 11: the fall back from a broken image was not checked"
+fi
+if [ "$(get host_build)" = true ]; then
+  echo "- Step 12: the host built an update"
+else
+  echo "- Step 12: a build on the host was not checked"
+fi
+skipped=$(get not_checked)
+[ -z "$skipped" ] || echo "- Not checked on the previous release, which is from before them: $skipped"

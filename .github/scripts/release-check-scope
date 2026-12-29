@@ -49,7 +49,7 @@ if [ -z "$base_sha" ]; then
   exit 0
 fi
 
-if ! changed=$(git diff --name-only "$base_sha" "$head_sha"); then
+if ! changed=$(git diff --no-renames --name-only "$base_sha" "$head_sha"); then
   emit true "" "git diff failed between ${prev_ref} and ${head_ref}; running full check"
   exit 0
 fi

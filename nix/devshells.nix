@@ -68,7 +68,11 @@ in
       nodejs
       nixfmt
       gnumake
+      # make sh-check: actionlint runs shellcheck on the workflows' steps, and
+      # the CI scripts' tests need jq.
       shellcheck
+      actionlint
+      jq
     ];
     shellHook = ''
       echo "homelab dev shell (go $(go version | cut -d' ' -f3), node $(node --version))"

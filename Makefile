@@ -46,7 +46,7 @@ help:
 	make demo-serve        build the demo and serve it at http://localhost:3002
 	make demo-check        build the demo and load every page of it in a browser
 	make nix-check         nix fmt --fail-on-change, nix flake check --no-build
-	make sh-check          shellcheck on the image's and CI's scripts
+	make sh-check          shellcheck on the image's and CI's scripts, actionlint on the workflows, and the scripts' tests
 	make core              build only the core extension into image/out/core  [VERSION=]
 	make image             build the image host (mkosi) and the core extension into image/out  [VERSION=]
 	make image-variant     a second version copied from a built one, for image-check's fall back  [FROM= VERSION=]
@@ -154,12 +154,17 @@ nix-check:
 	nix flake check --no-build
 
 # The image's and CI's scripts run on Linux, in a VM, as root or on a runner:
-# this is the check of them that runs anywhere. update-hashes-test runs
-# update-hashes.sh with a stand-in for iets. The Go test finds a direct
-# call of Nix in image/; Go's test cache does not see the scripts change, hence
-# -count=1.
+# this is the check of them that runs anywhere. actionlint checks the workflows
+# and runs shellcheck on the shell in their steps. ci-triggers-test and
+# ci-scope-test run CI's scripts in temporary repos with a stand-in for gh, and
+# update-hashes-test runs update-hashes.sh with a stand-in for iets. The Go
+# test finds a direct call of Nix in image/; Go's test cache does not see the
+# scripts change, hence -count=1.
 sh-check:
-	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/update-hashes-test
+	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/*-test
+	actionlint
+	scripts/ci-triggers-test
+	scripts/ci-scope-test
 	scripts/update-hashes-test
 	cd apps/core
 	go test -count=1 -run 'TestScriptsCallOnlyIets|TestDirectCallsAreFound' ./internal/nixbuild
@@ -187,7 +192,7 @@ verify-changed:
 			apps/core/*) add daemon-test ;;
 			apps/dashboard/*) add dashboard-test ;;
 			*.nix|flake.lock|nix/*) add nix-check ;;
-			image/*.sh|.github/scripts/*|scripts/image-key|scripts/release-notes|scripts/update-hashes*) add sh-check ;;
+			image/*.sh|.github/*|scripts/image-key|scripts/ci-*-test|scripts/release-notes|scripts/update-hashes*) add sh-check ;;
 			scripts/corpus-check) add sh-check corpus-check ;;
 			docs/*|*.md|scripts/run) ;;
 			*) add verify ;;
@@ -239,7 +244,7 @@ image-check:
 	$(core_host_guard)
 	(cd apps/core && go test -c -tags imagecheck -o ../../image/out/imagecheck.test ./internal/imagecheck)
 	nix develop .#image -c env HOMELAB_ROOT="$(CURDIR)" KEEP=$(KEEP) BUILD=$(BUILD) CPUS=$(CPUS) MEM=$(MEM) \
-	  ONLY=$(ONLY) RESUME=$(RESUME) JOBS=$(JOBS) NOVSOCK=$(NOVSOCK) VERSIONS="$(VERSIONS)" \
+	  ONLY="$(ONLY)" RESUME=$(RESUME) JOBS=$(JOBS) NOVSOCK=$(NOVSOCK) VERSIONS="$(VERSIONS)" \
 	  image/out/imagecheck.test -test.timeout=8h
 
 endif
