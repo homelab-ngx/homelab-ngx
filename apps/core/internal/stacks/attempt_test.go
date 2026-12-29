@@ -287,7 +287,7 @@ func TestGitHistoryReadsALocalCheckout(t *testing.T) {
 	}
 }
 
-func TestALocalSourceReadsItsCommittedTreeAsItsOwner(t *testing.T) {
+func TestALocalSourceReadsItsCommittedTree(t *testing.T) {
 	t.Parallel()
 	h := newFakeHost()
 	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").
@@ -297,8 +297,15 @@ func TestALocalSourceReadsItsCommittedTreeAsItsOwner(t *testing.T) {
 	if err != nil || ref != "path:/nix/store/xyz-source?narHash=sha256-abc%2B%2F%3D" {
 		t.Fatalf("buildRef = %q, %v", ref, err)
 	}
+	// A path owned by root (or with no local owner) is still copied into the
+	// store: Nix's pure evaluation refuses an absolute path in the wrapper.
+	svc.ownerOf = func(string) string { return "" }
+	ref, err = svc.buildRef(context.Background(), "git+file:///srv/root/repo?ref=HEAD&rev=r1")
+	if err != nil || ref != "path:/nix/store/xyz-source?narHash=sha256-abc%2B%2F%3D" {
+		t.Fatalf("root-owned buildRef = %q, %v", ref, err)
+	}
 	calls := h.CallsMatching("iets", "nix")
-	if len(calls) != 1 || calls[0].AsUser != "alice" {
+	if len(calls) != 2 || calls[0].AsUser != "alice" || calls[1].AsUser != "" {
 		t.Errorf("prefetch calls = %+v", calls)
 	}
 	if ref, _ := svc.buildRef(context.Background(), "github:o/r/r1"); ref != "github:o/r/r1" {

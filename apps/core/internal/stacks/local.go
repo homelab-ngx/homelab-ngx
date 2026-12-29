@@ -89,12 +89,13 @@ func (s *Service) prefetch(ctx context.Context, ref string, extraEnv []string) (
 	return prefetchWithEnv(ctx, s.r, ref, append(nixEnv(s.host.GitHubTokenFiles), extraEnv...), s.owner)
 }
 
-// buildRef is the flake reference the build reads. A local source owned by
-// another user is fetched as that user first; root then builds the store
-// copy, pinned by its hash.
+// buildRef is the flake reference the build reads. A local source is copied
+// into the store first, as its owner when another user owns it; root then
+// builds the store copy, pinned by its hash. Nix's pure evaluation refuses a
+// wrapper flake whose input is an absolute local path, even for root.
 func (s *Service) buildRef(ctx context.Context, ref string) (string, error) {
 	p := source.RefPath(ref)
-	if p == "" || s.owner(p) == "" {
+	if p == "" {
 		return ref, nil
 	}
 	f, err := s.prefetch(ctx, ref, nil)
