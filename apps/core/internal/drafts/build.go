@@ -46,15 +46,35 @@ func (s *Service) Check(ctx context.Context, name string, changes *[]DraftChange
 		parse = append(saved.changed(files), stacks.FlakeFile)
 	}
 	c.Problems = checkFiles(files.text(stacks.ManifestFile), files.text(stacks.FlakeFile), s.manifestHost(name))
+	// A draft can hold 500 files, so the whole pass has a limit too.
+	parseCtx, cancel := context.WithTimeout(ctx, checkTimeout)
+	defer cancel()
+	var unread error // the first file iets could not check
 	slices.Sort(parse)
 	for _, p := range slices.Compact(parse) {
 		f, ok := files[p]
 		if !ok || f.Binary || !strings.HasSuffix(p, ".nix") {
 			continue
 		}
-		if prob, ok := s.parseNix(ctx, p, f.Content); !ok {
-			c.Problems = append(c.Problems, prob)
+		msg, err := s.parseNix(parseCtx, p, f.Content)
+		if ctx.Err() != nil {
+			return DraftCheck{}, ctx.Err() // the client left
 		}
+		if msg != "" {
+			c.Problems = append(c.Problems, DraftProblem{File: p, Message: msg})
+		}
+		if parseCtx.Err() != nil {
+			unread = httpx.Unavailable(checkFailed, "The check timed out before it read every file.")
+			break
+		}
+		if err != nil && unread == nil {
+			unread = err
+		}
+	}
+	// With no problem found, a draft not read in full has no result. With
+	// one, it has failed whatever the other files hold.
+	if unread != nil && len(c.Problems) == 0 {
+		return DraftCheck{}, unread
 	}
 	c.OK = len(c.Problems) == 0
 	b, _ := json.Marshal(c)
@@ -64,45 +84,83 @@ func (s *Service) Check(ctx context.Context, name string, changes *[]DraftChange
 	return c, nil
 }
 
-// parseNix parses the Nix file at path the way nix reads it, without
-// evaluating it: a syntax error is a problem with nix's message and its line.
-func (s *Service) parseNix(ctx context.Context, path, text string) (DraftProblem, bool) {
+// The limits of a check. A small file can take a parser seconds and a
+// gigabyte.
+const (
+	checkTimeout = time.Minute
+	parseTimeout = 2 * time.Second
+	parseMemory  = 256 << 20
+)
+
+// parseNix parses the Nix file at path with iets, without evaluating it, and
+// returns what is wrong with it: a syntax error or an undefined variable,
+// with its line, or "". An error means iets could not say (it ran out of time
+// or memory, or did not start); nix still reads the file at Build, or at an
+// installed stack's first build. The memory limit is the scope's, not an rlimit,
+// because iets reserves 4 GiB of address space for its stack.
+func (s *Service) parseNix(ctx context.Context, path, text string) (string, error) {
 	if strings.TrimSpace(text) == "" {
-		return DraftProblem{}, true // empty flake.nix: CheckFiles says so; elsewhere, nix says nothing useful
+		return "", nil // empty flake.nix: checkFiles says so; elsewhere, nix says nothing useful
 	}
+	ctx, cancel := context.WithTimeout(ctx, parseTimeout)
+	defer cancel()
 	res, err := s.r.Run(ctx, cmdrunner.Cmd{
-		Module: "drafts", Name: "nix-instantiate", Args: []string{"--parse", "-"},
-		Stdin: strings.NewReader(text), ExpectExit: []int{1},
+		Module: "drafts", Name: "iets",
+		// Not "-": iets reads that as a list of files to parse.
+		Args:  []string{"parse", "--check", "--log-format", "internal-json", "/dev/stdin"},
+		Stdin: strings.NewReader(text), ExpectExit: []int{1}, MemoryMax: parseMemory,
 	})
 	if err == nil && res.ExitCode == 0 {
-		return DraftProblem{}, true
+		return "", nil
 	}
-	if res.ExitCode != 1 {
-		s.log.Warn("Nix file not parsed", "file", path, "error", err)
-		return DraftProblem{}, true // the check cannot say; Build will
+	// systemd-run exits 1 as well when it cannot start the scope; only
+	// iets's own record is about the file.
+	code, msg := "", ""
+	if res.ExitCode == 1 {
+		code, msg = parseError(res.Stderr)
 	}
-	return DraftProblem{File: path, Message: parseError(path, res.Stderr)}, false
+	switch {
+	case code == "parse" || code == "undefined-var":
+		return msg, nil
+	case ctx.Err() == context.Canceled:
+		return "", ctx.Err()
+	}
+	s.log.Warn("Nix file not parsed", "file", path, "error", err)
+	switch {
+	case code == "io":
+		return "", httpx.Unavailable(checkFailed, "Could not check %s: %s.", path, msg)
+	case ctx.Err() != nil:
+		return "", httpx.Unavailable(checkFailed, "Could not check %s: the check timed out.", path)
+	}
+	return "", httpx.Unavailable(checkFailed, "Could not check %s. See the daemon log for details.", path)
 }
 
-var parseAt = regexp.MustCompile(`«stdin»:(\d+):(\d+)`)
+// checkFailed is the problem code of a check that could not read a file.
+// The dashboard's Install goes on past it.
+const checkFailed = "draft_check_failed"
 
-// parseError is nix's parse error as one line: "syntax error, unexpected
-// '{', expecting 'inherit' (line 1, column 2)".
-func parseError(path, stderr string) string {
-	msg := ""
-	for _, l := range strings.Split(ansiRE.ReplaceAllString(stderr, ""), "\n") {
-		if l = strings.TrimSpace(l); l != "" {
-			msg = strings.TrimPrefix(l, "error: ")
-			break
+// parseError is the error iets reported: its code (parse, undefined-var or
+// io) and one line, "syntax error, unexpected ';' (line 2, column 7)". Both
+// are "" when stderr has no such record.
+func parseError(stderr string) (code, msg string) {
+	for l := range strings.SplitSeq(stderr, "\n") {
+		var rec struct {
+			Code   string `json:"code"`
+			Msg    string `json:"raw_msg"`
+			Line   int    `json:"line"`
+			Column int    `json:"column"`
 		}
+		b, ok := strings.CutPrefix(l, "@nix ")
+		if !ok || json.Unmarshal([]byte(b), &rec) != nil || rec.Code == "" || rec.Msg == "" {
+			continue
+		}
+		msg, _, _ = strings.Cut(strings.TrimSpace(ansiRE.ReplaceAllString(rec.Msg, "")), "\n")
+		if rec.Line > 0 {
+			msg += fmt.Sprintf(" (line %d, column %d)", rec.Line, rec.Column)
+		}
+		return rec.Code, msg
 	}
-	if msg == "" {
-		msg = path + " is not valid Nix."
-	}
-	if m := parseAt.FindStringSubmatch(stderr); m != nil {
-		msg += fmt.Sprintf(" (line %s, column %s)", m[1], m[2])
-	}
-	return msg
+	return "", ""
 }
 
 // CheckFiles is what a check finds in a manifest and flake.nix installed as

@@ -306,6 +306,22 @@ func TestInSliceRunsThroughSystemdRun(t *testing.T) {
 	if res.Cmd != filepath.Join(dir, "systemd-run") {
 		t.Errorf("Cmd = %s", res.Cmd)
 	}
+	for _, slice := range []string{"", "x.slice"} {
+		res, err := OS{}.Run(t.Context(), Cmd{Module: "drafts", Name: "echo", Args: []string{"a"}, Slice: slice, MemoryMax: 256 << 20})
+		if res.ExitCode != 3 || err == nil {
+			t.Errorf("exit %d, %v", res.ExitCode, err)
+		}
+		want := "--scope --quiet --collect"
+		if slice != "" {
+			want += " --slice=" + slice
+		} else if os.Geteuid() != 0 {
+			want += " --user"
+		}
+		want += " --property=MemoryMax=268435456 --property=MemorySwapMax=0 -- " + echo + " a"
+		if got := strings.TrimSpace(res.Stdout); got != want {
+			t.Errorf("systemd-run got %q, want %q", got, want)
+		}
+	}
 }
 
 func TestOutputCombinedConcurrentStreams(t *testing.T) {

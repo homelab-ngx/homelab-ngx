@@ -67,6 +67,7 @@ type Builder struct {
 	dropStderr     bool
 	expectExit     []int
 	slice          string
+	memoryMax      uint64
 	callerCanceled bool // set by logAndError; logs the failure at DEBUG
 }
 
@@ -286,8 +287,17 @@ func (b *Builder) InSlice(slice string) *Builder {
 }
 
 // scopeArgs are systemd-run's arguments before the command.
-func scopeArgs(slice string) []string {
-	return []string{"--scope", "--quiet", "--collect", "--slice=" + slice, "--"}
+func scopeArgs(slice string, memoryMax uint64) []string {
+	args := []string{"--scope", "--quiet", "--collect"}
+	if slice != "" {
+		args = append(args, "--slice="+slice)
+	} else if os.Geteuid() != 0 {
+		args = append(args, "--user")
+	}
+	if memoryMax != 0 {
+		args = append(args, "--property=MemoryMax="+strconv.FormatUint(memoryMax, 10), "--property=MemorySwapMax=0")
+	}
+	return append(args, "--")
 }
 
 func (b *Builder) Output(mode OutputMode) *Builder {
@@ -340,13 +350,16 @@ func (b *Builder) Run() (Result, error) {
 	}
 
 	args := b.args
-	if b.slice != "" && b.escalation == EscalateNone {
+	if b.memoryMax != 0 && b.escalation != EscalateNone {
+		return b.logAndError(Result{ExitCode: -1}, start, errors.New("cannot set MemoryMax with AsUser"), b.ctx)
+	}
+	if (b.slice != "" || b.memoryMax != 0) && b.escalation == EscalateNone {
 		run, err := exec.LookPath("systemd-run")
 		if err != nil {
 			return b.logAndError(Result{ExitCode: -1}, start,
 				fmt.Errorf("command %q not found in PATH: %w", "systemd-run", err), b.ctx)
 		}
-		args = append(append(scopeArgs(b.slice), absCmd), b.args...)
+		args = append(append(scopeArgs(b.slice, b.memoryMax), absCmd), b.args...)
 		absCmd = run
 	}
 

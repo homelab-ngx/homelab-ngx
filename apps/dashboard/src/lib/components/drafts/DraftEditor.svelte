@@ -188,12 +188,17 @@
   /** Checks the saved files, adds the stack from the draft's repo and goes on to its grants. */
   async function install() {
     await act("install", async () => {
-      const c = await call<DraftCheck>(api.POST("/drafts/{name}/check", { ...path, body: {} }));
-      checked = { result: c, files: JSON.stringify(bufferOf(draft.files)) };
-      if (!c.ok) {
-        checkOpen = true;
-        error = "Fix what the check found, save, then install.";
-        return;
+      try {
+        const c = await call<DraftCheck>(api.POST("/drafts/{name}/check", { ...path, body: {} }));
+        checked = { result: c, files: JSON.stringify(bufferOf(draft.files)) };
+        if (!c.ok) {
+          checkOpen = true;
+          error = "Fix what the check found, save, then install.";
+          return;
+        }
+      } catch (err) {
+        // The check found no problem but could not read a file. Nix reads it at the stack's first build.
+        if (!(err instanceof ProblemError && err.code === "draft_check_failed")) throw err;
       }
       let s: Stack;
       try {

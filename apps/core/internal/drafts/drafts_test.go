@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -78,7 +79,7 @@ func newService(t *testing.T) (*Service, *fakeStacks) {
 	t.Helper()
 	st, _ := storetest.Open(t)
 	fs := &fakeStacks{}
-	s := New(filepath.Join(t.TempDir(), "drafts"), cmdrunner.OS{}, st, fs, stacks.GPU{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := New(filepath.Join(t.TempDir(), "drafts"), parseRunner{t: t}, st, fs, stacks.GPU{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return s, fs
 }
 
@@ -385,14 +386,165 @@ func TestNixErrorFallsBackToTheError(t *testing.T) {
 	}
 }
 
+type parseRunner struct {
+	t      *testing.T
+	source string
+	result cmdrunner.Result
+}
+
+func (r parseRunner) Run(ctx context.Context, c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	if c.Name == "git" {
+		return cmdrunner.OS{}.Run(ctx, c)
+	}
+	r.t.Helper()
+	want := []string{"parse", "--check", "--log-format", "internal-json", "/dev/stdin"}
+	if c.Name != "iets" || !slices.Equal(c.Args, want) || c.Stdin == nil {
+		r.t.Fatalf("unexpected parser command: %+v", c)
+	}
+	if data, err := io.ReadAll(c.Stdin); err != nil || (r.source != "" && string(data) != r.source) {
+		r.t.Fatalf("stdin = %q, %v", data, err)
+	}
+	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > 2*time.Second || c.MemoryMax != 256<<20 {
+		r.t.Fatalf("deadline = %v, memory limit = %d", deadline, c.MemoryMax)
+	}
+	if r.result.ExitCode != 0 {
+		return r.result, &cmdrunner.Error{Result: r.result, Err: errors.New("parser failed")}
+	}
+	return r.result, nil
+}
+
+func TestParseNix(t *testing.T) {
+	s, _ := newService(t)
+	for _, tc := range []struct {
+		name         string
+		exit         int
+		stderr, want string // the problem
+		failed       string // the error of a file that was not checked
+	}{
+		{"valid", 0, "", "", ""},
+		{"syntax", 1,
+			`@nix {"action":"msg","code":"parse","column":7,"file":"/dev/stdin:2:7","level":0,"line":2,"msg":"error: syntax error, unexpected ';'\n       at /dev/stdin:2:7","raw_msg":"syntax error, unexpected ';'"}` + "\n",
+			"syntax error, unexpected ';' (line 2, column 7)", ""},
+		{"undefined variable", 1,
+			`@nix {"action":"msg","code":"undefined-var","column":10,"line":2,"raw_msg":"undefined variable 'foo'"}`,
+			"undefined variable 'foo' (line 2, column 10)", ""},
+		{"unreadable", 1,
+			`@nix {"action":"msg","code":"io","column":null,"file":null,"line":null,"raw_msg":"cannot read /dev/stdin: Is a directory"}`,
+			"", "Could not check web.nix: cannot read /dev/stdin: Is a directory."},
+		{"after another line", 1,
+			"warning: x\n" + `@nix {"code":"parse","column":1,"line":1,"raw_msg":"syntax error"}`,
+			"syntax error (line 1, column 1)", ""},
+		{"scope not started", 1, "Failed to start transient scope unit: Access denied\n", "", "Could not check web.nix. See the daemon log for details."},
+		{"cut record", 1, `@nix {"code":"par`, "", "Could not check web.nix. See the daemon log for details."},
+		{"another code", 1, `@nix {"code":"internal","raw_msg":"bug"}`, "", "Could not check web.nix. See the daemon log for details."},
+		{"killed or missing", -1, "", "", "Could not check web.nix. See the daemon log for details."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s.r = parseRunner{t, "{ }", cmdrunner.Result{ExitCode: tc.exit, Stderr: tc.stderr}}
+			got, err := s.parseNix(t.Context(), "web.nix", "{ }")
+			failed := ""
+			if err != nil {
+				failed = err.Error()
+			}
+			if got != tc.want || !strings.HasSuffix(failed, tc.failed) || (failed == "") != (tc.failed == "") {
+				t.Fatalf("problem = %q, err = %v", got, err)
+			}
+			if err != nil && code(err) != checkFailed {
+				t.Fatalf("code = %q", code(err))
+			}
+		})
+	}
+}
+
+// A check that could not read a file stores no result.
+func TestFailedCheckIsNotStored(t *testing.T) {
+	s, _ := newService(t)
+	if _, err := s.Create(t.Context(), "site"); err != nil {
+		t.Fatal(err)
+	}
+	killed := cmdrunner.Result{ExitCode: -1}
+	s.r = parseRunner{t: t, result: killed}
+	if _, err := s.Check(t.Context(), "site", nil); code(err) != checkFailed {
+		t.Fatalf("err = %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	s.r = cancelRunner{parseRunner{t: t, result: killed}, cancel}
+	if _, err := s.Check(ctx, "site", nil); !errors.Is(err, context.Canceled) {
+		t.Fatalf("err = %v", err)
+	}
+	if d, err := s.Get(t.Context(), "site"); err != nil || d.Check != nil {
+		t.Fatalf("stored check = %+v, %v", d.Check, err)
+	}
+}
+
+// A file that could not be read hides no problem found in the others.
+func TestUnreadFileKeepsProblems(t *testing.T) {
+	s, _ := newService(t)
+	if _, err := s.Create(t.Context(), "site"); err != nil {
+		t.Fatal(err)
+	}
+	s.r = parseRunner{t: t, result: cmdrunner.Result{ExitCode: -1}}
+	c, err := s.Check(t.Context(), "site", &[]DraftChange{write("homelab-stack.json", "{")})
+	if err != nil || c.OK || len(c.Problems) != 1 || c.Problems[0].File != "homelab-stack.json" {
+		t.Fatalf("a bad manifest: %+v, %v", c, err)
+	}
+	s.r = firstUnread{parseRunner{t: t, result: cmdrunner.Result{ExitCode: 1,
+		Stderr: `@nix {"code":"parse","raw_msg":"syntax error","line":1,"column":1}`}}, new(int)}
+	c, err = s.Check(t.Context(), "site", &[]DraftChange{write("a.nix", "{ }"), write("b.nix", "{")})
+	if err != nil || c.OK || len(c.Problems) != 2 || c.Problems[0].File != "b.nix" || c.Problems[1].File != "flake.nix" {
+		t.Fatalf("a bad file after an unread one: %+v, %v", c, err)
+	}
+}
+
+// firstUnread fails to read the first file.
+type firstUnread struct {
+	parseRunner
+	n *int
+}
+
+func (r firstUnread) Run(ctx context.Context, c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	if c.Name == "iets" {
+		if *r.n++; *r.n == 1 {
+			r.result = cmdrunner.Result{ExitCode: -1}
+		}
+	}
+	return r.parseRunner.Run(ctx, c)
+}
+
+func TestParseNixTimeout(t *testing.T) {
+	s, _ := newService(t)
+	s.r = parseRunner{t: t, result: cmdrunner.Result{ExitCode: -1}}
+	ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+	defer cancel()
+	if _, err := s.parseNix(ctx, "web.nix", "{ }"); code(err) != checkFailed || !strings.Contains(err.Error(), "Could not check web.nix: the check timed out.") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// cancelRunner is a client that leaves while a file is parsed.
+type cancelRunner struct {
+	parseRunner
+	cancel context.CancelFunc
+}
+
+func (r cancelRunner) Run(ctx context.Context, c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	if c.Name == "iets" {
+		defer r.cancel()
+	}
+	return r.parseRunner.Run(ctx, c)
+}
+
 func TestCheckParsesFlakeNix(t *testing.T) {
-	if _, err := exec.LookPath("nix-instantiate"); err != nil {
-		t.Skip("nix-instantiate is not installed")
+	if _, err := exec.LookPath("iets"); err != nil {
+		t.Skip("iets is not installed")
 	}
 	s, _ := newService(t)
 	ctx := context.Background()
-	d, err := s.Create(ctx, "site")
-	if err != nil {
+	s.r = cmdrunner.OS{}
+	if _, err := s.r.Run(ctx, cmdrunner.Cmd{Module: "drafts", Name: "true", MemoryMax: 256 << 20}); err != nil {
+		t.Skip("systemd scope unavailable:", err)
+	}
+	if _, err := s.Create(ctx, "site"); err != nil {
 		t.Fatal(err)
 	}
 	changes := []DraftChange{write("flake.nix", "{{{{\n  outputs !!= _: { nixosModules.default = { }; };\n}\n")}
@@ -420,7 +572,11 @@ func TestCheckParsesFlakeNix(t *testing.T) {
 	if c, _ := s.Check(ctx, "site", nil); c.OK || len(c.Problems) != 1 || c.Problems[0].File != "modules/web.nix" {
 		t.Fatalf("saved check = %+v", c)
 	}
-	_ = d
+	changes = []DraftChange{write("modules/web.nix", "{\n  x = a: foo;\n}")}
+	c, err = s.Check(ctx, "site", &changes)
+	if err != nil || len(c.Problems) != 1 || c.Problems[0].Message != "undefined variable 'foo' (line 2, column 10)" {
+		t.Fatalf("undefined variable = %+v, %v", c, err)
+	}
 }
 
 func TestSaveAddsRenamesAndDeletesFiles(t *testing.T) {

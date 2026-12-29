@@ -33,6 +33,9 @@ type Cmd struct {
 	// Slice, when set, runs the command in a transient scope in that
 	// slice (Builder.InSlice).
 	Slice string
+	// MemoryMax limits the command's scope in bytes, without swap, even
+	// with no named slice. Zero leaves the limit unset. Incompatible with AsUser.
+	MemoryMax uint64
 }
 
 // OS runs commands on the host through Builder.
@@ -65,6 +68,7 @@ func (OS) Run(ctx context.Context, c Cmd) (Result, error) {
 	if c.Slice != "" {
 		b.InSlice(c.Slice)
 	}
+	b.memoryMax = c.MemoryMax
 	return b.Run()
 }
 

@@ -95,6 +95,26 @@ describe("DraftEditor", () => {
     expect((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it.each([
+    ["draft_check_failed", true],
+    ["internal", false],
+  ])("after a check that failed with %s, goes on to install: %s", async (code, installs) => {
+    const post = vi.spyOn(api, "POST").mockImplementation(((url: string) =>
+      Promise.resolve(
+        url === "/stacks"
+          ? ok({ name: "demo" }, 201)
+          : { error: { status: 503, title: "Service Unavailable", detail: "Not checked.", code }, response: new Response(null, { status: 503 }) },
+      )) as never);
+    show();
+    await fireEvent.click(screen.getByRole("button", { name: "Install Stack" }));
+    if (installs) {
+      await vi.waitFor(() => expect(goto).toHaveBeenCalledWith("/stacks/add?stack=demo"));
+    } else {
+      expect(await screen.findByText("Not checked.")).toBeTruthy();
+      expect(post).not.toHaveBeenCalledWith("/stacks", expect.anything());
+    }
+  });
+
   it("confirms draft deletion in a modal before deleting", async () => {
     const del = vi.spyOn(api, "DELETE").mockResolvedValue(ok(null, 204));
     show();

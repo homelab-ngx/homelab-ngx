@@ -9,7 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store/storetest"
@@ -19,7 +18,7 @@ func newDraftJobsService(t *testing.T) (*Service, *jobs.Service, func()) {
 	t.Helper()
 	st, _ := storetest.Open(t)
 	fs := &fakeStacks{}
-	s := New(filepath.Join(t.TempDir(), "drafts"), cmdrunner.OS{}, st, fs, stacks.GPU{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := New(filepath.Join(t.TempDir(), "drafts"), parseRunner{t: t}, st, fs, stacks.GPU{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.build = func(_ context.Context, b stacks.FileBuild) (string, error) {
 		b.OnLine("building draft…")
 		return "/nix/store/draft-system", nil
