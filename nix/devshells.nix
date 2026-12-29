@@ -1,6 +1,10 @@
 # Dev shells — enter from the repo root: `nix develop .#<daemon|dashboard>`.
 # The dashboard shell cds into its app dir on entry.
-{ pkgs }:
+{
+  pkgs,
+  # The fork's package (nix/pkgs/homelab.nix), for the iets shell. Linux only.
+  iets,
+}:
 let
   daemon = pkgs.mkShell {
     name = "homelab-daemon-dev";
@@ -44,6 +48,13 @@ in
     shellHook = ''
       export HOMELAB_OVMF="${pkgs.OVMF.fd}/FV"
     '';
+  };
+
+  # `make update-hashes` runs in it. Linux only.
+  iets = pkgs.mkShell {
+    name = "homelab-iets";
+    packages = [ iets ];
+    shellHook = "export HOMELAB_IETS_SHELL=1";
   };
 
   # The shell the Makefile runs every target in; HOMELAB_DEV_SHELL tells it

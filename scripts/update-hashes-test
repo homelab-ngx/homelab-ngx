@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# update-hashes-test: run scripts/update-hashes.sh in a temporary repo, with a
+# stand-in for iets that prints the hash or the failure each case sets, and
+# outside the iets shell with a stand-in for make.
+set -euo pipefail
+
+script=$(cd "$(dirname "$0")" && pwd)/update-hashes.sh
+dir=$(mktemp -d)
+trap 'rm -rf "$dir"' EXIT
+mkdir -p "$dir/bin" "$dir/repo/nix/pkgs"
+cd "$dir/repo"
+git init -q
+export PATH="$dir/bin:$PATH" CALLS="$dir/calls" HOMELAB_IETS_SHELL=1 HASH FAIL
+
+hash() { printf "sha256-%043d=" "$1"; }
+cat >"$dir/bin/iets" <<'IETS'
+#!/usr/bin/env bash
+echo "$*" >>"$CALLS"
+case " $* " in *" $FAIL "*) echo "iets: failed" >&2; exit 1 ;; esac
+if [ "$1" = prefetch ]; then echo "$HASH"; fi
+IETS
+# shellcheck disable=SC2016 # expanded when the stand-in runs
+printf '#!/bin/sh\necho "make $*" >>"$CALLS"\n' >"$dir/bin/make"
+chmod +x "$dir/bin/iets" "$dir/bin/make"
+
+write() { # <vendorHash> <dashboardNpmDepsHash>
+  printf '  dashboardNpmDepsHash = "%s";\n  vendorHash = "%s";\n    vendorHash = null;\n' "$2" "$1"
+}
+build="--iets-option fix-hashes never build"
+
+# check <name> <arguments> <exit code> <vendorHash> <dashboardNpmDepsHash> <calls>
+# Each case starts with hashes 1 and 2 in the file.
+check() {
+  local code=0 out
+  write "$(hash 1)" "$(hash 2)" >nix/pkgs/homelab.nix
+  : >"$CALLS"
+  # shellcheck disable=SC2086 # no argument is a case
+  out=$("$script" $2 2>&1) || code=$?
+  if [ "$code" != "$3" ] || [ "$(cat nix/pkgs/homelab.nix)" != "$(write "$4" "$5")" ] || [ "$(cat "$CALLS")" != "$6" ]; then
+    printf 'update-hashes-test: %s: exit %s\n%s\ncalls:\n%s\nfile:\n%s\n' \
+      "$1" "$code" "$out" "$(cat "$CALLS")" "$(cat nix/pkgs/homelab.nix)" >&2
+    exit 1
+  fi
+}
+
+go="prefetch .#daemon.goModules" npm="prefetch .#dashboard.npmDeps"
+HASH=$(hash 3) FAIL=none
+check "daemon" daemon 0 "$(hash 3)" "$(hash 2)" "$go"$'\n'"$build .#daemon"
+check "dashboard" dashboard 0 "$(hash 1)" "$(hash 3)" "$npm"$'\n'"$build .#dashboard"
+check "both by default" "" 0 "$(hash 3)" "$(hash 3)" "$go"$'\n'"$npm"$'\n'"$build .#daemon"$'\n'"$build .#dashboard"
+check "unknown target" cli 2 "$(hash 1)" "$(hash 2)" ""
+HASH=$(hash 1)
+check "current hash" daemon 0 "$(hash 1)" "$(hash 2)" "$go"$'\n'"$build .#daemon"
+HASH=nonsense
+check "no hash printed" daemon 1 "$(hash 1)" "$(hash 2)" "$go"
+HASH=$(hash 3) FAIL=prefetch
+check "failed download" daemon 1 "$(hash 1)" "$(hash 2)" "$go"
+FAIL=.#dashboard.npmDeps
+check "second download failed" all 1 "$(hash 3)" "$(hash 2)" "$go"$'\n'"$npm"
+FAIL=build
+check "failed build" daemon 1 "$(hash 3)" "$(hash 2)" "$go"$'\n'"$build .#daemon"
+if [ "$(uname -s)" = Linux ]; then
+  HOMELAB_IETS_SHELL=
+  check "outside the iets shell" dashboard 0 "$(hash 1)" "$(hash 2)" "make --no-print-directory update-hashes TARGET=dashboard"
+fi
+echo "update-hashes-test passed."

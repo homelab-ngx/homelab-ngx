@@ -99,8 +99,10 @@ Image's Nix.
   written anywhere else.
 - **Dependency hashes.** After changing `go.mod`/`go.sum` or
   `apps/dashboard/package-lock.json`, run
-  `scripts/update-hashes.sh daemon|dashboard` to refresh
-  `vendorHash`/`npmDepsHash`.
+  `scripts/update-hashes.sh daemon|dashboard` on Linux. It refreshes
+  `vendorHash` or `dashboardNpmDepsHash` in `nix/pkgs/homelab.nix` with
+  `iets prefetch`, then builds the package. A failed download leaves the old
+  hash in place. The first run compiles iets, unless your Nix store has it.
 - **CLI automation.** Put `--json` before the command, and treat `warnings`
   as a successful local operation.
 - Pipe secrets with `--value-stdin`; never put secret values in argv.

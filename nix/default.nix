@@ -45,9 +45,18 @@ in
   devShells = nixpkgs.lib.genAttrs devSystems (
     s:
     let
-      shells = import ./devshells.nix { pkgs = pkgsFor s; };
+      shells = import ./devshells.nix {
+        pkgs = pkgsFor s;
+        inherit (homelabPkgs) iets;
+      };
     in
-    if s == system then shells else removeAttrs shells [ "image" ]
+    if s == system then
+      shells
+    else
+      removeAttrs shells [
+        "image"
+        "iets"
+      ]
   );
 
   checks.${system} = {

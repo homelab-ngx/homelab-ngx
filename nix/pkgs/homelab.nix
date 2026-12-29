@@ -1,6 +1,6 @@
 # Daemon + CLI binaries, and the dashboard SPA derivation (part of the
 # homelabPkgs set, nix/pkgs/default.nix).
-# vendorHash / npmDepsHash are updated automatically by scripts/update-hashes.sh.
+# vendorHash and dashboardNpmDepsHash are refreshed by scripts/update-hashes.sh.
 {
   pkgs,
   bcduSrc ? null,

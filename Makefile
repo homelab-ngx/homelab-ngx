@@ -16,7 +16,7 @@ $(GOALS): _devshell
 # The heavy goals run under the machine's build lock (scripts/build-lock), so
 # they wait for another heavy build on the same machine instead of running
 # beside it. demo-serve stays out: it runs until stopped.
-HEAVY := gen gen-check verify verify-changed daemon-test dashboard-test demo demo-check screenshots core image image-check
+HEAVY := gen gen-check verify verify-changed daemon-test dashboard-test demo demo-check screenshots core image image-check update-hashes
 _devshell:
 	@$(if $(filter $(HEAVY),$(GOALS)),$(CURDIR)/scripts/build-lock )nix develop -c make --no-print-directory $(GOALS)
 
@@ -26,7 +26,7 @@ SHELL := bash
 .SHELLFLAGS := -eu -o pipefail -c
 .ONESHELL:
 .DEFAULT_GOAL := help
-.PHONY: help gen gen-check verify verify-changed daemon-test runner-test dashboard-test dashboard-deps nix-check sh-check corpus-check core image image-check image-variant screenshots demo demo-serve demo-check
+.PHONY: help gen gen-check verify verify-changed daemon-test runner-test dashboard-test dashboard-deps nix-check sh-check corpus-check core image image-check image-variant screenshots demo demo-serve demo-check update-hashes
 
 PKG ?= ./...
 BASE ?= HEAD
@@ -52,6 +52,7 @@ help:
 	make image-variant     a second version copied from a built one, for image-check's fall back  [FROM= VERSION=]
 	make image-check       boot the built image in VMs and check it end to end  [ONLY= RESUME=1 JOBS= KEEP=1 BUILD=1]
 	make gen               regenerate sqlc, the daemon's OpenAPI document and the dashboard's schema
+	make update-hashes     refresh the dependency hashes in nix/pkgs/homelab.nix, then build; Linux only  [TARGET=daemon|dashboard]
 	make gen-check         gen, then fail if generated code differs from what is committed
 	EOF
 
@@ -69,6 +70,13 @@ gen-check: gen
 	git diff --exit-code -- $(GEN_PATHS)
 	untracked=$$(git ls-files --others --exclude-standard -- $(GEN_PATHS))
 	if [ -n "$$untracked" ]; then echo "untracked generated files:"; echo "$$untracked"; exit 1; fi
+
+# After go.mod, go.sum or package-lock.json changed. iets has its own shell:
+# it is compiled from source, and no other target needs it. Linux only.
+TARGET ?= all
+
+update-hashes:
+	nix develop .#iets -c scripts/update-hashes.sh $(TARGET)
 
 # Two settings keep this fast. A race-built binary sleeps a second at exit by
 # default, and tests that re-run the test binary as a helper pay it on every
@@ -143,9 +151,11 @@ nix-check:
 	nix flake check --no-build
 
 # The image's and CI's scripts run on Linux, in a VM, as root or on a runner:
-# this is the check of them that runs anywhere.
+# this is the check of them that runs anywhere. update-hashes-test runs
+# update-hashes.sh with a stand-in for iets.
 sh-check:
-	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes
+	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/update-hashes-test
+	scripts/update-hashes-test
 
 # The 1.x manifest corpus and released schema snapshots are append-only:
 # existing fixtures cannot be edited or removed.
@@ -170,7 +180,7 @@ verify-changed:
 			apps/core/*) add daemon-test ;;
 			apps/dashboard/*) add dashboard-test ;;
 			*.nix|flake.lock|nix/*) add nix-check ;;
-			image/*.sh|.github/scripts/*|scripts/image-key|scripts/release-notes) add sh-check ;;
+			image/*.sh|.github/scripts/*|scripts/image-key|scripts/release-notes|scripts/update-hashes*) add sh-check ;;
 			scripts/corpus-check) add sh-check corpus-check ;;
 			docs/*|*.md|scripts/run) ;;
 			*) add verify ;;
