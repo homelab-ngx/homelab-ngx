@@ -4232,6 +4232,23 @@ func (s *S) nixBuildQuota(when string, evalSlice bool) {
 	}
 }
 
+// iets checks that a service finds the Live Extension's iets on its PATH,
+// that it evaluates, and that it runs the OS Image's Nix for what it does
+// not do itself.
+func (s *S) iets() {
+	s.t.Helper()
+	run := "systemd-run --quiet --pipe --wait --collect "
+	if p := s.must(run + "sh -c 'command -v iets'"); p != "/usr/bin/iets" {
+		s.die("a service finds iets at %q, want /usr/bin/iets", p)
+	}
+	if v := s.must(run + "iets eval --expr '1 + 1'"); v != "2" {
+		s.die("iets evaluates 1 + 1 to %q", v)
+	}
+	if got, want := s.must(run+"iets nix --version"), s.must("nix --version"); got != want {
+		s.die("iets falls back to %q, want the OS Image's %q", got, want)
+	}
+}
+
 // Exercise the updated daemon even when the previous release already
 // completed the placement profile checks during the host scenario.
 func (s *S) deleteUserSubvolume() {

@@ -1,6 +1,6 @@
 # The core system extension (`homelab-core`) for the image host (#95): the
 # daemon, CLI and backup runner, the relay bound into stacks, the dashboard,
-# Caddy with its DNS modules, bcdu, and the units and config in image/core.
+# Caddy with its DNS modules, bcdu, iets, and the units and config in image/core.
 # systemd-sysext merges it over the image's /usr, so everything in it is
 # static: it needs nothing from the image but the extension level. The image itself is built with mkosi
 # (image/, `make image`).
@@ -10,6 +10,7 @@
   dashboard,
   runnerArgs,
   bcduSrc,
+  iets,
 }:
 let
   lib = pkgs.lib;
@@ -184,7 +185,7 @@ pkgs.runCommand "homelab-core-extension"
     root=$TMPDIR/root
     mkdir -p $root/usr/bin $root/usr/share/homelab $root/usr/lib/extension-release.d
     for b in ${daemonStatic}/bin/homelab-daemon ${daemonStatic}/bin/homelab ${daemonStatic}/bin/homelab-stack-relay \
-             ${runner}/bin/homelab-backup-runner \
+             ${runner}/bin/homelab-backup-runner ${iets}/bin/iets \
              ${caddy}/bin/caddy ${oauth2Proxy}/bin/oauth2-proxy ${bcdu}/bin/bcdu; do
       # A dynamic binary would need the store at run time.
       if ! file -L "$b" | grep -qE 'statically linked|static-pie linked'; then echo "not static: $b" >&2; exit 1; fi
@@ -192,6 +193,11 @@ pkgs.runCommand "homelab-core-extension"
     done
     cp -r ${dashboard} $root/usr/share/homelab/dashboard
     cp -r ${../../image/core}/. $root/
+    ietsVersion=$(PATH="$root/usr/bin" iets version)
+    if [ "$ietsVersion" != "iets ${iets.version}" ]; then
+      echo "expected iets ${iets.version}, got $ietsVersion" >&2
+      exit 1
+    fi
     # How to write a stack and the template every new stack starts from:
     # the dashboard's draft assistant reads the same files (internal/drafts).
     # The copy from the store is read-only.

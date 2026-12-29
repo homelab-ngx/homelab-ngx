@@ -5,5 +5,7 @@
   pkgs,
   # bcdu's source (the flake input), for the core extension's static build.
   bcduSrc ? null,
+  # iets's source, likewise.
+  ietsSrc ? null,
 }:
-import ./homelab.nix { inherit pkgs bcduSrc; }
+import ./homelab.nix { inherit pkgs bcduSrc ietsSrc; }

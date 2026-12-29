@@ -20,6 +20,23 @@
         "type": "github"
       }
     },
+    "iets": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1798526880,
+        "narHash": "sha256-wUqGOVoEMOgqw5bFIZZCbv4XMxhM/1bnZ/a3Hdi9fWw=",
+        "owner": "homelab-ngx",
+        "repo": "iets",
+        "rev": "98ca0dd8443d0f8572f2133f54b16282c2ed6484",
+        "type": "github"
+      },
+      "original": {
+        "owner": "homelab-ngx",
+        "ref": "main",
+        "repo": "iets",
+        "type": "github"
+      }
+    },
     "nixpkgs": {
       "locked": {
         "lastModified": 1791734076,
@@ -39,6 +56,7 @@
     "root": {
       "inputs": {
         "bcdu": "bcdu",
+        "iets": "iets",
         "nixpkgs": "nixpkgs"
       }
     }

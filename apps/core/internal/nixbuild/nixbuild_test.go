@@ -65,6 +65,7 @@ func TestInSliceMovesOnlyNixClients(t *testing.T) {
 	r := InSlice(f)
 	ctx := context.Background()
 	for _, c := range []cmdrunner.Cmd{
+		{Module: "stacks", Name: "iets", Args: []string{"build"}},
 		{Module: "stacks", Name: "nix", Args: []string{"build"}},
 		{Module: "stacks", Name: "nix-store", Args: []string{"--query"}},
 		{Module: "drafts", Name: "nix-instantiate"},
@@ -82,7 +83,7 @@ func TestInSliceMovesOnlyNixClients(t *testing.T) {
 	for _, c := range f.Calls() {
 		got = append(got, c.Slice)
 	}
-	want := []string{EvalSlice, EvalSlice, EvalSlice, EvalSlice, "", "", "", "other.slice"}
+	want := []string{EvalSlice, EvalSlice, EvalSlice, EvalSlice, EvalSlice, "", "", "", "other.slice"}
 	if !slices.Equal(got, want) {
 		t.Errorf("slices %q, want %q", got, want)
 	}

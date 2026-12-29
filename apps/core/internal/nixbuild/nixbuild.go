@@ -144,7 +144,7 @@ func MoveDaemon(ctx context.Context, r cmdrunner.Runner, cgroupRoot string) (Mov
 
 // clientCommands are the nix commands whose client work InSlice moves.
 var clientCommands = map[string]bool{
-	"nix": true, "nix-build": true, "nix-instantiate": true, "nix-store": true,
+	"iets": true, "nix": true, "nix-build": true, "nix-instantiate": true, "nix-store": true,
 }
 
 // InSlice returns a Runner that runs every nix client command in a

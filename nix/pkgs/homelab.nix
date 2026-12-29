@@ -4,6 +4,7 @@
 {
   pkgs,
   bcduSrc ? null,
+  ietsSrc ? null,
 }:
 let
   final = pkgs;
@@ -249,6 +250,21 @@ let
       installPhase = "touch $out";
     };
   };
+
+  # iets from the project's fork (the flake input), static for the core
+  # extension. The fork's own tests are not run here.
+  iets = final.pkgsStatic.rustPlatform.buildRustPackage {
+    pname = "iets";
+    version = final.lib.fileContents "${ietsSrc}/VERSION";
+    src = ietsSrc;
+    cargoLock.lockFile = "${ietsSrc}/Cargo.lock";
+    cargoBuildFlags = [
+      "--bin"
+      "iets"
+    ];
+    doCheck = false;
+  };
+
   # The image host's core extension (#95).
   coreExtension = import ./core-extension.nix {
     pkgs = final;
@@ -257,10 +273,12 @@ let
       dashboard
       runnerArgs
       bcduSrc
+      iets
       ;
   };
 in
 {
+  inherit iets;
   homelab-checks = checks;
   homelab-core-extension = coreExtension;
 

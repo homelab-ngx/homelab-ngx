@@ -114,6 +114,10 @@ func updateSteps(s *S) {
 				s.nixBuildQuota("after the core update", true)
 				signed += "; nix-daemon moved to nix.slice, capped and weighing less than the stacks"
 			}
+			if s.has("iets", s.probe("test -e /usr/bin/iets")) {
+				s.iets()
+				signed += "; iets runs, and falls back to the image's Nix"
+			}
 			if s.has("multiple domains", s.apiHas("host-settings", func(v any) bool { return hasKey(at(v, "domain"), "domains") })) {
 				hs := s.getJ("host-settings")
 				routeTunnel := !hasKey(at(hs, "tunnel"), "routes")

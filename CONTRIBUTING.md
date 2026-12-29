@@ -51,6 +51,25 @@ x86_64 Linux and on Apple silicon Macs; the image builds only on Linux.
 - They refuse to run on a host that runs homelab-daemon, unless
   `/var/lib/homelab/build-machine` marks it as kept for building.
 
+### Update iets
+
+[iets](https://github.com/homelab-ngx/iets) is our fork of a Nix client. The
+Live Extension installs it as `/usr/bin/iets`, one static binary. For what it
+does not do itself, it runs the Nix from the OS Image.
+
+`flake.lock` holds the commit, under `nodes.iets.locked.rev`. To move it:
+
+1. Run `nix flake update iets`. It takes the newest commit on the fork's
+   `main`.
+2. Check that `flake.lock` changed only under `iets`.
+3. Run `nix build .#iets`, then `./result/bin/iets eval --expr '1 + 1'`.
+4. Run `nix build .#core-extension`. The build stops when the binary is not
+   static, or does not run from the extension's `/usr/bin`.
+5. Commit `flake.lock`, and name the new commit in the message.
+
+The image check runs iets on a booted host, and checks that it reaches the OS
+Image's Nix.
+
 ## Changing the code
 
 - **The API is code-first (Huma).** An operation is a handler with its own Go

@@ -19,6 +19,7 @@ let
   homelabPkgs = import ./pkgs {
     inherit pkgs;
     bcduSrc = inputs.bcdu;
+    ietsSrc = inputs.iets;
   };
 in
 {
@@ -35,6 +36,7 @@ in
     dashboard = homelabPkgs.homelab-dashboard;
     core-extension = homelabPkgs.homelab-core-extension;
     inherit (homelabPkgs)
+      iets
       homelab-daemon
       homelab-backup-runner
       ;
