@@ -29,6 +29,7 @@ on:
 
 permissions:
   contents: read
+  actions: read # the run summary
 
 concurrency:
   group: reproducible
@@ -118,6 +119,14 @@ jobs:
           } | tee -a "$GITHUB_OUTPUT"
           echo "reproducible build $v: $mode (commit $(git rev-parse --short HEAD))" | tee -a "$GITHUB_STEP_SUMMARY"
 
+      - name: Run summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: ./.github/actions/ci-summary
+        with:
+          name: plan
+
   build:
     needs: plan
     runs-on: ubuntu-24.04
@@ -134,13 +143,14 @@ jobs:
       PROVENANCE: ${{ needs.plan.outputs.provenance }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: source
         with:
           ref: ${{ inputs.tag || github.sha }}
           fetch-depth: 0
 
       - uses: ./.github/actions/image-env
+        id: env
         with:
-          save: false
           image-cache: ${{ needs.plan.outputs.mode == 'image' }}
 
       # When the Nix store cache already holds this commit's outputs, force
@@ -220,6 +230,26 @@ jobs:
           path: ${{ runner.temp }}/repro-out
           retention-days: 7
 
+      # Older tags lack the reporter. Load it after the build so the
+      # files used to reproduce the release stay unchanged.
+      - name: Load the reporter from the workflow commit
+        if: ${{ !cancelled() && inputs.tag != '' }}
+        continue-on-error: true
+        run: git restore --source="$GITHUB_SHA" --worktree -- .github/actions/ci-summary .github/scripts/ci-summary
+
+      - name: Run summary
+        if: ${{ !cancelled() }}
+        env:
+          SOURCE_SHA: ${{ steps.source.outputs.commit }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: ./.github/actions/ci-summary
+        with:
+          name: build-${{ matrix.runner }}
+          caches: |
+            Nix store|${{ steps.env.outputs.nix-cache-key || 'unknown' }}|${{ steps.env.outputs.nix-cache-restored-key }}|${{ steps.env.outputs.nix-cache-seconds }}|
+            Arch build root|${{ steps.env.outputs.image-cache-key }}|${{ steps.env.outputs.image-cache-restored-key || (steps.env.outputs.image-cache-hit == 'true' && steps.env.outputs.image-cache-key) || (steps.env.outputs.nix-cache-key == '' && 'unknown') || '' }}|${{ steps.env.outputs.image-cache-seconds }}|
+
   compare:
     needs: [plan, build]
     runs-on: ubuntu-24.04
@@ -233,6 +263,8 @@ jobs:
           sparse-checkout: |
             ${{ env.RELEASE_KEYRING }}
             .github/scripts/http-get
+            .github/actions/ci-summary
+            .github/scripts/ci-summary
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -297,3 +329,11 @@ jobs:
             exit 1
           fi
           echo "Main's image matches published image $v1 (UKI, root, verity): the image key holds." | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Run summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: ./.github/actions/ci-summary
+        with:
+          name: compare

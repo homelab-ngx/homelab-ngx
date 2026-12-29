@@ -98,15 +98,16 @@ has workflows/verify.yml "group: verify-\${{ github.event_name == 'push' && gith
 has workflows/image-check.yml "image-check-\${{ github.event_name == 'push' && 'push'"
 has workflows/image-check.yml "|| github.event_name == 'schedule' && 'schedule'"
 has workflows/image-check.yml "|| format('dispatch-{0}', github.run_id) }}"
-has workflows/verify.yml "purge-last-accessed: PT1H"
-has actions/image-env/action.yml "purge-last-accessed: PT1H"
-for w in image-check release; do
-  has "workflows/$w.yml" "cutoff=\$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)"
-  has "workflows/$w.yml" "[[ \$used > \$cutoff ]] && continue"
-done
 has workflows/image-check.yml "only=\$(.github/scripts/scenario-list \"\$INPUT_ONLY\")"
-# With it, a purge takes the caches this one spares.
-if grep -rn "purge-created:" "$root/.github"; then fail "a purge goes by when a cache was made"; fi
+has workflows/cache-prune.yml "group: cache-prune"
+has workflows/cache-prune.yml "cancel-in-progress: false"
+for w in verify image-check release; do
+  has "workflows/$w.yml" "actions: read"
+  if grep -E "actions: write|purge:|api .*DELETE" "$root/.github/workflows/$w.yml"; then
+    fail "$w can delete caches"
+  fi
+done
+if grep -E "purge:|api .*DELETE" "$root/.github/actions/image-env/action.yml"; then fail "image-env purges caches"; fi
 
 # A pin moved in flake.lock keeps the image key, so the image check builds
 # only the core; the OS Image's own files change it.

@@ -100,7 +100,7 @@ jobs:
     timeout-minutes: 180
     permissions:
       contents: write # push tag vX.Y.Z after check and upload pass
-      actions: write # purge older Nix and build root caches on main
+      actions: read # image-check runs, and the run summary
     outputs:
       version: ${{ steps.version.outputs.version }}
     steps:
@@ -275,7 +275,6 @@ jobs:
         id: env
         if: ${{ steps.uploaded.outputs.already != 'true' }}
         with:
-          save: ${{ github.ref == 'refs/heads/main' }}
           image-cache: ${{ steps.decide.outputs.build_image }}
 
       # Download the previous release and its image only when the VM check runs.
@@ -319,8 +318,10 @@ jobs:
         env:
           ONLY: ${{ steps.scope.outputs.only }}
           GOPROXY: https://proxy.golang.org|direct
+        # The output is kept for the run summary's scenario times.
         run: |
-          make image-check CPUS="$(nproc)" ONLY="$ONLY"
+          set -o pipefail
+          make image-check CPUS="$(nproc)" ONLY="$ONLY" 2>&1 | { tee "$RUNNER_TEMP/image-check.log" || cat; }
           .github/scripts/image-check-summary image/out/check-coverage >> "$GITHUB_STEP_SUMMARY"
 
       # A failed check leaves its logs behind (image/out/vm/logs, a folder per
@@ -385,11 +386,11 @@ jobs:
           out=$(.github/scripts/release-tag push "$VERSION" "$GITHUB_SHA")
           echo "$out" | tee -a "$GITHUB_STEP_SUMMARY"
 
-      # The Nix store saves itself at the end of a green job (image-env).
-      # Only the Arch build root is cached (without pacman's downloaded
-      # packages); mkosi fetches the snapshot's packages from the Arch mirror
-      # on dl.homelab-ngx.com. Saved once make image has passed, even when
-      # the check fails.
+      # Of the image build only the Arch build root is cached, without pacman's
+      # downloaded packages: mkosi fetches the snapshot's packages from the Arch
+      # mirror on dl.homelab-ngx.com. Saved once make image has passed, even
+      # when the check fails. .github/workflows/cache-prune.yml deletes the
+      # superseded caches.
       - name: Pack the image cache
         id: pack
         if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.image.outcome == 'success' && steps.env.outputs.image-cache-hit != 'true' }}
@@ -410,25 +411,26 @@ jobs:
           path: ${{ runner.temp }}/homelab-image.tar.zst
           key: ${{ steps.env.outputs.image-cache-key }}
 
-      # As in image-env: a cache used in the last hour may be another run's.
-      - name: Purge old image caches
-        if: ${{ !cancelled() && github.ref == 'refs/heads/main' && steps.pack.outputs.packed == '1' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          KEEP_KEY: ${{ steps.env.outputs.image-cache-key }}
-        run: |
-          cutoff=$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)
-          for prefix in "buildroot-$RUNNER_OS-" "image-$RUNNER_OS-"; do
-            gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?key=$prefix" \
-              --jq '.actions_caches[] | "\(.id)\t\(.key)\t\(.last_accessed_at)"' |
-            while IFS=$'\t' read -r id key used; do
-              [ -n "$id" ] || continue
-              [ "$key" = "$KEEP_KEY" ] && continue
-              [[ $used > $cutoff ]] && continue
-              echo "deleting old cache $id ($key)"
-              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || true
-            done
-          done
+      # Not from a release that reused a check: its store lacks the check's
+      # tools, and an entry is never updated.
+      - name: Save the Nix store cache
+        if: ${{ steps.uploaded.outputs.already != 'true' && steps.reuse.outputs.reused != 'true' && github.ref == 'refs/heads/main' && steps.env.outputs.nix-cache-hit != 'true' }}
+        continue-on-error: true
+        uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: ${{ steps.env.outputs.nix-cache-key }}
+
+      - name: Run summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: ./.github/actions/ci-summary
+        with:
+          name: release
+          check-log: ${{ runner.temp }}/image-check.log
+          caches: |
+            Nix store|${{ steps.env.outputs.nix-cache-key }}|${{ steps.env.outputs.nix-cache-restored-key }}|${{ steps.env.outputs.nix-cache-seconds }}|Save the Nix store cache
+            Arch build root|${{ steps.env.outputs.image-cache-key }}|${{ steps.env.outputs.image-cache-restored-key }}|${{ steps.env.outputs.image-cache-seconds }}|Save the image cache
 
   # Everything after the upload. Each step can run again: a version that is
   # listed stays listed once, /latest and the installer link follow the
@@ -440,6 +442,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: write # the GitHub Release
+      actions: read # the run summary
     env:
       VERSION: ${{ needs.release.outputs.version }}
     steps:
@@ -492,3 +495,11 @@ jobs:
           INSTALLER_REDIRECT: ${{ vars.INSTALLER_REDIRECT }}
           LATEST_IMAGE: ${{ steps.listed.outputs.latest_image }}
         run: .github/scripts/release-announce installer "$LATEST_IMAGE"
+
+      - name: Run summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: ./.github/actions/ci-summary
+        with:
+          name: announce

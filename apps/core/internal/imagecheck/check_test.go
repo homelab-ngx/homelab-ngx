@@ -472,6 +472,10 @@ func (r *Run) runScenarios(t *testing.T) {
 			if s.leftOut != nil && s.leftOut(r) != "" {
 				return leftOut
 			}
+			start := time.Now()
+			defer func() {
+				r.P.Plain(fmt.Sprintf("image-check: scenario %s took %s", s.name, report.Took(time.Since(start))))
+			}()
 			if t.Run(s.name, func(t *testing.T) { r.runScenario(t, s) }) {
 				return passed
 			}

@@ -2,10 +2,15 @@
 # dashboard tests, nix-check, sh-check and corpus-check. A contributor runs it
 # before pushing; this run catches a push that did not.
 #
-# Three caches, each saved by a run on main when its key is new: the Nix
-# store (the dev shell's closure), Go's module and build caches, and npm's
-# download cache. The keys follow the files that change them, so a push that
-# changes none of those files restores everything and saves nothing.
+# Only main saves caches. A prefix match seeds the next immutable entry.
+# cache-prune.yml keeps the two newest entries in each namespace and
+# protects entries saved or restored in the last hour.
+#
+# nix-verify follows flake.lock and the files that define the dev shell.
+# gomod-verify follows Go manifests and checksums. npm-verify follows the
+# dashboard lockfile. Neither changes when an unrelated Nix pin moves.
+# gobuild-verify also includes the Go and C compiler store paths and UTC
+# date. Refresh it daily because Go trims build entries unused for five days.
 name: verify
 
 on:
@@ -33,7 +38,7 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      actions: write # purge older Nix caches
+      actions: read # the run summary reads this job's steps and the caches
     env:
       GOPROXY: https://proxy.golang.org|direct
     steps:
@@ -46,31 +51,49 @@ jobs:
           extra_nix_config: |
             experimental-features = nix-command flakes
 
-      # Runs overlap, so a purge does not delete a cache that was saved or
-      # restored in the last hour: longer than this job's timeout, so no run
-      # still going loses its cache, and an older commit's run does not
-      # delete the one a newer commit just saved.
       - name: Nix store cache
-        uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        id: nix
+        uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
         with:
           primary-key: nix-verify-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/devshells.nix', 'nix/default.nix') }}
           restore-prefixes-first-match: nix-verify-${{ runner.os }}-
-          save: ${{ github.ref == 'refs/heads/main' }}
-          purge: ${{ github.ref == 'refs/heads/main' }}
-          purge-prefixes: nix-verify-${{ runner.os }}-
-          purge-last-accessed: PT1H
-          purge-primary-key: never
 
-      - name: Go and npm caches
-        id: deps
+      # Their store paths name the builds of Go and the C compiler exactly.
+      - name: Go build cache key
+        id: toolchain
+        run: |
+          set -o pipefail
+          # shellcheck disable=SC2016 # expanded in the dev shell
+          paths=$(nix develop -c sh -c 'readlink -f "$(command -v go)" "$(command -v cc)"' | grep '^/nix/store/')
+          printf '%s\n' "$paths"
+          echo "id=$(sha256sum <<<"$paths" | cut -c1-16)" >> "$GITHUB_OUTPUT"
+          echo "day=$(date -u +%Y-%m-%d)" >> "$GITHUB_OUTPUT"
+
+      - name: Go module cache
+        id: gomod
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-            ~/.npm
-          key: deps-verify-${{ runner.os }}-${{ hashFiles('flake.lock', 'apps/core/go.sum', 'apps/backup-runner/go.mod', 'apps/dashboard/package-lock.json') }}
-          restore-keys: deps-verify-${{ runner.os }}-
+          path: ~/go/pkg/mod
+          key: gomod-verify-${{ runner.os }}-${{ hashFiles('apps/core/go.mod', 'apps/core/go.sum', 'apps/backup-runner/go.mod', 'apps/backup-runner/go.sum') }}
+          restore-keys: gomod-verify-${{ runner.os }}-
+
+      - name: Go build cache
+        id: gobuild
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: gobuild-verify-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('apps/core/go.mod', 'apps/core/go.sum', 'apps/backup-runner/go.mod', 'apps/backup-runner/go.sum') }}-${{ steps.toolchain.outputs.day }}
+          restore-keys: |
+            gobuild-verify-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-${{ hashFiles('apps/core/go.mod', 'apps/core/go.sum', 'apps/backup-runner/go.mod', 'apps/backup-runner/go.sum') }}-
+            gobuild-verify-${{ runner.os }}-${{ steps.toolchain.outputs.id }}-
+
+      - name: npm cache
+        id: npm
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm/_cacache
+          key: npm-verify-${{ runner.os }}-${{ hashFiles('apps/dashboard/package-lock.json') }}
+          restore-keys: npm-verify-${{ runner.os }}-
 
       - name: make dashboard-deps
         run: make dashboard-deps
@@ -85,15 +108,45 @@ jobs:
           fi
           make verify BASE="$base"
 
-      - name: Save the Go and npm caches
-        if: ${{ github.ref == 'refs/heads/main' && steps.deps.outputs.cache-hit != 'true' }}
+      - name: Save the Nix store cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.nix.outputs.hit-primary-key != 'true' }}
+        uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+        with:
+          primary-key: ${{ steps.nix.outputs.primary-key }}
+
+      - name: Save the Go module cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.gomod.outputs.cache-hit != 'true' }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: |
-            ~/.cache/go-build
-            ~/go/pkg/mod
-            ~/.npm
-          key: ${{ steps.deps.outputs.cache-primary-key }}
+          path: ~/go/pkg/mod
+          key: ${{ steps.gomod.outputs.cache-primary-key }}
+
+      - name: Save the Go build cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.gobuild.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/go-build
+          key: ${{ steps.gobuild.outputs.cache-primary-key }}
+
+      - name: Save the npm cache
+        if: ${{ github.ref == 'refs/heads/main' && steps.npm.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm/_cacache
+          key: ${{ steps.npm.outputs.cache-primary-key }}
+
+      - name: Run summary
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        timeout-minutes: 3
+        uses: ./.github/actions/ci-summary
+        with:
+          name: verify
+          caches: |
+            Nix store|${{ steps.nix.outputs.primary-key }}|${{ steps.nix.outputs.restored-key }}|Nix store cache|Save the Nix store cache
+            Go modules|${{ steps.gomod.outputs.cache-primary-key }}|${{ steps.gomod.outputs.cache-matched-key }}|Go module cache|Save the Go module cache
+            Go build|${{ steps.gobuild.outputs.cache-primary-key }}|${{ steps.gobuild.outputs.cache-matched-key }}|Go build cache|Save the Go build cache
+            npm|${{ steps.npm.outputs.cache-primary-key }}|${{ steps.npm.outputs.cache-matched-key }}|npm cache|Save the npm cache
 
       # The result by its commit, whatever it is: a run of a later commit
       # says nothing about this one.

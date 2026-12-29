@@ -1,0 +1,47 @@
+# Deletes superseded Actions caches (.github/scripts/cache-prune has the list
+# of namespaces and how many entries of each stay). It runs after each
+# workflow that saves a cache on main, and by hand.
+#
+# It is the only workflow that deletes caches, and its runs wait for each
+# other. The jobs that save never delete, so two of them can overlap. When
+# several end at once, GitHub keeps one waiting run and cancels the others;
+# the one that is left sees every entry.
+name: cache prune
+
+on:
+  workflow_run:
+    workflows: [verify, image check, release, demo]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Say what would be deleted, and delete nothing
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write # delete caches
+    steps:
+      # A workflow_run checks out main, whatever started it.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Prune
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run }}
+        run: .github/scripts/cache-prune

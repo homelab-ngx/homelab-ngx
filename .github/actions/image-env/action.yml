@@ -1,28 +1,46 @@
-# The runner set up to build and check the image: room on the disk, KVM and
-# systemd-nspawn, Nix, and two caches.
-#   - The Nix store: the core extension's builds, bcdu's above all (a static
-#     Rust build of a pinned input, ~10 minutes on a hosted runner).
-#   - /var/cache/homelab-image: image/build.sh's Arch build root for the
-#     snapshot (mkosi's packages come from dl.homelab-ngx.com/arch).
-# A run restores the newest cache whose key shares the prefix. Only a run on
-# main saves (save: true): a cache saved on a tag is seen by that tag alone,
-# one saved on main by every ref. image-check.yml saves; release.yml reads.
+# Set up KVM, systemd-nspawn and Nix. Restore the exact key or the
+# newest entry with the same prefix. Only main saves, in image-check.yml
+# and release.yml. The reproducible builds only read these caches.
+#
+# The Nix store key covers the Nix definitions, lockfile and dependency
+# checksums. Limit restores to the current ISO week (UTC). Each save
+# includes the previous store, which grew to 4.7 GB over several weeks.
+# The Arch build root key covers the snapshot and image/build.sh. Only
+# builds of the same snapshot share a root.
+#
+# cache-prune.yml keeps one store and two build roots. Entries saved or
+# restored in the last hour stay until a later cleanup.
 name: image build environment
 description: Room, KVM, vsock, systemd-nspawn, Nix and the build caches for make image and make image-check
 inputs:
-  save:
-    description: Save the Nix store at the end of a green job, and purge the Nix caches unused for an hour (needs actions write). The image cache is saved by the caller (image-cache-key).
-    default: 'false'
   image-cache:
     description: Restore and unpack the Arch build root cache (only needed when building an image)
     default: 'true'
 outputs:
+  nix-cache-key:
+    description: The key to save the Nix store under
+    value: ${{ steps.nix-cache.outputs.primary-key }}
+  nix-cache-restored-key:
+    description: The key the Nix store was restored from, empty for none
+    value: ${{ steps.nix-cache.outputs.restored-key }}
+  nix-cache-hit:
+    description: '"true" when there is an entry with that exact key'
+    value: ${{ steps.nix-cache.outputs.hit-primary-key }}
+  nix-cache-seconds:
+    description: How long the Nix store took to restore
+    value: ${{ steps.nix-end.outputs.seconds }}
   image-cache-key:
     description: The key to save /var/cache/homelab-image under
     value: ${{ steps.image-cache.outputs.cache-primary-key }}
   image-cache-hit:
     description: '"true" when the image cache was restored by that exact key'
     value: ${{ steps.image-cache.outputs.cache-hit }}
+  image-cache-restored-key:
+    description: The key the image cache was restored from, empty for none
+    value: ${{ steps.image-cache.outputs.cache-matched-key }}
+  image-cache-seconds:
+    description: How long the image cache took to restore and unpack
+    value: ${{ steps.image-end.outputs.seconds }}
 runs:
   using: composite
   steps:
@@ -61,20 +79,30 @@ runs:
         extra_nix_config: |
           experimental-features = nix-command flakes
 
-    # Runs overlap (a push, the schedule, one by hand, a release), so a purge
-    # does not delete a cache that was saved or restored in the last hour. An
-    # older commit's run then keeps the one a newer commit just saved. One
-    # cache takes almost half of GitHub's 10 GB, so the time is not longer.
+    # The jobs API does not show the steps of a composite action, so the two
+    # restores are timed here for the run summary.
+    - name: Note the time and the week
+      id: nix-start
+      shell: bash
+      run: |
+        echo "at=$(date +%s)" >> "$GITHUB_OUTPUT"
+        echo "week=$(date -u +%G-w%V)" >> "$GITHUB_OUTPUT"
+
     - name: Nix store cache
-      uses: nix-community/cache-nix-action@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
+      id: nix-cache
+      uses: nix-community/cache-nix-action/restore@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2
       with:
-        primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.lock', '**/*.nix', 'apps/core/go.sum', 'apps/dashboard/package-lock.json') }}
-        restore-prefixes-first-match: nix-${{ runner.os }}-
-        save: ${{ inputs.save }}
-        purge: ${{ inputs.save }}
-        purge-prefixes: nix-${{ runner.os }}-
-        purge-last-accessed: PT1H
-        purge-primary-key: never
+        primary-key: nix-${{ runner.os }}-${{ steps.nix-start.outputs.week }}-${{ hashFiles('flake.lock', '**/*.nix', 'apps/core/go.sum', 'apps/dashboard/package-lock.json') }}
+        restore-prefixes-first-match: nix-${{ runner.os }}-${{ steps.nix-start.outputs.week }}-
+
+    - name: Time of the Nix store cache
+      id: nix-end
+      continue-on-error: true
+      shell: bash
+      run: |
+        now=$(date +%s)
+        echo "at=$now" >> "$GITHUB_OUTPUT"
+        echo "seconds=$((now - ${{ steps.nix-start.outputs.at }}))" >> "$GITHUB_OUTPUT"
 
     - name: Image cache key
       id: image-key
@@ -103,3 +131,10 @@ runs:
         sudo tar --zstd --numeric-owner -xpf "$RUNNER_TEMP/homelab-image.tar.zst" -C /var/cache
         rm -f "$RUNNER_TEMP/homelab-image.tar.zst"
         sudo du -sh /var/cache/homelab-image
+
+    - name: Time of the image cache
+      id: image-end
+      continue-on-error: true
+      if: inputs.image-cache == 'true'
+      shell: bash
+      run: echo "seconds=$(($(date +%s) - ${{ steps.nix-end.outputs.at }}))" >> "$GITHUB_OUTPUT"

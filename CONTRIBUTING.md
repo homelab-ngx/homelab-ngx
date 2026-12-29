@@ -401,7 +401,27 @@ cancel the run.
 scripts and the workflows' steps. It also runs `scripts/ci-triggers-test`,
 which lists the workflows that each kind of push starts, and
 `scripts/ci-scope-test`, which tests how a release chooses its scope and reuses
-a check. When you change a workflow's `paths`, update `ci-triggers-test`.
+a check. `scripts/ci-cache-test` tests the run summary and cache cleanup.
+When you change a workflow's `paths`, update `ci-triggers-test`.
+
+The verify, image check, release and reproducible build jobs report cache
+results and elapsed times on the run page. Download the same data as JSON
+from the `ci-summary-<job>-<attempt>` artifacts. Sizes come from the Actions
+cache inventory. An evicted entry can have a known restore time and no size.
+Save times include packing the Arch build root. Another job can save the
+same key first, so the time measures the attempt. Older tags can lack
+cache outputs. Their reports mark missing results as unknown.
+
+To estimate the time saved, compare successful runs on the same commit
+and runner type. Match the build mode and VM scenarios. Compare a miss
+with an exact hit. Include setup, restores and saves in both totals.
+For the image jobs, setup already includes the restores.
+
+Only main saves these caches. The comments in `verify.yml` and
+`.github/actions/image-env/action.yml` describe the keys.
+The **cache prune** workflow removes old entries after runs on main.
+See `.github/scripts/cache-prune` for the limits. Preview the cleanup with
+`gh workflow run cache-prune.yml --ref main`.
 
 The **reproducible** workflow (`.github/workflows/reproducible.yml`) builds
 the same commit on two separate runners weekly and on demand, and fails if

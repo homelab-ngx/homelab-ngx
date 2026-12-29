@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Keep recent Actions caches on main. Only cache-prune.yml deletes entries.
+# It runs after writers finish and serializes cleanups. Delete by immutable
+# ID so a concurrent save under the same key cannot replace the target.
+# Leave entries saved or restored in the last hour for overlapping runs.
+# The next cleanup checks them again.
+#
+# Run with GH_TOKEN (actions: write) and GITHUB_REPOSITORY.
+# Set DRY_RUN=false to apply the plan.
+set -euo pipefail
+
+repo=${GITHUB_REPOSITORY:?}
+summary=${GITHUB_STEP_SUMMARY:-/dev/null}
+in_use=3600
+
+# Keep one image job's Nix store. A single entry reached 4.7 GB.
+# Keep two of each smaller cache. Zero retires an old key prefix.
+namespaces='
+nix-Linux-                 1
+buildroot-Linux-           2
+nix-verify-Linux-          2
+gobuild-verify-Linux-      2
+gomod-verify-Linux-        2
+npm-verify-Linux-          2
+node-cache-Linux-x64-npm-  2
+deps-verify-Linux-         0
+image-Linux-               0
+'
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+gh api --paginate "repos/$repo/actions/caches?ref=refs/heads/main&per_page=100" --jq '.actions_caches[]' > "$tmp/list"
+jq -s --arg namespaces "$namespaces" --argjson in_use "$in_use" --argjson now "${NOW:-$(date +%s)}" '
+  def epoch: sub("\\.[0-9]+"; "") | fromdateiso8601;
+  # A job from the previous week can finish after the first save this week.
+  ("nix-Linux-" + ($now | strftime("%G-w%V")) + "-") as $current
+  | unique_by(.id) as $all
+  | [$namespaces | split("\n")[] | select(. != "") | [splits(" +")] | {prefix: .[0], keep: (.[1] | tonumber)}]
+  | map(.prefix as $p | .keep as $keep
+      | [$all[] | select(.ref == "refs/heads/main" and (.key | startswith($p)))]
+      | sort_by((.key | startswith($current)), (.created_at | epoch), .id) | reverse | to_entries
+      | map(.value + {prefix: $p, verdict: (
+          if .key < $keep then "keep"
+          elif $now - ([.value.created_at, .value.last_accessed_at] | map(epoch) | max) < $in_use then "in use"
+          else "delete" end)}))
+  | add' "$tmp/list" > "$tmp/plan"
+
+{
+  echo "### Caches on main"
+  echo
+  echo "| Cache | Size | Created (UTC) | Action |"
+  echo "| --- | ---: | --- | --- |"
+  jq -r '.[] | "| \(.key[:48]) | \(.size_in_bytes / 1e6 | round) MB | \(.created_at[:16]) | \(.verdict) |"' "$tmp/plan"
+  echo
+  jq -r '"\(map(select(.verdict != "delete").size_in_bytes) | add // 0 | . / 1e6 | round) MB stay, \(map(select(.verdict == "delete").size_in_bytes) | add // 0 | . / 1e6 | round) MB go."' "$tmp/plan"
+} | tee -a "$summary"
+
+[ "${DRY_RUN:-true}" = false ] || { echo "dry run: nothing deleted"; exit 0; }
+# An entry can be gone already: GitHub evicts too.
+jq -r '.[] | select(.verdict == "delete") | "\(.id)\t\(.key)"' "$tmp/plan" |
+  while IFS=$'\t' read -r id key; do
+    echo "deleting $id ($key)"
+    gh api -X DELETE "repos/$repo/actions/caches/$id" </dev/null || echo "::warning::cache $id was not deleted"
+  done

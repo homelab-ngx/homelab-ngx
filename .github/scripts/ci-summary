@@ -1,0 +1,112 @@
+#!/usr/bin/env bash
+# Usage: .github/scripts/ci-summary <output.json>
+#
+# Report cache results and elapsed times in the run summary and as JSON.
+# Each part is optional. Leave out measurements that cannot be read.
+#
+# The times and results of the steps come from GitHub's jobs API, the sizes
+# from its caches API. Neither shows the steps inside a composite action, so
+# image-env measures its own restores.
+#
+# Environment:
+#   CACHES        a line per cache, fields separated by "|":
+#                   name|key|restored key|restore|save
+#                 restore and save are each the name of the job's step that
+#                 did it, or its seconds. A line without a key is a cache
+#                 the job did not use.
+#   CHECK_LOG     the output of make image-check, for the time of each scenario
+#   SUMMARY_STEP  the step that runs this script (default "Run summary")
+#   GH_TOKEN      a token with actions: read
+# and the runner's own GITHUB_* and RUNNER_* variables.
+set -uo pipefail
+
+out=${1:?usage: $0 <output.json>}
+repo=${GITHUB_REPOSITORY:-}
+summary=${GITHUB_STEP_SUMMARY:-/dev/stdout}
+step=${SUMMARY_STEP:-Run summary}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"; exit 0' EXIT
+mkdir -p "$(dirname "$out")"
+
+# The job's steps with their seconds. The API can be a few seconds behind the
+# runner, so wait until this step is the first one that is not completed.
+echo '[]' > "$tmp/steps"
+for _ in 1 2 3 4 5; do
+  if gh api "repos/$repo/actions/runs/${GITHUB_RUN_ID:-0}/attempts/${GITHUB_RUN_ATTEMPT:-1}/jobs?per_page=100" > "$tmp/jobs" 2>/dev/null &&
+    jq -e --arg runner "${RUNNER_NAME:-}" '
+      [.jobs[] | select(.status != "completed" and .runner_name == $runner)][0].steps // empty
+      | sort_by(.number)' "$tmp/jobs" > "$tmp/job" 2>/dev/null; then
+    jq '[.[] | select(.status == "completed" and .conclusion != "skipped" and .started_at and .completed_at)
+      | {name, conclusion, seconds: ((.completed_at | sub("\\.[0-9]+"; "") | fromdateiso8601) - (.started_at | sub("\\.[0-9]+"; "") | fromdateiso8601))}]' \
+      "$tmp/job" > "$tmp/new" 2>/dev/null && mv "$tmp/new" "$tmp/steps"
+    [ "$(jq -r '[.[] | select(.status != "completed")][0].name // ""' "$tmp/job")" != "$step" ] || break
+  fi
+  sleep "${CI_SUMMARY_WAIT:-2}"
+done
+
+# Every cache's key and size, on any ref.
+gh api --paginate "repos/$repo/actions/caches?per_page=100" --jq '.actions_caches[] | {key, ref, size: .size_in_bytes}' 2>/dev/null |
+  jq -s . > "$tmp/sizes" 2>/dev/null || echo 'null' > "$tmp/sizes"
+
+jq -R -s --slurpfile steps "$tmp/steps" --slurpfile sizes "$tmp/sizes" '
+  def seconds: . as $s | if . == "" then null else (tonumber? // ([$steps[0][] | select(.name == $s) | .seconds][0])) end;
+  def ran: . as $s | . != "" and ((tonumber? // null) != null or any($steps[0][]; .name == $s and .conclusion == "success"));
+  def size: . as $k
+    | [$sizes[0][]? | select(.key == $k and (.ref == env.GITHUB_REF or .ref == "refs/heads/main")) | .size]
+    | unique | if length == 1 then .[0] else null end;
+  def save_time: (. | seconds) as $elapsed
+    | if . == "Save the image cache" and $elapsed != null
+      then $elapsed + ("Pack the image cache" | seconds // 0)
+      else $elapsed end;
+  [split("\n")[] | split("|") | map(gsub("^\\s+|\\s+$"; "")) | select(.[0] // "" | . != "")
+   | (. + ["", "", "", "", ""])[:5] as [$name, $key, $restored, $restore, $save]
+   | {name: $name, key: $key, restored_key: $restored,
+      result: (if $key == "" then "not used"
+               elif $key == "unknown" or $restored == "unknown" then "unknown"
+               elif $restored == $key then "exact"
+               elif $restored != "" then "partial"
+               else "miss" end)}
+   + (if $key == "" then {} else {restored_bytes: ($restored | size), restore_seconds: ($restore | seconds)} end)
+   + (if $key != "" and ($save | ran) then {saved_bytes: ($key | size), save_seconds: ($save | save_time)} else {} end)]
+  ' <<<"${CACHES:-}" > "$tmp/caches" 2>/dev/null || echo '[]' > "$tmp/caches"
+
+# The check times each VM scenario, including setup and shutdown.
+echo '[]' > "$tmp/check"
+if [ -n "${CHECK_LOG:-}" ] && [ -r "$CHECK_LOG" ]; then
+  jq -Rn '
+    [inputs | capture("^image-check: scenario (?<scenario>[a-z]+) took (?<min>[0-9]+) min (?<sec>[0-9]+) s$")
+     | {scenario, seconds: ((.min | tonumber) * 60 + (.sec | tonumber))}]' \
+    "$CHECK_LOG" > "$tmp/new" 2>/dev/null && mv "$tmp/new" "$tmp/check"
+fi
+
+if ! jq -n --slurpfile steps "$tmp/steps" --slurpfile caches "$tmp/caches" --slurpfile check "$tmp/check" --slurpfile sizes "$tmp/sizes" '
+  {schema: 1, workflow: env.GITHUB_WORKFLOW, job: (env.REPORT_NAME // env.GITHUB_JOB), event: env.GITHUB_EVENT_NAME, ref: env.GITHUB_REF, sha: env.GITHUB_SHA,
+   source_sha: (env.SOURCE_SHA // env.GITHUB_SHA), run_id: env.GITHUB_RUN_ID, run_attempt: env.GITHUB_RUN_ATTEMPT,
+   caches: $caches[0], steps: $steps[0], scenarios: $check[0],
+   repository_caches: (if $sizes[0] == null then null else {count: ($sizes[0] | length), bytes: ([$sizes[0][].size] | add // 0)} end)}' > "$out"; then
+  echo "ci-summary: no report" >&2
+  exit 0
+fi
+
+jq -r '
+  def time: if . == null then "" elif . >= 60 then "\(. / 60 | floor) min \(. % 60) s" else "\(.) s" end;
+  def mb: if . == null then "" else "\(. / 1e6 | round) MB" end;
+  def cell: gsub("\\|"; "\\|") | gsub("[\r\n]+"; " ");
+  "### Cache Results and Times for \(.job // "job")",
+  (if .source_sha != .sha then "Built commit `\(.source_sha)`." else empty end),
+  (if (.caches | length) > 0 then
+    "", "| Cache | Result | Restored | Restore | Saved | Save |", "| --- | --- | ---: | ---: | ---: | ---: |",
+    (.caches[] | "| \(.name | cell) | \(.result) | \(.restored_bytes | mb) | \(.restore_seconds | time) | \(.saved_bytes | mb) | \(.save_seconds | time) |")
+   else empty end),
+  (if .repository_caches.count > 0 then "", "The repository has \(.repository_caches.count) caches, \(.repository_caches.bytes | mb)." else empty end),
+  (.steps | if length > 0 then
+    "", "| Step | Time |", "| --- | ---: |", (.[] | "| \(.name | cell) | \(.seconds | time) |")
+   else empty end),
+  (if (.scenarios | length) > 0 then
+    "", "| VM scenario | Time |", "| --- | ---: |",
+    (.scenarios[] | "| \(.scenario) | \(.seconds | time) |")
+   else empty end)
+  ' "$out" >> "$summary" 2>/dev/null
+# The same on one line in the log.
+echo "ci-summary: $(jq -c . "$out" 2>/dev/null)"
+exit 0
