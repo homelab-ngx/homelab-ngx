@@ -46,7 +46,7 @@ help:
 	make demo-serve        build the demo and serve it at http://localhost:3002
 	make demo-check        build the demo and load every page of it in a browser
 	make nix-check         nix fmt --fail-on-change, nix flake check --no-build
-	make sh-check          shellcheck on the image's and CI's scripts
+	make sh-check          shellcheck and tests on the image's and CI's scripts
 	make core              build only the core extension into image/out/core  [VERSION=]
 	make image             build the image host (mkosi) and the core extension into image/out  [VERSION=]
 	make image-variant     a second version copied from a built one, for image-check's fall back  [FROM= VERSION=]
@@ -155,12 +155,14 @@ nix-check:
 
 # The image's and CI's scripts run on Linux, in a VM, as root or on a runner:
 # this is the check of them that runs anywhere. update-hashes-test runs
-# update-hashes.sh with a stand-in for iets. The Go test finds a direct
+# update-hashes.sh with a stand-in for iets, and release-test stops and
+# resumes a release against a local release server. The Go test finds a direct
 # call of Nix in image/; Go's test cache does not see the scripts change, hence
 # -count=1.
 sh-check:
-	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/update-hashes-test
+	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/release-test scripts/update-hashes.sh scripts/update-hashes-test
 	scripts/update-hashes-test
+	scripts/release-test
 	cd apps/core
 	go test -count=1 -run 'TestScriptsCallOnlyIets|TestDirectCallsAreFound' ./internal/nixbuild
 
@@ -187,7 +189,7 @@ verify-changed:
 			apps/core/*) add daemon-test ;;
 			apps/dashboard/*) add dashboard-test ;;
 			*.nix|flake.lock|nix/*) add nix-check ;;
-			image/*.sh|.github/scripts/*|scripts/image-key|scripts/release-notes|scripts/update-hashes*) add sh-check ;;
+			image/*.sh|.github/scripts/*|scripts/image-key|scripts/release-notes|scripts/release-test|scripts/update-hashes*) add sh-check ;;
 			scripts/corpus-check) add sh-check corpus-check ;;
 			docs/*|*.md|scripts/run) ;;
 			*) add verify ;;

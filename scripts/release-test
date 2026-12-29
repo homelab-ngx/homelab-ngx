@@ -1,0 +1,604 @@
+#!/usr/bin/env bash
+# release-test: publish releases to a server on localhost with the scripts
+# release.yml runs, stop them at each point where a run can stop, and run them
+# again. Nothing leaves this machine: the git remote is a bare repo, the
+# signing key is made here, and b2, gh, nix and Cloudflare's API are stand-ins.
+#
+# release_job and announce_job below are the workflow's two jobs without the
+# build: the same scripts in the same order.
+set -euo pipefail
+
+# The cases are in groups that share nothing, each with a server, a key and a
+# repo of its own, and the groups run side by side. release-test GROUP runs one.
+groups=(http whole upload_stopped tag_stopped lists_stopped announcement_stopped tag_refused version_refused)
+if [ "$#" -eq 0 ]; then
+  logs=$(mktemp -d)
+  trap 'rm -rf "$logs"' EXIT
+  pids=()
+  for g in "${groups[@]}"; do
+    "$0" "$g" > "$logs/$g" 2>&1 &
+    pids+=("$!")
+  done
+  failed=0
+  for i in "${!pids[@]}"; do
+    wait "${pids[$i]}" || { failed=1; echo "release-test ${groups[$i]} failed:"; cat "$logs/${groups[$i]}"; } >&2
+  done
+  [ "$failed" -eq 0 ] || exit 1
+  echo "release-test passed."
+  exit 0
+fi
+group=$1
+case " ${groups[*]} " in *" $group "*) ;; *) echo "usage: $0 [${groups[*]}]" >&2; exit 2 ;; esac
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+bin=$root/.github/scripts
+dir=$(mktemp -d)
+server=''
+cleanup() {
+  [ -z "$server" ] || kill "$server" 2>/dev/null || true
+  GNUPGHOME=$dir/gnupg gpgconf --kill all 2>/dev/null || true
+  rm -rf "$dir"
+}
+trap cleanup EXIT
+
+# Nothing of the caller's reaches the scripts: no git identity, no token.
+unset GITHUB_STEP_SUMMARY GH_TOKEN B2_BIN REPO_URL
+export HOME=$dir/home GIT_CONFIG_NOSYSTEM=1
+export GNUPGHOME=$dir/gnupg
+export GIT_AUTHOR_NAME=test GIT_AUTHOR_EMAIL=test@example.com GIT_COMMITTER_NAME=test GIT_COMMITTER_EMAIL=test@example.com
+export FIXTURE=$dir/fixture REAL_GIT
+REAL_GIT=$(command -v git)
+export RELEASE_KEYRING=$dir/key.asc RELEASE_B2_BUCKET=bucket CF_TOKEN=token INSTALLER_REDIRECT=zones/z/rules/r
+export HTTP_GET_WAITS="0 0" HTTP_GET_MAX_TIME=2 B2_RETRY_WAITS="0 0" GIT_RETRY_WAITS="0 0" GH_RETRY_WAITS="0 0"
+mkdir -p "$HOME" "$dir/stand-ins/bin" "$GNUPGHOME"
+chmod 700 "$GNUPGHOME"
+
+# --- The stand-ins -------------------------------------------------------
+
+# The release server and Cloudflare's API. www/ is what it serves. A file in
+# faults/ named after a path (/ becomes _) has one answer per line for the
+# next requests of it: a status, "stall" or "cut".
+cat > "$dir/server.py" <<'PY'
+import http.server, json, os, sys, time
+fx = sys.argv[1]
+class H(http.server.BaseHTTPRequestHandler):
+    def log_message(self, *a): pass
+    def answer(self, code, body=b"", headers=()):
+        self.send_response(code)
+        for k, v in headers: self.send_header(k, v)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def fault(self, path):
+        with open(f"{fx}/requests", "a") as f: f.write(f"{self.command} {path}\n")
+        p = f"{fx}/faults/" + path.strip("/").replace("/", "_")
+        try: lines = open(p).read().split()
+        except FileNotFoundError: return False
+        if not lines: return False
+        with open(p, "w") as f: f.write("\n".join(lines[1:]))
+        if lines[0] == "stall":
+            time.sleep(4)
+            try: self.answer(200, b"too late")
+            except OSError: pass
+        elif lines[0] == "cut":
+            self.send_response(200)
+            self.send_header("Content-Length", "1000")
+            self.end_headers()
+            self.wfile.write(b"half")
+        else: self.answer(int(lines[0]), b"an error page")
+        return True
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if self.fault(path): return
+        if path == "/installer":
+            try: return self.answer(302, headers=[("Location", open(f"{fx}/installer").read())])
+            except FileNotFoundError: return self.answer(404)
+        try: return self.answer(200, open(f"{fx}/www{path}", "rb").read())
+        except (FileNotFoundError, IsADirectoryError): return self.answer(404)
+    def do_PATCH(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if self.fault(self.path): return
+        if self.headers["Authorization"] != "Bearer token": return self.answer(403)
+        with open(f"{fx}/installer", "w") as f:
+            f.write(body["action_parameters"]["from_value"]["target_url"]["value"])
+        self.answer(200, b"{}")
+s = http.server.ThreadingHTTPServer(("127.0.0.1", 0), H)
+s.daemon_threads = True
+with open(f"{fx}/port.new", "w") as f: f.write(str(s.server_port))
+os.rename(f"{fx}/port.new", f"{fx}/port")
+s.serve_forever()
+PY
+
+# b2: an upload lands in www/ and in the list of uploads. $FIXTURE/b2-refuses
+# names a destination it answers 403 for. $FIXTURE/types has each destination's
+# content type.
+cat > "$dir/stand-ins/bin/backblaze-b2" <<'B2'
+#!/usr/bin/env bash
+set -euo pipefail
+[ "$1 $2" != "account authorize" ] || exit 0
+src=${*: -2:1} dest=${*: -1}
+if [ "$dest" = "$(cat "$FIXTURE/b2-refuses" 2>/dev/null)" ]; then echo "403 refused" >&2; exit 1; fi
+echo "$dest" >> "$FIXTURE/uploads"
+type=auto
+while [ "$#" -gt 0 ]; do [ "$1" != --content-type ] || type=$2; shift; done
+echo "$dest $type" >> "$FIXTURE/types"
+mkdir -p "$FIXTURE/www/$(dirname "$dest")"
+cp "$src" "$FIXTURE/www/$dest"
+B2
+
+# gh: a release is a file. $FIXTURE/gh-create holds one answer per line for the
+# next creations: "502", "403" or "lost" (created, but answered with an error).
+# $FIXTURE/gh-stale has the number of views that miss a release that exists.
+cat > "$dir/stand-ins/bin/gh" <<'GH'
+#!/usr/bin/env bash
+set -euo pipefail
+echo "$2 $3" >> "$FIXTURE/gh-calls"
+case $2 in
+  view)
+    stale=$(cat "$FIXTURE/gh-stale" 2>/dev/null || echo 0)
+    if [ -e "$FIXTURE/releases/$3" ] && [ "$stale" -gt 0 ]; then
+      echo "$((stale - 1))" > "$FIXTURE/gh-stale"
+      echo "release not found" >&2
+      exit 1
+    fi
+    [ -e "$FIXTURE/releases/$3" ] || { echo "release not found" >&2; exit 1; }
+    ;;
+  create)
+    answer=$(head -n 1 "$FIXTURE/gh-create" 2>/dev/null || true)
+    [ -z "$answer" ] || sed -i 1d "$FIXTURE/gh-create"
+    [ ! -e "$FIXTURE/releases/$3" ] || { echo "HTTP 422: Validation Failed: Release.tag_name already exists" >&2; exit 1; }
+    case $answer in 502 | 403) echo "HTTP $answer: no" >&2; exit 1 ;; esac
+    while [ "$1" != --notes-file ]; do shift; done
+    cp "$2" "$FIXTURE/releases/$(tail -n 1 "$FIXTURE/gh-calls" | cut -d' ' -f2)"
+    [ "$answer" != lost ] || { echo "HTTP 502: no" >&2; exit 1; }
+    ;;
+esac
+GH
+
+# git: the real one. $FIXTURE/git-push holds one answer per line for the next
+# pushes: "down" (not sent), "lost" (sent, but the connection broke) or
+# "fault" (GitHub's own error, which git reports as a rejected push).
+cat > "$dir/stand-ins/bin/git" <<'GIT'
+#!/usr/bin/env bash
+set -euo pipefail
+if [ "$1" = push ] && [ -s "$FIXTURE/git-push" ]; then
+  answer=$(head -n 1 "$FIXTURE/git-push")
+  sed -i 1d "$FIXTURE/git-push"
+  [ "$answer" != lost ] || "$REAL_GIT" "$@"
+  [ "$answer" != fault ] || echo " ! [remote rejected] v0.2.0 -> v0.2.0 (Internal Server Error)" >&2
+  echo "fatal: the remote end hung up unexpectedly" >&2
+  exit 128
+fi
+exec "$REAL_GIT" "$@"
+GIT
+
+cat > "$dir/stand-ins/bin/nix" <<NIX
+#!/usr/bin/env bash
+case \$1 in build) echo "$dir/stand-ins" ;; eval) echo 2.9.1 ;; *) exit 1 ;; esac
+NIX
+chmod +x "$dir/stand-ins/bin/"*
+export PATH="$dir/stand-ins/bin:$PATH"
+
+gpg --batch --quiet --passphrase '' --quick-generate-key 'release test' ed25519 sign never 2>/dev/null
+gpg --batch --armor --export > "$RELEASE_KEYRING"
+
+# --- The fixture and the two jobs ----------------------------------------
+
+# fixture: a main with commits A and B, 0.1.0 (an image release) and 0.1.1
+# (core-only) published and announced from A, both without provenance, as
+# every release before it.
+fixture() {
+  if [ -n "$server" ]; then kill "$server"; wait "$server" 2>/dev/null || true; fi
+  cd "$dir"
+  rm -rf "$FIXTURE" "$dir/repo" "$dir/origin.git" "$dir/built"
+  mkdir -p "$FIXTURE/www" "$FIXTURE/faults" "$FIXTURE/releases"
+  : > "$FIXTURE/uploads"
+  : > "$FIXTURE/gh-calls"
+  python3 -I "$dir/server.py" "$FIXTURE" &
+  server=$!
+  local i
+  for i in $(seq 100); do [ ! -e "$FIXTURE/port" ] || break; sleep 0.1; done
+  [ "$i" -lt 100 ] || die "the server did not start"
+  RELEASE_URL=http://127.0.0.1:$(cat "$FIXTURE/port")
+  export RELEASE_URL CLOUDFLARE_API=$RELEASE_URL/cf
+
+  git init -q --bare -b main "$dir/origin.git"
+  git clone -q "$dir/origin.git" "$dir/repo" 2>/dev/null
+  cd "$dir/repo"
+  git checkout -q -b main
+  git commit -q --allow-empty -m "installer: the first release"
+  git tag v0.1.0
+  git commit -q --allow-empty -m "daemon: the second release"
+  git tag v0.1.1
+  git commit -q --allow-empty -m "dashboard: a change"
+  A=$(git rev-parse HEAD)
+  git commit -q --allow-empty -m "stacks: another change"
+  B=$(git rev-parse HEAD)
+  git push -q origin main v0.1.0 v0.1.1
+
+  build 0.1.0 0.1.0 ''
+  build 0.1.1 0.1.0 ''
+  cp -r "$dir/built/." "$FIXTURE/www/"
+  printf '0.1.0\n0.1.1\n' > "$FIXTURE/www/versions"
+  echo 0.1.1 > "$FIXTURE/www/latest"
+  touch "$FIXTURE/releases/v0.1.0" "$FIXTURE/releases/v0.1.1"
+  printf '%s' "$RELEASE_URL/0.1.0/homelab-ngx_0.1.0.img" > "$FIXTURE/installer"
+  sha=$A
+}
+
+# build VERSION IMAGE COMMIT: the Sign step's files. An empty COMMIT leaves
+# out provenance.
+build() {
+  local v=$1 image=$2 commit=$3 rel=$dir/built/$1 files
+  mkdir -p "$rel/core"
+  echo "core $v" > "$rel/core/homelab-core_$v.raw"
+  echo "$image" > "$rel/image"
+  files=("core/homelab-core_$v.raw" image)
+  if [ "$image" = "$v" ]; then
+    echo "installer $v" > "$rel/homelab-ngx_$v.img"
+    echo "uki $v" > "$rel/homelab_$v.efi"
+    echo "root $v" > "$rel/homelab_$v.root.0a.raw"
+    echo '{"packages": [{"name": "linux", "version": "6.12"}]}' > "$rel/homelab_$v.manifest"
+    printf '%064d\n' 1 > "$rel/image-key"
+    files=("homelab-ngx_$v.img" "homelab_$v.efi" "homelab_$v.root.0a.raw" "homelab_$v.manifest" "${files[@]}" image-key)
+  fi
+  if [ -n "$commit" ]; then
+    "$bin/release-tag" record "$v" "$commit" > "$rel/provenance"
+    files+=(provenance)
+  fi
+  sign "$rel" "${files[@]}"
+}
+sign() {
+  (cd "$1" && shift && sha256sum "$@" > SHA256SUMS && rm -f SHA256SUMS.gpg && gpg --batch --quiet --detach-sign -o SHA256SUMS.gpg SHA256SUMS)
+}
+
+# release_job VERSION IMAGE and announce_job VERSION run as $sha, the commit
+# of the run.
+release_job() {
+  local state
+  state=$("$bin/release-tag" check "$1" "$sha") || return 1
+  if [ "$state" = published=false ]; then
+    build "$1" "$2" "$sha" || return 1
+    "$bin/release-upload" "$dir/built/$1" "$1" "$sha" || return 1
+  fi
+  "$bin/release-tag" push "$1" "$sha"
+}
+announce_job() {
+  local image lists
+  image=$("$bin/release-announce" verify "$1") || return 1
+  lists=$("$bin/release-announce" lists "$1") || return 1
+  "$bin/release-announce" github "$1" "${image#image=}" || return 1
+  "$bin/release-announce" installer "$(sed -n 's/^latest_image=//p' <<< "$lists")"
+}
+
+# --- Assertions -----------------------------------------------------------
+
+name=''
+die() {
+  echo "release-test: $name: $*" >&2
+  [ ! -s "$dir/log" ] || sed 's/^/  /' "$dir/log" >&2
+  exit 1
+}
+case_() { name=$1; : > "$dir/log"; fixture; }
+passes() { "$@" > "$dir/log" 2>&1 || die "'${*##*/}' failed"; }
+# refuses TEXT COMMAND...: it fails, and says TEXT.
+refuses() {
+  local text=$1
+  shift
+  ! "$@" > "$dir/log" 2>&1 || die "'${*##*/}' passed"
+  grep -qF -- "$text" "$dir/log" || die "'${*##*/}' did not say '$text'"
+}
+equal() { [ "$2" = "$3" ] || die "$1 is '$2', not '$3'"; }
+tag_at() { git --git-dir="$dir/origin.git" rev-parse --verify --quiet "$1^{commit}" || true; }
+requests() { grep -cxF "$1" "$FIXTURE/requests" || true; }
+sums() { (cd "$FIXTURE/www/$1" && find . -type f -exec sha256sum {} + | sort -k2); }
+
+# announced VERSION IMAGE: the release is whole, and each part is there once.
+announced() {
+  equal "/versions" "$(tr '\n' ' ' < "$FIXTURE/www/versions")" "0.1.0 0.1.1 $1 "
+  equal "/latest" "$(cat "$FIXTURE/www/latest")" "$1"
+  equal "the changelog's newest version" "$(jq -r '.releases[0].version' "$FIXTURE/www/changelog.json")" "$1"
+  [ -s "$FIXTURE/releases/v$1" ] || die "no GitHub Release"
+  equal "the installer link" "$(cat "$FIXTURE/installer")" "$RELEASE_URL/$2/homelab-ngx_$2.img"
+}
+
+# published VERSION COMMIT: uploaded from COMMIT, and not tagged.
+published() {
+  build "$1" 0.1.0 "$2"
+  cp -r "$dir/built/$1" "$FIXTURE/www/"
+}
+# unchanged: the refusal uploaded nothing and left the tag alone.
+unchanged() {
+  equal "the uploads" "$(cat "$FIXTURE/uploads")" ""
+  equal "the published files" "$(sums 0.2.0)" "$before"
+  equal "the tag" "$(tag_at v0.2.0)" "$1"
+}
+
+# --- The cases, in groups that run side by side ------------------------------
+
+group_http() {
+case_ "http-get tries again only what can pass"
+get="$bin/http-get"
+echo hello > "$FIXTURE/www/file"
+for fault in 503 429 408 stall cut; do
+  echo "$fault" > "$FIXTURE/faults/file"
+  : > "$FIXTURE/requests"
+  passes "$get" "$RELEASE_URL/file" "$dir/got"
+  equal "the file after $fault" "$(cat "$dir/got")" hello
+  equal "the tries after $fault" "$(requests "GET /file")" 2
+done
+for fault in 400 401 403 404 302; do
+  echo "$fault" > "$FIXTURE/faults/file"
+  : > "$FIXTURE/requests"
+  refuses "HTTP $fault); not trying again" "$get" "$RELEASE_URL/file" "$dir/got"
+  equal "the tries after $fault" "$(requests "GET /file")" 1
+  equal "the file after $fault" "$(cat "$dir/got")" hello
+done
+printf '500 502 504 503' > "$FIXTURE/faults/file"
+: > "$FIXTURE/requests"
+refuses "giving up" "$get" "$RELEASE_URL/file" "$dir/got"
+equal "the tries" "$(requests "GET /file")" 3
+echo 403 > "$FIXTURE/faults/file"
+refuses "HTTP 403); not trying again" "$get" --status "$RELEASE_URL/file" "$dir/got"
+passes "$get" --status "$RELEASE_URL/file" "$dir/got"
+equal "the status" "$(cat "$dir/log")" 200
+passes "$get" --status "$RELEASE_URL/none" "$dir/got"
+equal "the status" "$(cat "$dir/log")" 404
+refuses "not trying again" "$get" "$RELEASE_URL/file" "$dir/no/such/directory"
+refuses "curl exit 7); giving up" "$get" http://127.0.0.1:1/file "$dir/got"
+}
+
+group_whole() {
+case_ "an image release and then a core-only one"
+passes release_job 0.2.0 0.2.0
+equal "the uploads" "$(tr '\n' ' ' < "$FIXTURE/uploads")" \
+  "0.2.0/homelab-ngx_0.2.0.img 0.2.0/homelab_0.2.0.efi 0.2.0/homelab_0.2.0.root.0a.raw 0.2.0/homelab_0.2.0.manifest 0.2.0/core/homelab-core_0.2.0.raw 0.2.0/image 0.2.0/image-key 0.2.0/provenance 0.2.0/SHA256SUMS.gpg 0.2.0/SHA256SUMS "
+equal "the provenance" "$(cat "$FIXTURE/www/0.2.0/provenance")" "version=0.2.0"$'\n'"commit=$A"
+equal "a test build's provenance" "$("$bin/release-tag" record 0.2.0.202601020304 "$A")" "version=0.2.0.202601020304"$'\n'"commit=$A"
+refuses "is not X.Y.Z" "$bin/release-tag" push 0.2.0.202601020304 "$A"
+equal "the tag" "$(tag_at v0.2.0)" "$A"
+equal "the content types" "$(grep -v ' auto$' "$FIXTURE/types")" "$(printf '0.2.0/%s text/plain; charset=utf-8\n' image image-key provenance SHA256SUMS)"
+equal "the kind of tag" "$(git --git-dir="$dir/origin.git" cat-file -t v0.2.0)" tag
+passes announce_job 0.2.0
+announced 0.2.0 0.2.0
+equal "the lists' content types" "$(tail -n 3 "$FIXTURE/types")" \
+  "$(printf '%s; charset=utf-8\n' 'changelog.json application/json' 'versions text/plain' 'latest text/plain')"
+sha=$B
+passes release_job 0.2.1 0.2.0
+passes announce_job 0.2.1
+equal "the tag" "$(tag_at v0.2.1)" "$B"
+equal "/latest" "$(cat "$FIXTURE/www/latest")" 0.2.1
+equal "the installer link" "$(cat "$FIXTURE/installer")" "$RELEASE_URL/0.2.0/homelab-ngx_0.2.0.img"
+# Announcing an older version again moves nothing back.
+passes announce_job 0.2.0
+equal "/latest" "$(cat "$FIXTURE/www/latest")" 0.2.1
+equal "/versions" "$(tr '\n' ' ' < "$FIXTURE/www/versions")" "0.1.0 0.1.1 0.2.0 0.2.1 "
+equal "the creations of v0.2.0" "$(grep -cx 'create v0.2.0' "$FIXTURE/gh-calls")" 1
+}
+
+group_upload_stopped() {
+for stop in provenance SHA256SUMS.gpg SHA256SUMS; do
+  case_ "the upload stopped at $stop"
+  echo "0.2.0/$stop" > "$FIXTURE/b2-refuses"
+  refuses "B2 refused the request" release_job 0.2.0 0.1.0
+  equal "the state" "$("$bin/release-tag" check 0.2.0 "$sha")" published=false
+  equal "the tag" "$(tag_at v0.2.0)" ""
+  rm "$FIXTURE/b2-refuses"
+  passes release_job 0.2.0 0.1.0
+  passes announce_job 0.2.0
+  equal "the tag" "$(tag_at v0.2.0)" "$A"
+  announced 0.2.0 0.1.0
+done
+}
+
+group_tag_stopped() {
+case_ "uploaded, but the tag push refused"
+printf '#!/bin/sh\necho "no tags today" >&2\nexit 1\n' > "$dir/origin.git/hooks/pre-receive"
+chmod +x "$dir/origin.git/hooks/pre-receive"
+refuses "tag v0.2.0 was not pushed" release_job 0.2.0 0.1.0
+equal "the tag" "$(tag_at v0.2.0)" ""
+refuses "tag v0.2.0 does not exist" announce_job 0.2.0
+equal "/latest" "$(cat "$FIXTURE/www/latest")" 0.1.1
+rm "$dir/origin.git/hooks/pre-receive"
+before=$(sums 0.2.0)
+: > "$FIXTURE/uploads"
+passes release_job 0.2.0 0.1.0
+equal "the tag" "$(tag_at v0.2.0)" "$A"
+equal "the uploads of the second run" "$(cat "$FIXTURE/uploads")" ""
+equal "the published files" "$(sums 0.2.0)" "$before"
+passes announce_job 0.2.0
+announced 0.2.0 0.1.0
+
+case_ "uploaded, but GitHub was down for the tag push"
+printf 'down\ndown\ndown\n' > "$FIXTURE/git-push"
+refuses "tag v0.2.0 was not pushed" release_job 0.2.0 0.1.0
+# A run in a fresh checkout, with two more failures that pass.
+git tag -d v0.2.0 >/dev/null
+printf 'down\nfault\n' > "$FIXTURE/git-push"
+passes release_job 0.2.0 0.1.0
+equal "the tag" "$(tag_at v0.2.0)" "$A"
+
+case_ "the tag was pushed, but the answer got lost"
+printf 'lost\nlost\nlost\n' > "$FIXTURE/git-push"
+passes release_job 0.2.0 0.1.0
+equal "the tag" "$(tag_at v0.2.0)" "$A"
+
+case_ "tagged, but not announced"
+passes release_job 0.2.0 0.1.0
+object=$(git --git-dir="$dir/origin.git" rev-parse v0.2.0)
+: > "$FIXTURE/uploads"
+passes release_job 0.2.0 0.1.0
+equal "the tag object" "$(git --git-dir="$dir/origin.git" rev-parse v0.2.0)" "$object"
+equal "the uploads of the second run" "$(cat "$FIXTURE/uploads")" ""
+# A run by hand is on a later commit. The tag stands, so it can announce.
+sha=$B
+passes release_job 0.2.0 0.1.0
+passes announce_job 0.2.0
+equal "the tag" "$(tag_at v0.2.0)" "$A"
+announced 0.2.0 0.1.0
+}
+
+group_lists_stopped() {
+for stop in changelog.json versions latest; do
+  case_ "the announcement stopped at /$stop"
+  passes release_job 0.2.0 0.1.0
+  echo "$stop" > "$FIXTURE/b2-refuses"
+  refuses "B2 refused the request" announce_job 0.2.0
+  equal "/latest" "$(cat "$FIXTURE/www/latest")" 0.1.1
+  [ ! -e "$FIXTURE/releases/v0.2.0" ] || die "a GitHub Release before the lists"
+  rm "$FIXTURE/b2-refuses"
+  passes announce_job 0.2.0
+  announced 0.2.0 0.1.0
+done
+
+case_ "the announcement stopped at /versions on the server"
+passes release_job 0.2.0 0.1.0
+for fault in "500 500 500" 403; do
+  echo "$fault" > "$FIXTURE/faults/versions"
+  refuses "http-get: $RELEASE_URL/versions failed" announce_job 0.2.0
+  equal "/versions" "$(tr '\n' ' ' < "$FIXTURE/www/versions")" "0.1.0 0.1.1 "
+done
+passes announce_job 0.2.0
+announced 0.2.0 0.1.0
+}
+
+group_announcement_stopped() {
+case_ "the announcement stopped at the GitHub Release"
+passes release_job 0.2.0 0.1.0
+echo 403 > "$FIXTURE/gh-create"
+refuses "GitHub refused the request" announce_job 0.2.0
+equal "the creations" "$(grep -c '^create' "$FIXTURE/gh-calls")" 1
+equal "the installer link" "$(cat "$FIXTURE/installer")" "$RELEASE_URL/0.1.0/homelab-ngx_0.1.0.img"
+# GitHub creates it on the second try, and that answer gets lost.
+printf '502\nlost\n' > "$FIXTURE/gh-create"
+passes announce_job 0.2.0
+announced 0.2.0 0.1.0
+equal "the creations" "$(grep -c '^create' "$FIXTURE/gh-calls")" 3
+# The same, and GitHub does not list the new release at once.
+rm "$FIXTURE/releases/v0.2.0"
+echo lost > "$FIXTURE/gh-create"
+echo 1 > "$FIXTURE/gh-stale"
+passes announce_job 0.2.0
+announced 0.2.0 0.1.0
+
+case_ "the announcement stopped at the installer link"
+passes release_job 0.2.0 0.2.0
+echo 403 > "$FIXTURE/faults/cf_zones_z_rules_r"
+refuses "HTTP 403); not trying again" announce_job 0.2.0
+[ -s "$FIXTURE/releases/v0.2.0" ] || die "no GitHub Release"
+echo 502 > "$FIXTURE/faults/cf_zones_z_rules_r"
+passes announce_job 0.2.0
+announced 0.2.0 0.2.0
+equal "the creations" "$(grep -c '^create' "$FIXTURE/gh-calls")" 1
+}
+
+group_tag_refused() {
+case_ "refused: the tag is on another commit, nothing published"
+git push -q origin "$B:refs/tags/v0.2.0"
+refuses "tag v0.2.0 already exists on commit $B" release_job 0.2.0 0.1.0
+equal "the uploads" "$(cat "$FIXTURE/uploads")" ""
+equal "the tag" "$(tag_at v0.2.0)" "$B"
+# The tag appeared during the build.
+build 0.2.0 0.1.0 "$A"
+refuses "tag v0.2.0 already exists on commit $B" "$bin/release-upload" "$dir/built/0.2.0" 0.2.0 "$A"
+equal "the uploads" "$(cat "$FIXTURE/uploads")" ""
+
+case_ "refused: the tag is on another commit than the provenance"
+published 0.2.0 "$A"
+before=$(sums 0.2.0)
+git push -q origin "$B:refs/tags/v0.2.0"
+for sha in "$A" "$B"; do
+  refuses "tag v0.2.0 is on commit $B, but the published 0.2.0 was built from $A" release_job 0.2.0 0.1.0
+  unchanged "$B"
+done
+refuses "tag v0.2.0 is on commit $B, but the published 0.2.0 was built from $A" announce_job 0.2.0
+equal "/latest" "$(cat "$FIXTURE/www/latest")" 0.1.1
+
+case_ "refused: no tag, and the provenance names another commit"
+published 0.2.0 "$A"
+before=$(sums 0.2.0)
+sha=$B
+refuses "was built from $A, not from $B" release_job 0.2.0 0.1.0
+unchanged ""
+
+case_ "refused: no tag, and the commit is not on main"
+git checkout -q --detach "$A"
+git commit -q --allow-empty -m "daemon: not on main"
+sha=$(git rev-parse HEAD)
+published 0.2.0 "$sha"
+before=$(sums 0.2.0)
+refuses "commit $sha is not on main" release_job 0.2.0 0.1.0
+unchanged ""
+}
+
+group_version_refused() {
+case_ "refused: no tag and no provenance"
+published 0.2.0 ''
+before=$(sums 0.2.0)
+refuses "has no provenance" release_job 0.2.0 0.1.0
+unchanged ""
+
+case_ "refused: the provenance is not the signed one"
+published 0.2.0 "$A"
+sed -i "s/$A/$B/" "$FIXTURE/www/0.2.0/provenance"
+before=$(sums 0.2.0)
+sha=$B
+refuses "provenance does not match its sum" release_job 0.2.0 0.1.0
+unchanged ""
+# With the sum changed to match, the signature is what fails.
+(cd "$FIXTURE/www/0.2.0" && sha256sum core/homelab-core_0.2.0.raw image provenance > SHA256SUMS)
+before=$(sums 0.2.0)
+refuses "BAD signature" release_job 0.2.0 0.1.0
+unchanged ""
+
+case_ "refused: the provenance is another version's"
+published 0.2.0 "$A"
+"$bin/release-tag" record 0.1.1 "$A" > "$FIXTURE/www/0.2.0/provenance"
+sign "$FIXTURE/www/0.2.0" core/homelab-core_0.2.0.raw image provenance
+before=$(sums 0.2.0)
+refuses "does not name 0.2.0 and a commit" release_job 0.2.0 0.1.0
+unchanged ""
+
+case_ "refused: an upload over a published version"
+published 0.2.0 "$A"
+before=$(sums 0.2.0)
+refuses "0.2.0 is published already" "$bin/release-upload" "$dir/built/0.2.0" 0.2.0 "$A"
+unchanged ""
+
+case_ "refused: the server cannot say whether the version is published"
+for fault in "500 500 500" 403; do
+  echo "$fault" > "$FIXTURE/faults/0.2.0_SHA256SUMS"
+  refuses "cannot tell whether 0.2.0 is published" release_job 0.2.0 0.1.0
+  equal "the uploads" "$(cat "$FIXTURE/uploads")" ""
+done
+
+case_ "refused: a built file does not match its sum"
+build 0.2.0 0.1.0 "$A"
+echo broken > "$dir/built/0.2.0/core/homelab-core_0.2.0.raw"
+refuses "homelab-core_0.2.0.raw: FAILED" "$bin/release-upload" "$dir/built/0.2.0" 0.2.0 "$A"
+equal "the uploads" "$(cat "$FIXTURE/uploads")" ""
+
+case_ "refused: what a host would get does not verify"
+# spoiled VERSION FILE TEXT: with FILE changed on the server, verify says TEXT.
+spoiled() {
+  cp "$FIXTURE/www/$2" "$dir/kept"
+  echo "0000  broken" >> "$FIXTURE/www/$2"
+  refuses "$3" "$bin/release-announce" verify "$1"
+  cp "$dir/kept" "$FIXTURE/www/$2"
+}
+spoiled 0.1.1 0.1.1/core/homelab-core_0.1.1.raw "homelab-core_0.1.1.raw: FAILED"
+spoiled 0.1.1 0.1.1/image "image: FAILED"
+spoiled 0.1.1 0.1.1/SHA256SUMS "BAD signature"
+spoiled 0.1.1 0.1.0/SHA256SUMS "BAD signature"
+spoiled 0.1.0 0.1.0/homelab_0.1.0.efi "homelab_0.1.0.efi: FAILED"
+passes "$bin/release-announce" verify 0.1.1
+
+case_ "a release from before provenance is announced again"
+rm "$FIXTURE/releases/v0.1.1"
+passes release_job 0.1.1 0.1.0
+passes announce_job 0.1.1
+equal "the uploads" "$(tr '\n' ' ' < "$FIXTURE/uploads")" "changelog.json versions latest "
+[ -s "$FIXTURE/releases/v0.1.1" ] || die "no GitHub Release"
+}
+
+"group_$group"

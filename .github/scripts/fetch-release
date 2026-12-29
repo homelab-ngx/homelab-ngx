@@ -13,6 +13,8 @@
 #     and refuses chained pointers;
 #   - reads /<I>/image-key when listed in /<I>/SHA256SUMS (empty for releases
 #     before image reuse);
+#   - reads /<prev>/provenance when listed in /<prev>/SHA256SUMS (empty for
+#     releases before it, .github/scripts/release-tag);
 #   - when --out DIR is given, downloads and verifies every listed file of <I>
 #     (and <prev> when core-only) and stages them into DIR in image/out layout.
 #
@@ -21,6 +23,7 @@
 #   prev=<version>|
 #   image=<image version>|
 #   image_key=<64-hex sha256>|
+#   commit=<40-hex commit prev was built from>|
 set -euo pipefail
 
 release_url=${RELEASE_URL:-https://dl.homelab-ngx.com}
@@ -53,7 +56,7 @@ if [ -n "$keyring" ]; then
 fi
 
 emit() {
-  printf 'has_prev=%s\nprev=%s\nimage=%s\nimage_key=%s\n' "$1" "$2" "$3" "$4"
+  printf 'has_prev=%s\nprev=%s\nimage=%s\nimage_key=%s\ncommit=%s\n' "$1" "$2" "$3" "$4" "$5"
 }
 
 version_lt() {
@@ -82,43 +85,19 @@ safe_relpath() {
   esac
 }
 
-fetch_file() {
-  curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -o "$2" "$1"
-}
-
-fetch_latest() {
-  local dest=$1 code='' wait rc
-  for wait in 5 10 20 40 60 last; do
-    rc=0
-    code=$(curl -sS --connect-timeout 15 --max-time 30 -o "$dest" -w '%{http_code}' "$release_url/latest?t=$(date +%s)") || rc=$?
-    if [ "$rc" -eq 0 ] && [[ "$code" != 5[0-9][0-9] ]] && [ "$code" != 000 ]; then
-      break
-    fi
-    [ "$rc" -eq 0 ] || code=${code:-000}
-    [ "$wait" != last ] || break
-    echo "retrying $release_url/latest (HTTP $code, rc $rc) in ${wait}s" >&2
-    sleep "$wait"
-  done
-  if [ "$rc" -ne 0 ]; then
-    echo "fetch-release: $release_url/latest failed (curl exit $rc, HTTP $code)" >&2
-    exit 1
-  fi
-  printf '%s' "$code"
-}
+# Tried again on a failure that can pass, with a time limit by file name.
+http_get=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/http-get
+fetch_file() { "$http_get" "$1" "$2"; }
 
 prev=$version
 if [ -z "$prev" ]; then
-  code=$(fetch_latest "$tmp/latest")
-  case $code in
-    200) prev=$(tr -d '[:space:]' < "$tmp/latest") ;;
-    404) prev='' ;;
-    *) echo "fetch-release: $release_url/latest answered HTTP $code" >&2; exit 1 ;;
-  esac
+  code=$("$http_get" --status "$release_url/latest?t=$(date +%s)" "$tmp/latest")
+  [ "$code" = 404 ] || prev=$(tr -d '[:space:]' < "$tmp/latest")
 fi
 
 if [ -z "$prev" ]; then
   echo "no published release yet" >&2
-  emit false "" "" ""
+  emit false "" "" "" ""
   exit 0
 fi
 
@@ -129,7 +108,7 @@ fi
 
 if [ -n "$older_than" ] && ! version_lt "$prev" "$older_than"; then
   echo "no older published release before $older_than (latest is $prev)" >&2
-  emit false "" "" ""
+  emit false "" "" "" ""
   exit 0
 fi
 
@@ -190,6 +169,18 @@ if [ -n "$key_sum" ]; then
   fi
 fi
 
+provenance_sum=$(sum_of "$prev_dir/SHA256SUMS" provenance)
+commit=''
+if [ -n "$provenance_sum" ]; then
+  fetch_file "$release_url/$prev/provenance" "$prev_dir/provenance"
+  verify_one "$prev_dir" provenance "$provenance_sum"
+  commit=$(sed -n 's/^commit=//p' "$prev_dir/provenance")
+  if [ "$(sed -n 's/^version=//p' "$prev_dir/provenance")" != "$prev" ] || ! [[ $commit =~ ^[0-9a-f]{40}$ ]]; then
+    echo "fetch-release: $prev/provenance does not name $prev and a commit" >&2
+    exit 1
+  fi
+fi
+
 download_all() {
   local ver=$1 dir=$2 f
   while read -r _ f; do
@@ -227,4 +218,4 @@ if [ -n "$out" ]; then
   fi
 fi
 
-emit true "$prev" "$image" "$image_key"
+emit true "$prev" "$image" "$image_key" "$commit"

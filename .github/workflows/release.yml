@@ -26,6 +26,7 @@
 #   /<version>/image-key                          sha256 of the image inputs (image releases)
 #   /<version>/image                              image version this release uses (<version> or <I>)
 #   /<version>/core/homelab-core_<version>.raw    core extension (every release)
+#   /<version>/provenance                         the version and the commit it was built from (every release after 0.8.7)
 #   /<version>/SHA256SUMS, SHA256SUMS.gpg         every file above, signed
 #   /versions                                     published versions, oldest first
 #   /latest                                       the newest version
@@ -40,11 +41,13 @@
 #   release   downloads the previous release, builds, checks, signs, uploads
 #             /<version>/ and pushes v<version>. SHA256SUMS goes up last and
 #             marks the version as uploaded: run again after that, the job
-#             finds it and builds nothing.
-#   announce  reads the version back through the CDN, then /versions,
-#             /latest, /changelog.json, the GitHub Release and the installer
-#             link. Every step can run twice, so a failure here never costs a
-#             version number.
+#             finds it, builds nothing, and pushes the tag if it is missing
+#             and /<version>/provenance names this commit
+#             (.github/scripts/release-tag).
+#   announce  reads the version back through the CDN, then /changelog.json,
+#             /versions, /latest, the GitHub Release and the installer link
+#             (.github/scripts/release-announce). Every step can run twice, so
+#             a failure here never costs a version number.
 #
 # Secrets and variables come from homelab-ngx/infra (OpenTofu): RELEASE_B2_KEY_ID,
 # RELEASE_B2_KEY (write-only, the release bucket), RELEASE_SIGNING_KEY (subkey
@@ -119,43 +122,24 @@ jobs:
           echo "release $v"
 
       # SHA256SUMS is the last file up. With it there the version is
-      # uploaded and never built again: the rest of this job is skipped and
-      # announce finishes the release. A new workflow_dispatch release must
-      # start from main and must not overwrite an existing tag on another commit.
+      # published and never built again: the build steps are skipped, Tag adds
+      # the tag if it is missing, and announce finishes the release. A new
+      # workflow_dispatch release must start from main, and the tag must not
+      # exist on another commit.
       - name: Uploaded already?
         id: uploaded
         run: |
-          code=
-          for wait in 5 10 20 40 60 last; do
-            rc=0
-            code=$(curl -sS --connect-timeout 15 --max-time 30 -o /dev/null -w '%{http_code}' "$RELEASE_URL/$VERSION/SHA256SUMS?t=$(date +%s)") || rc=$?
-            if [ "$rc" -eq 0 ] && [[ "$code" != 5[0-9][0-9] ]] && [ "$code" != 000 ]; then
-              break
-            fi
-            [ "$rc" -eq 0 ] || code=${code:-000}
-            [ "$wait" != last ] || break
-            echo "retrying $RELEASE_URL/$VERSION/SHA256SUMS (HTTP $code, rc $rc) in ${wait}s" >&2
-            sleep "$wait"
-          done
-          [ "$rc" -eq 0 ] || { echo "::error::$RELEASE_URL/$VERSION/SHA256SUMS failed (curl exit $rc, HTTP $code)"; exit 1; }
-          case $code in
-            404)
-              echo "already=false" >> "$GITHUB_OUTPUT"
-              if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
-                [ "$GITHUB_REF" = refs/heads/main ] || { echo "::error::a new release must be started from main (got $GITHUB_REF)"; exit 1; }
-                if existing=$(git rev-parse --verify --quiet "v$VERSION^{commit}" 2>/dev/null) && [ "$existing" != "$GITHUB_SHA" ]; then
-                  echo "::error::tag v$VERSION already exists on commit $existing"
-                  exit 1
-                fi
-              fi
-              ;;
-            200)
-              git rev-parse --verify --quiet "v$VERSION^{commit}" >/dev/null || { echo "::error::$VERSION is uploaded but tag v$VERSION does not exist"; exit 1; }
-              echo "already=true" >> "$GITHUB_OUTPUT"
-              echo "$VERSION is uploaded already: nothing is built" | tee -a "$GITHUB_STEP_SUMMARY"
-              ;;
-            *) echo "::error::$RELEASE_URL/$VERSION/SHA256SUMS answered HTTP $code"; exit 1 ;;
-          esac
+          out=$(.github/scripts/release-tag check "$VERSION" "$GITHUB_SHA")
+          if [ "$out" = published=true ]; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "$VERSION is uploaded already: nothing is built" | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_REF" != refs/heads/main ]; then
+            echo "::error::a new release must be started from main (got $GITHUB_REF)"
+            exit 1
+          fi
+          echo "already=false" >> "$GITHUB_OUTPUT"
 
       - name: Signing key
         if: ${{ steps.uploaded.outputs.already != 'true' }}
@@ -363,14 +347,15 @@ jobs:
           mkdir -p "$rel/core"
           cp image/out/core/homelab-core_"$VERSION".raw "$rel/core/"
           printf '%s\n' "$TARGET_IMAGE" > "$rel/image"
+          .github/scripts/release-tag record "$VERSION" "$GITHUB_SHA" > "$rel/provenance"
           cd "$rel"
           if [ "$BUILD_IMAGE" = true ]; then
             cp "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.raw" "$rel/homelab-ngx_$VERSION.img"
             cp "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.efi" "$GITHUB_WORKSPACE/image/out/homelab_$VERSION".root*.raw "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.manifest" "$rel/"
             printf '%s\n' "$IMAGE_KEY" > "$rel/image-key"
-            LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw image image-key > SHA256SUMS
+            LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw image image-key provenance > SHA256SUMS
           else
-            LC_ALL=C sha256sum core/homelab-core_"$VERSION".raw image > SHA256SUMS
+            LC_ALL=C sha256sum core/homelab-core_"$VERSION".raw image provenance > SHA256SUMS
           fi
           gpg --batch --detach-sign -o SHA256SUMS.gpg SHA256SUMS
           gpg --batch --verify SHA256SUMS.gpg SHA256SUMS
@@ -381,44 +366,17 @@ jobs:
       - name: Upload
         if: ${{ steps.uploaded.outputs.already != 'true' }}
         env:
-          BUILD_IMAGE: ${{ steps.decide.outputs.build_image }}
           B2_APPLICATION_KEY_ID: ${{ secrets.RELEASE_B2_KEY_ID }}
           B2_APPLICATION_KEY: ${{ secrets.RELEASE_B2_KEY }}
-        run: |
-          b2=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#backblaze-b2)/bin/backblaze-b2
-          # Every B2 call is tried again on a server error, over 15 minutes
-          # (.github/scripts/b2-retry). Four parts at a time instead of the
-          # CLI's ten: B2 turns a large file's parts away as too busy most.
-          retry=$GITHUB_WORKSPACE/.github/scripts/b2-retry
-          "$retry" "$b2" account authorize >/dev/null
-          up() { "$retry" "$b2" file upload --no-progress --threads 4 "$RELEASE_B2_BUCKET" "$1" "$2" >/dev/null; }
-          # The small text files are text, so a browser shows them instead of
-          # saving them.
-          uptext() { "$retry" "$b2" file upload --no-progress --threads 4 --content-type "text/plain; charset=utf-8" "$RELEASE_B2_BUCKET" "$1" "$2" >/dev/null; }
-          cd "$RUNNER_TEMP/release/$VERSION"
-          if [ "$BUILD_IMAGE" = true ]; then
-            for f in homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw; do up "$f" "$VERSION/$f"; done
-            uptext image "$VERSION/image"
-            uptext image-key "$VERSION/image-key"
-          else
-            up "core/homelab-core_$VERSION.raw" "$VERSION/core/homelab-core_$VERSION.raw"
-            uptext image "$VERSION/image"
-          fi
-          up SHA256SUMS.gpg "$VERSION/SHA256SUMS.gpg"
-          uptext SHA256SUMS "$VERSION/SHA256SUMS"
+        run: .github/scripts/release-upload "$RUNNER_TEMP/release/$VERSION" "$VERSION" "$GITHUB_SHA"
 
+      # Also when the version was uploaded by an earlier attempt: a run that
+      # stopped between the upload and the tag is finished here. The tag is
+      # made only on the commit the version's signed provenance names.
       - name: Tag
-        if: ${{ steps.uploaded.outputs.already != 'true' }}
         run: |
-          tag=v$VERSION
-          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null 2>&1; then
-            echo "tag $tag already exists on origin"
-            exit 0
-          fi
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            tag -a "$tag" -m "$tag" "$GITHUB_SHA"
-          git push origin "refs/tags/$tag"
-          echo "pushed tag $tag at $GITHUB_SHA"
+          out=$(.github/scripts/release-tag push "$VERSION" "$GITHUB_SHA")
+          echo "$out" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The Nix store saves itself at the end of a green job (image-env).
       # Only the Arch build root is cached (without pacman's downloaded
@@ -494,103 +452,24 @@ jobs:
           gpg --batch --with-colons --list-secret-keys | awk -F: '/^fpr/{print $10; exit}' | grep -qx "$SIGNING_PRIMARY" ||
             { echo "::error::RELEASE_SIGNING_KEY is not a subkey of $SIGNING_PRIMARY"; exit 1; }
 
-      # What a host will get: the checksums and their signature through the
-      # CDN, and the UKI (image release) or core extension plus target image
-      # signature (core-only release) against them.
+      # What a host will get, read through the CDN and checked against the
+      # signature, and the tag on the commit the version was built from.
       - name: The version downloads and verifies
         id: verify
-        run: |
-          d=$RUNNER_TEMP/verify && rm -rf "$d" && mkdir -p "$d/core" && cd "$d"
-          get() { curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -o "$2" "$1"; }
-          get "$RELEASE_URL/$VERSION/SHA256SUMS" SHA256SUMS
-          get "$RELEASE_URL/$VERSION/SHA256SUMS.gpg" SHA256SUMS.gpg
-          gpg --batch --verify SHA256SUMS.gpg SHA256SUMS
-          if grep -qE '  \*?image$' SHA256SUMS; then
-            get "$RELEASE_URL/$VERSION/image" image
-            grep -E '  \*?image$' SHA256SUMS | sha256sum -c --quiet
-            release_image=$(tr -d '[:space:]' < image)
-          else
-            release_image=$VERSION
-          fi
-          if [ "$release_image" = "$VERSION" ]; then
-            get "$RELEASE_URL/$VERSION/homelab_$VERSION.efi" "homelab_$VERSION.efi"
-            grep " homelab_$VERSION.efi\$" SHA256SUMS | sha256sum -c --quiet
-          else
-            get "$RELEASE_URL/$VERSION/core/homelab-core_$VERSION.raw" "core/homelab-core_$VERSION.raw"
-            grep " core/homelab-core_$VERSION.raw\$" SHA256SUMS | sha256sum -c --quiet
-            mkdir -p "$d/img"
-            get "$RELEASE_URL/$release_image/SHA256SUMS" "$d/img/SHA256SUMS"
-            get "$RELEASE_URL/$release_image/SHA256SUMS.gpg" "$d/img/SHA256SUMS.gpg"
-            gpg --batch --verify "$d/img/SHA256SUMS.gpg" "$d/img/SHA256SUMS"
-            grep -q " homelab-ngx_$release_image.img\$" "$d/img/SHA256SUMS" ||
-              { echo "::error::reused image $release_image lacks homelab-ngx_$release_image.img"; exit 1; }
-          fi
-          echo "image=$release_image" >> "$GITHUB_OUTPUT"
+        run: .github/scripts/release-announce verify "$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: /versions, /latest and /changelog.json
         id: listed
         env:
           B2_APPLICATION_KEY_ID: ${{ secrets.RELEASE_B2_KEY_ID }}
           B2_APPLICATION_KEY: ${{ secrets.RELEASE_B2_KEY }}
-        run: |
-          b2=$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#backblaze-b2)/bin/backblaze-b2
-          retry=$GITHUB_WORKSPACE/.github/scripts/b2-retry
-          "$retry" "$b2" account authorize >/dev/null
-          uptext() { "$retry" "$b2" file upload --no-progress --content-type "text/plain; charset=utf-8" "$RELEASE_B2_BUCKET" "$1" "$2" >/dev/null; }
-          upjson() { "$retry" "$b2" file upload --no-progress --content-type "application/json; charset=utf-8" "$RELEASE_B2_BUCKET" "$1" "$2" >/dev/null; }
-          # Only a 404 means no version is published yet: on any other
-          # failure stop, or /versions would lose every earlier release.
-          code=
-          for wait in 5 10 20 40 60 last; do
-            rc=0
-            code=$(curl -sS --connect-timeout 15 --max-time 30 -o published -w '%{http_code}' "$RELEASE_URL/versions?t=$(date +%s)") || rc=$?
-            if [ "$rc" -eq 0 ] && [[ "$code" != 5[0-9][0-9] ]] && [ "$code" != 000 ]; then
-              break
-            fi
-            [ "$rc" -eq 0 ] || code=${code:-000}
-            [ "$wait" != last ] || break
-            echo "retrying $RELEASE_URL/versions (HTTP $code, rc $rc) in ${wait}s" >&2
-            sleep "$wait"
-          done
-          [ "$rc" -eq 0 ] || { echo "::error::$RELEASE_URL/versions failed (curl exit $rc, HTTP $code)"; exit 1; }
-          case $code in
-            200) ;;
-            404) : > published ;;
-            *) echo "::error::$RELEASE_URL/versions answered HTTP $code"; exit 1 ;;
-          esac
-          { cat published; echo "$VERSION"; } | sed '/^$/d' | sort -uV > versions
-          tail -n 1 versions > latest
-          latest=$(cat latest)
-          meta=$(.github/scripts/fetch-release --version "$latest")
-          latest_image=$(printf '%s\n' "$meta" | sed -n 's/^image=//p')
-          # actions/checkout on an annotated tag replaces refs/tags/<tag> with
-          # its commit SHA, so fetching tags needs --force to avoid rejecting it.
-          git fetch --tags --force origin
-          scripts/release-notes --changelog-json versions > changelog.json
-          jq -e '.releases | type == "array"' changelog.json >/dev/null
-          upjson changelog.json changelog.json
-          uptext versions versions
-          uptext latest latest
-          echo "latest=$latest" >> "$GITHUB_OUTPUT"
-          echo "latest_image=$latest_image" >> "$GITHUB_OUTPUT"
-          echo "versions: $(tr '\n' ' ' < versions); latest: $latest (image $latest_image)" | tee -a "$GITHUB_STEP_SUMMARY"
+        run: .github/scripts/release-announce lists "$VERSION" >> "$GITHUB_OUTPUT"
 
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_IMAGE: ${{ steps.verify.outputs.image }}
-        run: |
-          tag=v$VERSION
-          if gh release view "$tag" >/dev/null 2>&1; then
-            echo "the GitHub Release $tag exists already"
-            exit 0
-          fi
-          # A run by hand is on main, so the notes name the tag's commit.
-          git rev-parse --verify --quiet "$tag^{commit}" >/dev/null || git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
-          caddy=$(nix eval --raw .#packages.x86_64-linux.core-extension.caddy.version)
-          scripts/release-notes "$VERSION" --image "$RELEASE_IMAGE" --caddy "$caddy" > notes.md
-          cat notes.md >> "$GITHUB_STEP_SUMMARY"
-          gh release create "$tag" --verify-tag --title "$tag" --notes-file notes.md
+        run: .github/scripts/release-announce github "$VERSION" "$RELEASE_IMAGE"
 
       # dl.homelab-ngx.com/installer: the Cloudflare redirect rule that
       # homelab-ngx/infra makes, switched off (INSTALLER_REDIRECT names it),
@@ -602,20 +481,4 @@ jobs:
           CF_TOKEN: ${{ secrets.RELEASE_CLOUDFLARE_TOKEN }}
           INSTALLER_REDIRECT: ${{ vars.INSTALLER_REDIRECT }}
           LATEST_IMAGE: ${{ steps.listed.outputs.latest_image }}
-        run: |
-          [ -n "$CF_TOKEN" ] && [ -n "$INSTALLER_REDIRECT" ] || { echo "::error::RELEASE_CLOUDFLARE_TOKEN or INSTALLER_REDIRECT is not set (homelab-ngx/infra)"; exit 1; }
-          target=$RELEASE_URL/$LATEST_IMAGE/homelab-ngx_$LATEST_IMAGE.img
-          jq -n --arg host "${RELEASE_URL#https://}" --arg target "$target" '{
-            ref: "dl_installer", action: "redirect", enabled: true,
-            description: "dl: /installer to the newest installer (set by the release workflow)",
-            expression: ("http.host eq \"" + $host + "\" and http.request.uri.path eq \"/installer\""),
-            action_parameters: {from_value: {status_code: 302, preserve_query_string: false, target_url: {value: $target}}}
-          }' > rule.json
-          curl -fsS --retry 5 --retry-all-errors --retry-delay 5 -o /dev/null -X PATCH "https://api.cloudflare.com/client/v4/$INSTALLER_REDIRECT" \
-            -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data @rule.json
-          for _ in $(seq 1 12); do
-            at=$(curl -fsS -o /dev/null -w '%{redirect_url}' "$RELEASE_URL/installer?t=$(date +%s)" || true)
-            [ "$at" = "$target" ] && { echo "$RELEASE_URL/installer -> $at"; exit 0; }
-            sleep 5
-          done
-          echo "::error::$RELEASE_URL/installer redirects to '$at', not $target"; exit 1
+        run: .github/scripts/release-announce installer "$LATEST_IMAGE"

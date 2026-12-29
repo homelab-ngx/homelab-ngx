@@ -393,10 +393,31 @@ builds a new image.
 
 When a release run fails after tagging or uploading, run it again with
 **Re-run failed jobs**; never move a tag or take the next version number
-for a workflow failure. Once `X.Y.Z` is uploaded, only `announce` runs
-again, and each of its steps can run twice. On a Live Extension-only release `announce` verifies the Live Extension and
+for a workflow failure. Once `X.Y.Z` is uploaded, its files never change and
+nothing is built again. A new attempt pushes the tag if it is missing, and
+then `announce` runs. Each step of `announce` can run twice. On a Live
+Extension-only release `announce` verifies the Live Extension and
 the reused OS Image's signature; on an OS Image release it verifies the UKI. To announce an uploaded version outside its
 run, run **release** by hand with that version.
+
+The signed `SHA256SUMS` lists `/<version>/provenance`, which names the version
+and the commit it was built from. Releases up to 0.8.7 have no such file.
+`.github/scripts/release-tag` creates a missing tag only when the provenance
+names the run's own commit. It stops when the tag is on another commit than
+the provenance, or when an uploaded version has neither a tag nor provenance.
+**Re-run failed jobs** keeps the commit of the first attempt; a new run on a
+later commit of main cannot add the tag.
+
+`.github/scripts/http-get` makes the release scripts' requests. Each try has a
+time limit: 30 seconds for sums and lists, 5 minutes for the UKI, verity and
+Live Extension, and 15 minutes for the installer and the root. It tries again
+after a timeout, a broken connection, HTTP 408, 425, 429 or 5xx. Any other
+error stops it at once.
+
+`scripts/release-test` (part of `make sh-check`) stops a release at each point
+between the upload and the installer link, and runs it again. It uses a
+release server on localhost and a signing key of its own. Run it after a
+change to the release scripts.
 
 Nobody writes the release notes. `scripts/release-notes X.Y.Z` makes them
 from the commit subjects since the release before and, on OS Image releases,

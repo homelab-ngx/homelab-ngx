@@ -1,0 +1,96 @@
+#!/usr/bin/env bash
+# Usage: .github/scripts/http-get [--status] <url> <file> [curl arguments...]
+#
+# Requests <url> and writes the answer to <file>, which only a whole answer
+# replaces. The curl arguments go to every try (a method, headers, data), so
+# the request must be safe to send twice.
+#
+# A failure that can pass is tried again, six tries at most: HTTP 408, 425,
+# 429 and 5xx, a timeout, and a name lookup or connection that failed or
+# broke. Any other failure ends the script at once: another 4xx, a redirect,
+# a bad certificate, a file that cannot be written.
+#
+# --status prints the HTTP status, and a 404 is then an answer: the script
+# succeeds and leaves <file> alone.
+#
+# Each try has 15 s to connect and a time limit by the file's name:
+#   *.img, *.root.*.raw   900 s   the installer and the root (1.3 and 0.9 GB)
+#   *.efi, other *.raw    300 s   the UKI, verity and core extension (150 MB)
+#   anything else          30 s   sums, signatures and lists
+# A try below 10 kB/s for 30 s ends too. No new try starts once twice the
+# limit and 2 minutes have passed.
+#
+# Exits 22 on an HTTP error, otherwise with curl's code.
+# HTTP_GET_WAITS overrides the seconds between tries ("5 10 20 40 60"),
+# HTTP_GET_MAX_TIME the time limit.
+set -uo pipefail
+
+status=0
+if [ "${1:-}" = --status ]; then
+  status=1
+  shift
+fi
+if [ "$#" -lt 2 ]; then
+  echo "usage: $0 [--status] <url> <file> [curl arguments...]" >&2
+  exit 2
+fi
+url=$1 file=$2
+shift 2
+
+name=${url%%\?*}
+case $name in
+  *.img | *.root.*.raw) max=900 ;;
+  *.efi | *.raw) max=300 ;;
+  *) max=30 ;;
+esac
+max=${HTTP_GET_MAX_TIME:-$max}
+read -ra waits <<< "${HTTP_GET_WAITS:-5 10 20 40 60}"
+
+part=$file.part
+trap 'rm -f "$part"' EXIT
+
+for wait in "${waits[@]}" last; do
+  rc=0
+  code=$(curl -sS --connect-timeout 15 --max-time "$max" --speed-limit 10240 --speed-time 30 \
+    -o "$part" -w '%{http_code}' "$@" "$url") || rc=$?
+  if [ "$rc" -eq 0 ]; then
+    why="HTTP $code"
+    case $code in
+      2??)
+        # An empty answer leaves no file behind in some curl versions.
+        [ -e "$part" ] || : > "$part"
+        mv -f "$part" "$file" || exit 23
+        [ "$status" -eq 0 ] || echo "$code"
+        exit 0
+        ;;
+      404)
+        if [ "$status" -eq 1 ]; then
+          echo "$code"
+          exit 0
+        fi
+        transient=0
+        ;;
+      408 | 425 | 429 | 5??) transient=1 ;;
+      *) transient=0 ;;
+    esac
+    rc=22
+  else
+    why="curl exit $rc"
+    # Lookup, connect, HTTP/2, cut short, timeout, TLS handshake, no answer,
+    # send, receive, HTTP/2 stream.
+    case $rc in
+      5 | 6 | 7 | 16 | 18 | 28 | 35 | 52 | 55 | 56 | 92) transient=1 ;;
+      *) transient=0 ;;
+    esac
+  fi
+  if [ "$transient" -eq 0 ]; then
+    echo "http-get: $name failed ($why); not trying again" >&2
+    exit "$rc"
+  fi
+  if [ "$wait" = last ] || [ "$SECONDS" -ge $((max * 2 + 120)) ]; then
+    echo "http-get: $name failed ($why); giving up" >&2
+    exit "$rc"
+  fi
+  echo "http-get: $name failed ($why); trying again in $wait s" >&2
+  sleep "$wait"
+done

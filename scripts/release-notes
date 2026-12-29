@@ -176,10 +176,14 @@ fi
 to=${to:-v$version}
 git rev-parse --verify --quiet "$to^{commit}" >/dev/null || { echo "release-notes: no commit $to (--to names another)" >&2; exit 1; }
 
-# A file of the release server, or nothing: a release from before the
-# manifests has none, and the notes are then shorter, not wrong.
+# A file of the release server, or nothing on a 404: a release from before the
+# manifests has none, and the notes are then shorter, not wrong. Any other
+# failure stops the script, because the notes would leave out what is there.
+http_get=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/.github/scripts/http-get
 fetch() {
-  curl -fsS --retry 3 --retry-all-errors --retry-delay 2 -o "$2" "$1" 2>/dev/null || { rm -f "$2"; return 1; }
+  local code
+  code=$("$http_get" --status "$1" "$2") || { echo "release-notes: cannot read $1" >&2; exit 1; }
+  [ "$code" != 404 ]
 }
 
 if [ -z "$previous" ]; then
@@ -332,7 +336,7 @@ curl -fL --create-dirs -o core/homelab-core_$version.raw $release_url/$version/c
 curl -fLO $release_url/$version/image -O $release_url/$version/SHA256SUMS -O $release_url/$version/SHA256SUMS.gpg
 curl -fL ${repo_url/github.com/raw.githubusercontent.com}/v$version/apps/core/internal/sysupdates/release-signing.asc | gpg --import
 gpg --verify SHA256SUMS.gpg SHA256SUMS
-sha256sum -c SHA256SUMS
+sha256sum -c --ignore-missing SHA256SUMS
 \`\`\`
 EOF
 else

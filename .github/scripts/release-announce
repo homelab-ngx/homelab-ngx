@@ -1,0 +1,161 @@
+#!/usr/bin/env bash
+# The announcement of a published version, in the order release.yml runs it.
+# Each command can run again after any failure.
+#
+#   release-announce verify VERSION   what a host will get: the sums and their
+#       signature through the CDN, and against them the UKI (image release) or
+#       the core extension and the reused image's signature (core-only
+#       release). The tag exists, on the commit the version was built from.
+#       Prints image=<image version>.
+#   release-announce lists VERSION    /changelog.json, /versions and /latest.
+#       A version is listed once, and /latest is the newest one listed, so an
+#       older version moves nothing back. Prints latest= and latest_image=.
+#   release-announce github VERSION IMAGE   the GitHub Release. One that exists
+#       is kept.
+#   release-announce installer IMAGE  /installer redirects to IMAGE's installer:
+#       the Cloudflare rule that INSTALLER_REDIRECT names.
+#
+# stdout is for GITHUB_OUTPUT, the rest goes to stderr. Run it from the
+# repository's root. Needs RELEASE_URL and the release key in gpg's keyring;
+# lists: RELEASE_B2_BUCKET and the B2_APPLICATION_KEY pair; github: GH_TOKEN;
+# installer: CF_TOKEN and INSTALLER_REDIRECT. B2_BIN, CLOUDFLARE_API and
+# GH_RETRY_WAITS ("5 15 30") override the defaults.
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+root=$(cd "$here/../.." && pwd)
+fail() {
+  echo "::error::$*" >&2
+  exit 1
+}
+summary() { echo "$*" | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2; }
+get() { "$here/http-get" "$@"; }
+
+cmd=${1:-}
+case $cmd:$# in
+  verify:2 | lists:2 | github:3 | installer:2) ;;
+  *) echo "usage: $0 verify|lists VERSION | github VERSION IMAGE | installer IMAGE" >&2; exit 2 ;;
+esac
+version=$2
+url=${RELEASE_URL:?}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+verify() {
+  local d=$tmp/verify image
+  mkdir -p "$d/core" "$d/img"
+  cd "$d"
+  get "$url/$version/SHA256SUMS" SHA256SUMS
+  get "$url/$version/SHA256SUMS.gpg" SHA256SUMS.gpg
+  gpg --batch --verify SHA256SUMS.gpg SHA256SUMS
+  if grep -qE '  \*?image$' SHA256SUMS; then
+    get "$url/$version/image" image
+    grep -E '  \*?image$' SHA256SUMS | sha256sum -c --quiet >&2
+    image=$(tr -d '[:space:]' < image)
+  else
+    image=$version
+  fi
+  if [ "$image" = "$version" ]; then
+    get "$url/$version/homelab_$version.efi" "homelab_$version.efi"
+    grep " homelab_$version.efi\$" SHA256SUMS | sha256sum -c --quiet >&2
+  else
+    get "$url/$version/core/homelab-core_$version.raw" "core/homelab-core_$version.raw"
+    grep " core/homelab-core_$version.raw\$" SHA256SUMS | sha256sum -c --quiet >&2
+    get "$url/$image/SHA256SUMS" img/SHA256SUMS
+    get "$url/$image/SHA256SUMS.gpg" img/SHA256SUMS.gpg
+    gpg --batch --verify img/SHA256SUMS.gpg img/SHA256SUMS
+    grep -q " homelab-ngx_$image.img\$" img/SHA256SUMS || fail "reused image $image lacks homelab-ngx_$image.img"
+  fi
+  cd "$OLDPWD"
+  "$here/release-tag" verify "$version" >&2
+  echo "image=$image"
+}
+
+lists() {
+  local b2 code latest meta latest_image
+  # Only a 404 means no version is published yet: on any other failure stop,
+  # or /versions would lose every earlier release.
+  code=$(get --status "$url/versions?t=$(date +%s)" "$tmp/published")
+  [ "$code" != 404 ] || : > "$tmp/published"
+  { cat "$tmp/published"; echo; echo "$version"; } | sed '/^$/d' | sort -uV > "$tmp/versions"
+  tail -n 1 "$tmp/versions" > "$tmp/latest"
+  latest=$(cat "$tmp/latest")
+  meta=$("$here/fetch-release" --version "$latest")
+  latest_image=$(printf '%s\n' "$meta" | sed -n 's/^image=//p')
+  # actions/checkout on an annotated tag replaces refs/tags/<tag> with its
+  # commit SHA, so fetching tags needs --force to avoid rejecting it.
+  git fetch --tags --force origin >&2
+  "$root/scripts/release-notes" --changelog-json "$tmp/versions" > "$tmp/changelog.json"
+  jq -e '.releases | type == "array"' "$tmp/changelog.json" >/dev/null
+
+  b2=${B2_BIN:-$(nix build --no-link --print-out-paths --inputs-from "$root" nixpkgs#backblaze-b2)/bin/backblaze-b2}
+  "$here/b2-retry" "$b2" account authorize >/dev/null
+  up() { "$here/b2-retry" "$b2" file upload --no-progress --content-type "$2; charset=utf-8" "${RELEASE_B2_BUCKET:?}" "$tmp/$1" "$1" >/dev/null; }
+  up changelog.json application/json
+  up versions text/plain
+  up latest text/plain
+  echo "latest=$latest"
+  echo "latest_image=$latest_image"
+  summary "versions: $(tr '\n' ' ' < "$tmp/versions"); latest: $latest (image $latest_image)"
+}
+
+# Tried again on a failure that can pass. Each try first looks for the
+# release, so one that was created although the answer got lost is found and
+# not created twice.
+github() {
+  local tag=v$version image=$1 caddy wait waits
+  read -ra waits <<< "${GH_RETRY_WAITS:-5 15 30}"
+  for wait in "${waits[@]}" last; do
+    if timeout 120 gh release view "$tag" >/dev/null 2> "$tmp/gh.err"; then
+      echo "the GitHub Release $tag exists" >&2
+      return 0
+    fi
+    if grep -qi 'release not found' "$tmp/gh.err"; then
+      if [ ! -e "$tmp/notes.md" ]; then
+        # A run by hand is on main, so the notes name the tag's commit.
+        git rev-parse --verify --quiet "$tag^{commit}" >/dev/null || git fetch --quiet origin "refs/tags/$tag:refs/tags/$tag"
+        caddy=$(nix eval --raw "$root#packages.x86_64-linux.core-extension.caddy.version")
+        "$root/scripts/release-notes" "$version" --image "$image" --caddy "$caddy" > "$tmp/notes.new"
+        mv "$tmp/notes.new" "$tmp/notes.md"
+        cat "$tmp/notes.md" >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+      fi
+      if timeout 120 gh release create "$tag" --verify-tag --title "$tag" --notes-file "$tmp/notes.md" >&2 2> "$tmp/gh.err"; then
+        return 0
+      fi
+    fi
+    cat "$tmp/gh.err" >&2
+    if grep -qE 'HTTP 4[0-9]{2}' "$tmp/gh.err" && ! grep -qE 'HTTP (408|429)|already[_ ]exists|rate limit' "$tmp/gh.err"; then
+      fail "GitHub refused the request for the release $tag"
+    fi
+    [ "$wait" != last ] || fail "the GitHub Release $tag could not be created"
+    echo "release-announce: trying again in $wait s" >&2
+    sleep "$wait"
+  done
+}
+
+installer() {
+  local image=$1 target at i
+  [ -n "${CF_TOKEN:-}" ] && [ -n "${INSTALLER_REDIRECT:-}" ] || fail "CF_TOKEN or INSTALLER_REDIRECT is not set"
+  target=$url/$image/homelab-ngx_$image.img
+  jq -n --arg host "${url#*://}" --arg target "$target" '{
+    ref: "dl_installer", action: "redirect", enabled: true,
+    description: "dl: /installer to the newest installer (set by the release workflow)",
+    expression: ("http.host eq \"" + $host + "\" and http.request.uri.path eq \"/installer\""),
+    action_parameters: {from_value: {status_code: 302, preserve_query_string: false, target_url: {value: $target}}}
+  }' > "$tmp/rule.json"
+  get "${CLOUDFLARE_API:-https://api.cloudflare.com/client/v4}/$INSTALLER_REDIRECT" "$tmp/answer" -X PATCH \
+    -H "Authorization: Bearer $CF_TOKEN" -H "Content-Type: application/json" --data "@$tmp/rule.json"
+  for i in $(seq 1 12); do
+    [ "$i" = 1 ] || sleep 5
+    at=$(curl -fsS --connect-timeout 15 --max-time 30 -o /dev/null -w '%{redirect_url}' "$url/installer?t=$(date +%s)" || true)
+    [ "$at" != "$target" ] || { echo "$url/installer -> $at" >&2; return 0; }
+  done
+  fail "$url/installer redirects to '$at', not $target"
+}
+
+case $cmd in
+  verify) verify ;;
+  lists) lists ;;
+  github) github "$3" ;;
+  installer) installer "$2" ;;
+esac

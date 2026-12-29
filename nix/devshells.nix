@@ -69,6 +69,11 @@ in
       nixfmt
       gnumake
       shellcheck
+      # scripts/release-test: a signing key, a release server and its answers.
+      gnupg
+      python3
+      curl
+      jq
     ];
     shellHook = ''
       echo "homelab dev shell (go $(go version | cut -d' ' -f3), node $(node --version))"

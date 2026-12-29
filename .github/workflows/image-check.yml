@@ -292,14 +292,15 @@ jobs:
           mkdir -p "$rel/core"
           cp image/out/core/homelab-core_"$VERSION".raw "$rel/core/"
           printf '%s\n' "$TARGET_IMAGE" > "$rel/image"
+          .github/scripts/release-tag record "$VERSION" "$GITHUB_SHA" > "$rel/provenance"
           cd "$rel"
           if [ "$BUILD_IMAGE" = true ]; then
             cp "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.raw" "$rel/homelab-ngx_$VERSION.img"
             cp "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.efi" "$GITHUB_WORKSPACE/image/out/homelab_$VERSION".root*.raw "$GITHUB_WORKSPACE/image/out/homelab_$VERSION.manifest" "$rel/"
             printf '%s\n' "$IMAGE_KEY" > "$rel/image-key"
-            LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw image image-key > SHA256SUMS
+            LC_ALL=C sha256sum homelab-ngx_"$VERSION".img homelab_"$VERSION".* core/homelab-core_"$VERSION".raw image image-key provenance > SHA256SUMS
           else
-            LC_ALL=C sha256sum core/homelab-core_"$VERSION".raw image > SHA256SUMS
+            LC_ALL=C sha256sum core/homelab-core_"$VERSION".raw image provenance > SHA256SUMS
           fi
           gpg --batch --detach-sign -o SHA256SUMS.gpg SHA256SUMS
           gpg --batch --verify SHA256SUMS.gpg SHA256SUMS

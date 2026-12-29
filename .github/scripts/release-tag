@@ -1,0 +1,152 @@
+#!/usr/bin/env bash
+# The commit a published version was built from, and the version's tag.
+#
+#   release-tag record VERSION COMMIT   print the version's provenance file
+#   release-tag check VERSION COMMIT    before a build: is VERSION published?
+#   release-tag push VERSION COMMIT     after the upload: tag vVERSION
+#   release-tag verify VERSION          before the announcement: is it tagged?
+#
+# /<version>/provenance names the version and the commit it was built from.
+# It is listed in the signed SHA256SUMS, which goes up last and never changes,
+# so a published version always says which commit made it. Releases from before
+# this file have none.
+#
+# check prints published=true or published=false for GITHUB_OUTPUT. It fails
+# when VERSION is not published and its tag is on another commit than COMMIT.
+#
+# push makes the tag that is missing when the run stopped between the upload
+# and the tag. It creates the tag only when the provenance names COMMIT and
+# COMMIT is on main. A tag that exists stays as it is: on the provenance's
+# commit, or on any commit when the version has no provenance, push has
+# nothing to do; on another commit it fails.
+#
+# verify fails unless the tag exists, on the provenance's commit if there is
+# one.
+#
+# The tag is always read from origin. Needs RELEASE_URL; RELEASE_KEYRING
+# (default: the release key in this repo) checks the signature.
+# GIT_RETRY_WAITS overrides the seconds between tries of git ("5 15 30").
+set -euo pipefail
+
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+keyring=${RELEASE_KEYRING:-$here/../../apps/core/internal/sysupdates/release-signing.asc}
+
+usage() {
+  echo "usage: $0 record|check|push VERSION COMMIT | verify VERSION" >&2
+  exit 2
+}
+fail() {
+  echo "::error::$*" >&2
+  exit 1
+}
+
+cmd=${1:-} version=${2:-}
+case $cmd:$# in
+  record:3 | check:3 | push:3 | verify:2) ;;
+  *) usage ;;
+esac
+# The image check records its test builds, X.Y.Z.<time>. Only X.Y.Z is tagged.
+if ! [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && ! [[ $cmd = record && $version =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+  fail "'$version' is not X.Y.Z"
+fi
+tag=v$version
+commit=''
+if [ "$cmd" != verify ]; then
+  commit=$(git rev-parse --verify --quiet "$3^{commit}") || fail "no commit $3"
+fi
+
+if [ "$cmd" = record ]; then
+  printf 'version=%s\ncommit=%s\n' "$version" "$commit"
+  exit 0
+fi
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# try_git <arguments...>: git, tried again unless origin refused the request.
+try_git() {
+  local wait rc waits
+  read -ra waits <<< "${GIT_RETRY_WAITS:-5 15 30}"
+  for wait in "${waits[@]}" last; do
+    rc=0
+    GIT_TERMINAL_PROMPT=0 timeout 120 git "$@" 2> "$tmp/git.err" || rc=$?
+    [ "$rc" -ne 0 ] || return 0
+    cat "$tmp/git.err" >&2
+    # GitHub also reports its own faults as a rejected push.
+    if ! grep -qi 'internal server error' "$tmp/git.err" &&
+      grep -qiE 'rejected|denied|not found|authentication failed|could not read username|error: 40[0134]\b' "$tmp/git.err"; then
+      return "$rc"
+    fi
+    [ "$wait" != last ] || return "$rc"
+    echo "release-tag: git $1 failed; trying again in $wait s" >&2
+    sleep "$wait"
+  done
+}
+
+# read_tag: sets $tagged to the commit of the tag on origin, or to nothing.
+read_tag() {
+  try_git ls-remote origin "refs/tags/$tag" "refs/tags/$tag^{}" > "$tmp/refs" ||
+    fail "cannot read tag $tag from origin"
+  # An annotated tag has a second line, ^{}, with its commit.
+  tagged=$(awk -v r="refs/tags/$tag" '$2 == r { t = $1 } $2 == r "^{}" { c = $1 } END { print (c != "" ? c : t) }' "$tmp/refs")
+}
+
+# read_record: sets $built to the commit in the published version's
+# provenance, or to nothing when the version has none.
+read_record() {
+  "$here/fetch-release" --version "$version" --keyring "$keyring" > "$tmp/release" ||
+    fail "cannot read and verify the published $version"
+  built=$(sed -n 's/^commit=//p' "$tmp/release")
+}
+
+# check_tag: the tag on origin and the provenance name the same commit.
+check_tag() {
+  if [ -n "$built" ] && [ "$tagged" != "$built" ]; then
+    fail "tag $tag is on commit $tagged, but the published $version was built from $built"
+  fi
+}
+
+case $cmd in
+  check)
+    code=$("$here/http-get" --status "${RELEASE_URL:?}/$version/SHA256SUMS?t=$(date +%s)" "$tmp/sums") ||
+      fail "cannot tell whether $version is published"
+    if [ "$code" != 404 ]; then
+      echo "published=true"
+      exit 0
+    fi
+    read_tag
+    if [ -n "$tagged" ] && [ "$tagged" != "$commit" ]; then
+      fail "tag $tag already exists on commit $tagged"
+    fi
+    echo "published=false"
+    ;;
+  push)
+    read_record
+    read_tag
+    if [ -n "$tagged" ]; then
+      check_tag
+      echo "tag $tag exists on commit $tagged"
+      exit 0
+    fi
+    [ -n "$built" ] ||
+      fail "$version is published without a tag, and has no provenance to say which commit it was built from"
+    [ "$built" = "$commit" ] ||
+      fail "$version is published without a tag and was built from $built, not from $commit. Use Re-run failed jobs on the run that uploaded it"
+    git merge-base --is-ancestor "$commit" origin/main || fail "commit $commit is not on main"
+    # -f replaces a leftover tag in this checkout only. The push is never forced.
+    git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+      tag -f -a "$tag" -m "$tag" "$commit" >&2
+    try_git push origin "refs/tags/$tag" || echo "release-tag: the push failed; reading the tag from origin" >&2
+    read_tag
+    [ -n "$tagged" ] || fail "tag $tag was not pushed. $version is published: use Re-run failed jobs"
+    check_tag
+    echo "pushed tag $tag at $commit"
+    ;;
+  verify)
+    read_record
+    read_tag
+    [ -n "$tagged" ] || fail "$version is published but tag $tag does not exist"
+    check_tag
+    echo "tag $tag is on commit $tagged${built:+, which the provenance of $version names}"
+    ;;
+esac
