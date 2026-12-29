@@ -8,7 +8,7 @@ import { api, call, type Schema } from "./api/client.ts";
 import { keys } from "./api/queries.ts";
 import type { Tone } from "./components/Pill.svelte";
 import { bytes } from "./format.ts";
-import { logId } from "./stacks.ts";
+import { logId, stackLogId } from "./stacks.ts";
 
 export type Job = Schema<"Job">;
 export type JobItem = Schema<"JobItem">;
@@ -230,8 +230,12 @@ export function logHref(job: Job): string | null {
   const path = job.links.log_path?.trim();
   if (path && path.startsWith("/")) return path;
   const unit = job.links.log_unit?.trim();
-  if (unit) return `/settings/logs?unit=${encodeURIComponent(logId(unit))}`;
-  return null;
+  if (!unit) return null;
+  const id = logId(unit);
+  // An old container ID can also be the name of another stack's service.
+  const stack = job.target.kind === "stack" && job.target.id;
+  const source = stack && id === `homelab-stack-${stack}` ? stackLogId(stack) : id;
+  return `/settings/logs?unit=${encodeURIComponent(source)}`;
 }
 
 function isStackItem(job: Job, item: JobItem): boolean {
@@ -249,7 +253,7 @@ export function itemFeatureHref(job: Job, item: JobItem): string | null {
 
 export function itemLogHref(job: Job, item: JobItem): string | null {
   if (!isStackItem(job, item)) return null;
-  return `/settings/logs?unit=${encodeURIComponent(item.key + ".stack")}`;
+  return `/settings/logs?unit=${encodeURIComponent(stackLogId(item.key))}`;
 }
 
 export function jobHref(id: number, filter?: JobFilter): string {

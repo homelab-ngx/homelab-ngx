@@ -302,6 +302,38 @@ func TestJobsContentionAndParallelism(t *testing.T) {
 	if finishedUpdate.State != jobs.StateCompleted {
 		t.Fatalf("queued update after release = %+v", finishedUpdate)
 	}
+	for _, job := range []jobs.Job{waiting, finishedUpdate} {
+		if got := job.Links.LogUnit; got != EventLogID("immich") {
+			t.Errorf("%s update log unit = %q, want immich.stack", job.State, got)
+		}
+	}
+}
+
+func TestJobsRetryLegacyStackLogLink(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc, _, _ := newRuntime(t)
+	j := jobs.New(svc.st, slog.Default())
+	svc.UseJobs(j)
+	old, err := j.Create(ctx, jobs.CreateRequest{
+		Feature:   "stacks",
+		Action:    JobActionInstall,
+		Target:    jobs.JobTarget{Kind: "stack", ID: "immich"},
+		Initiator: jobs.JobInitiator{Kind: jobs.InitiatorOperator},
+		State:     jobs.StateFailed,
+		Links:     jobs.JobLinks{LogUnit: "homelab-stack-immich.service"},
+		Retryable: true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	retry, err := j.Retry(ctx, old.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := retry.Links.LogUnit; got != EventLogID("immich") {
+		t.Errorf("retry log unit = %q, want immich.stack", got)
+	}
 }
 
 func TestJobsSafeCancelAndCommitBoundary(t *testing.T) {

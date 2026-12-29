@@ -50,6 +50,13 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 		}}
 	}
 
+	// A retry inherits the previous attempt's links, which can still
+	// point to the container unit until the new attempt finishes.
+	prepareRetry := func(_ context.Context, _ jobs.Job, req jobs.EnqueueRequest) (jobs.EnqueueRequest, error) {
+		req.Links.LogUnit = EventLogID(payloadString(req.Payload, "stack", req.Target.ID))
+		return req, nil
+	}
+
 	// stack.install: first start that builds the stack (Generation == 0).
 	// Same ScopeControl authorization as POST /stacks/{name}/start.
 	j.RegisterAction(JobActionInstall, jobs.ActionHandler{
@@ -58,6 +65,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 		ReconcilePolicy:         jobs.ReconcileInterrupt,
 		CancellableWhileRunning: true,
 		Retryable:               true,
+		PrepareRetry:            prepareRetry,
 		DefaultSteps:            []string{string(StackStepFetch), string(StackStepBuild), string(StackStepStart), string(StackStepHealth)},
 		AllowedPayloadKeys:      []string{"stack"},
 		Validate: func(ctx context.Context, req jobs.EnqueueRequest) error {
@@ -96,6 +104,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 		ReconcilePolicy:         jobs.ReconcileInterrupt,
 		CancellableWhileRunning: true,
 		Retryable:               true,
+		PrepareRetry:            prepareRetry,
 		DefaultSteps:            []string{string(StackStepFetch), string(StackStepBuild), string(StackStepSwitch), string(StackStepHealth)},
 		AllowedPayloadKeys:      []string{"stack", "quiet"},
 		Validate: func(ctx context.Context, req jobs.EnqueueRequest) error {
@@ -132,6 +141,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 		ReconcilePolicy:         jobs.ReconcileInterrupt,
 		CancellableWhileRunning: false,
 		Retryable:               true,
+		PrepareRetry:            prepareRetry,
 		DefaultSteps:            []string{string(StackStepSwitch), string(StackStepHealth)},
 		AllowedPayloadKeys:      []string{"stack", "generation"},
 		Validate: func(ctx context.Context, req jobs.EnqueueRequest) error {
@@ -188,7 +198,7 @@ func (s *Service) enqueueStackJob(ctx context.Context, action, name string, quie
 		Initiator: initiator,
 		Links: jobs.JobLinks{
 			FeaturePath: "/stacks/" + name,
-			LogUnit:     unitName(name),
+			LogUnit:     EventLogID(name),
 		},
 		DedupeKey:  action + ":" + name,
 		ProblemKey: problemKey(name),
@@ -380,7 +390,7 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 
 	links := &jobs.JobLinks{
 		FeaturePath: "/stacks/" + name,
-		LogUnit:     unitName(name),
+		LogUnit:     EventLogID(name),
 	}
 	if attemptID != 0 {
 		links.FeatureRecordKind = "stack_update"

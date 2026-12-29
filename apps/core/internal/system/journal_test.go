@@ -103,6 +103,23 @@ func TestGetLogsHeadReadsHostJournalNewestFirst(t *testing.T) {
 	}
 }
 
+func TestGetLogsLegacyStackJobLinks(t *testing.T) {
+	t.Parallel()
+	s, f, _ := logsFixture(t)
+	matches := []string{"_SYSTEMD_UNIT=homelab-stack-media.service", "+", "UNIT=homelab-stack-media.service", "+", "HOMELAB_STACK=media"}
+	s.stacks = fakeStacks{{Name: "media.stack", Matches: matches}}
+	f.On("journalctl").Reply(journalLine("c1", 1, 6, "stack started"))
+	for i, unit := range []string{"media.stack", "homelab-stack-media", "homelab-stack-media.service"} {
+		page := getLogs(t, s, GetLogsParams{Unit: unit})
+		if len(page.Entries) != 1 || page.Entries[0].Message != "stack started" {
+			t.Fatalf("%s: entries %v", unit, page.Entries)
+		}
+		if args := f.Calls()[i].Args; !slices.Equal(args, f.Calls()[0].Args) {
+			t.Errorf("%s: journal arguments %v differ from media.stack", unit, args)
+		}
+	}
+}
+
 func TestGetLogsOlderDropsTheCursorLine(t *testing.T) {
 	t.Parallel()
 	s, f, dir := logsFixture(t)
@@ -164,6 +181,7 @@ func TestGetLogsErrors(t *testing.T) {
 		want int
 	}{
 		{GetLogsParams{Unit: "nope"}, 404},
+		{GetLogsParams{Unit: "homelab-stack-unknown"}, 404},
 		{GetLogsParams{Unit: "homelab-daemon", Lines: 501}, 422},
 		{GetLogsParams{Unit: "homelab-daemon", Priority: 8}, 422},
 		{GetLogsParams{Unit: "homelab-daemon", Before: "a", After: "b"}, 400},

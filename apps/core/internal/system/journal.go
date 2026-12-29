@@ -31,6 +31,14 @@ func (s *System) Logs(ctx context.Context, p GetLogsParams) (LogPage, error) {
 	}
 	units := s.logUnits(ctx, snap)
 	idx := slices.IndexFunc(units, func(u logUnit) bool { return u.ID == p.Unit })
+	// Older stack jobs link to the container unit. The dashboard drops
+	// the .service suffix. Only resolve it to a listed stack event log.
+	if name, ok := strings.CutPrefix(p.Unit, "homelab-stack-"); idx < 0 && ok {
+		id := strings.TrimSuffix(name, ".service") + ".stack"
+		idx = slices.IndexFunc(units, func(u logUnit) bool {
+			return u.ID == id && len(u.Matches) > 0
+		})
+	}
 	if idx < 0 {
 		return LogPage{}, httpx.NotFound("unknown_unit", "no unit %q in the log viewer list", p.Unit)
 	}

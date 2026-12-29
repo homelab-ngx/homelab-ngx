@@ -165,6 +165,13 @@ describe("progress formatting", () => {
 });
 
 describe("links and summaries", () => {
+  it("distinguishes an old stack job link from a service with the same log ID", () => {
+    const links = { log_unit: "homelab-stack-media.service" };
+    const job = makeJob({ feature: "stacks", action: "stack.install", target: { kind: "stack", id: "media" }, links });
+    expect(logHref(job)).toBe("/settings/logs?unit=media.stack");
+    expect(logHref({ ...job, target: { kind: "stack", id: "homelab" } })).toBe("/settings/logs?unit=homelab-stack-media");
+  });
+
   it("builds safe feature, log, and job URLs", () => {
     expect(featureHref(makeJob({ links: { feature_path: "/backups/1" } }))).toBe("/backups/1");
     expect(featureHref(makeJob({ links: { feature_path: "https://example.com" } }))).toBeNull();
