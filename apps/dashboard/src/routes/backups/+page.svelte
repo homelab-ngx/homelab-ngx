@@ -34,7 +34,6 @@
     describeKeepShort,
     destinationWhere,
     ignoredStacks,
-    KIND_LABEL,
     uncovered,
     type Backup,
     type Coverage,
@@ -158,21 +157,21 @@
   let changePassword = $state<Destination | null>(null);
   let confirm = $state<{ title: string; body: string; label: string; run: () => Promise<unknown> } | null>(null);
   let tests = $state<Record<number, Schema<"DestinationTest"> | "running">>({});
-  let copiedWhere = $state<number | null>(null);
-  let copyWhereTimer: ReturnType<typeof setTimeout> | undefined;
-  async function copyWhere(d: Destination) {
+  let copiedUrl = $state<number | null>(null);
+  let copyUrlTimer: ReturnType<typeof setTimeout> | undefined;
+  async function copyUrl(d: Destination) {
     try {
       if (navigator.clipboard) await navigator.clipboard.writeText(destinationWhere(d));
-      copiedWhere = d.id;
-      clearTimeout(copyWhereTimer);
-      copyWhereTimer = setTimeout(() => {
-        if (copiedWhere === d.id) copiedWhere = null;
+      copiedUrl = d.id;
+      clearTimeout(copyUrlTimer);
+      copyUrlTimer = setTimeout(() => {
+        if (copiedUrl === d.id) copiedUrl = null;
       }, 2000);
     } catch {
-      copiedWhere = null;
+      copiedUrl = null;
     }
   }
-  $effect(() => () => clearTimeout(copyWhereTimer));
+  $effect(() => () => clearTimeout(copyUrlTimer));
   /** Where the not-backed-up folders are added: a backup's id, or "new". */
   let target = $state<number | "new">("new");
   const targetBackup = $derived(list.find((b) => b.id === target) ?? null);
@@ -394,10 +393,9 @@
 {/snippet}
 
 {#snippet lastCheck(d: Destination)}
-  <Help label="Last Check">
-    Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
-  </Help>
-  {#if !d.last_check}
+  {#if d.kind !== "restic"}
+    <span class="text-muted">N/A</span>
+  {:else if !d.last_check}
     <span class="text-muted">Not checked</span>
   {:else}
     {@const c = d.last_check}
@@ -678,7 +676,6 @@
           {@const t = tests[d.id]}
           {@const st = destinationState(d, t)}
           {@const where = destinationWhere(d)}
-          {@const check = d.kind === "restic" ? d.last_check : null}
           <li class="card">
             <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
               <div class="min-w-0 flex-1 basis-56">
@@ -689,12 +686,6 @@
                     <h2 class="min-w-0 text-base font-semibold break-words">{d.name}</h2>
                   {/if}
                   <Pill tone={st.tone}>{st.label}</Pill>
-                  <span class="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
-                    <span>{KIND_LABEL[d.kind]}</span>
-                    {#if d.kind === "s3"}
-                      <Help label="Cannot be restored">S3 storage copies folders as files and keeps no snapshots to restore from.</Help>
-                    {/if}
-                  </span>
                 </div>
                 {#if d.kind === "restic" && !d.password_confirmed}
                   <p class="mt-1 text-xs text-warn">The recovery kit is not saved.</p>
@@ -753,69 +744,122 @@
               </div>
             </div>
 
-            <div class="mt-2.5 flex items-center gap-2">
-              <span class="label shrink-0">Where</span>
-              <span class="min-w-0 flex-1 truncate text-xs" title={where}>{where}</span>
-              <button
-                type="button"
-                class="btn btn-sm shrink-0"
-                title="Copy location"
-                aria-label="Copy location for {d.name}"
-                onclick={() => copyWhere(d)}
-              >
-                {copiedWhere === d.id ? "Copied" : "Copy"}
-              </button>
-            </div>
+            <dl class="mt-3 grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 text-xs">
+              <dt class="label">Backup Format</dt>
+              <dd>{d.kind === "s3" ? "S3" : "Restic"}</dd>
 
-            <div class="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1.5">
-              <div class="inline-flex items-center gap-2">
-                {#if d.kind === "restic"}
-                  <span class="label">Retention</span>
-                  <span class="text-xs tabular-nums" title={describeKeep(d.keep)}>{describeKeepShort(d.keep)}</span>
+              <dt class="label">Restore Support</dt>
+              <dd>
+                {#if d.kind === "s3"}
+                  <Help label="No">S3 copies folders as files and keeps no restic snapshots, so there is nothing to restore.</Help>
                 {:else}
-                  <span class="label">Removed files</span>
-                  <span
-                    class="text-xs"
-                    title={d.delete_removed
-                      ? "Removed or skipped files are deleted at the destination."
-                      : "Removed or skipped files stay at the destination."}
-                  >{d.delete_removed ? "Deleted" : "Kept"}</span>
+                  Yes
                 {/if}
-              </div>
-              {#if d.used_by.length > 0}
-                <div class="flex min-w-0 flex-wrap items-center gap-1.5">
-                  <span class="label">Used By</span>
-                  {@render backupChips(d.used_by)}
-                </div>
-              {/if}
-            </div>
+              </dd>
 
-            {#if d.kind === "restic"}
-              <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-2.5 text-xs">
-                <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                  <span class="label">Contents</span>
-                  {#if d.summary && d.summary.servers.length > 0}
-                    {#each d.summary.servers as srv (srv.server_id)}
-                      <span class="inline-flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-                        <span class="font-medium text-fg">{srv.server_name}</span>
-                        <span class="whitespace-nowrap"><span class="text-muted">Stacks</span> {srv.stacks}</span>
-                        <span class="whitespace-nowrap" title={stamp(srv.last_backup)}><span class="text-muted">Last Backup</span> {ago(srv.last_backup)}</span>
-                        {#if srv.core_version}
-                          <span class="whitespace-nowrap"><span class="text-muted">Ext. version</span> {srv.core_version}</span>
-                        {/if}
-                      </span>
-                    {/each}
-                  {:else}
-                    <span class="text-muted">{d.summary ? "Empty" : "Not read"}</span>
-                  {/if}
+              <dt class="label">URL</dt>
+              <dd class="flex min-w-0 items-center gap-2 self-center">
+                <span class="min-w-0 flex-1 truncate" title={where}>{where}</span>
+                <button
+                  type="button"
+                  class="btn btn-sm shrink-0"
+                  title="Copy URL"
+                  aria-label="Copy URL for {d.name}"
+                  onclick={() => copyUrl(d)}
+                >
+                  {copiedUrl === d.id ? "Copied" : "Copy"}
+                </button>
+              </dd>
+
+              <dt class="label">Retention Rule</dt>
+              <dd>
+                {#if d.kind === "restic"}
+                  <span class="tabular-nums" title={describeKeep(d.keep)}>{describeKeepShort(d.keep)}</span>
+                {:else}
+                  <span
+                    class="text-muted"
+                    title={d.delete_removed
+                      ? "Removed files: Deleted. Removed or skipped files are deleted at the destination."
+                      : "Removed files: Kept. Removed or skipped files stay at the destination."}
+                  >N/A</span>
+                {/if}
+              </dd>
+
+              <dt class="label">Used By</dt>
+              <dd>
+                {#if d.used_by.length > 0}
+                  <span class="flex flex-wrap gap-1">{@render backupChips(d.used_by)}</span>
+                {:else}
+                  <span class="text-muted">N/A</span>
+                {/if}
+              </dd>
+            </dl>
+
+            <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-2.5 text-xs">
+              {#if d.kind === "restic" && d.summary && d.summary.servers.length > 0}
+                {#each d.summary.servers as srv (srv.server_id)}
+                  <div class="inline-flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="label">Contents</span>
+                      <span class="font-medium text-fg">{srv.server_name}</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="label">Stacks</span>
+                      <span class="tabular-nums">{srv.stacks}</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="label">Last Backup</span>
+                      <span class="whitespace-nowrap" title={stamp(srv.last_backup)}>{ago(srv.last_backup)}</span>
+                    </span>
+                    <span class="inline-flex items-center gap-1.5">
+                      <span class="label">Ext. version</span>
+                      {#if srv.core_version}
+                        <span>{srv.core_version}</span>
+                      {:else}
+                        <span class="text-muted">N/A</span>
+                      {/if}
+                    </span>
+                  </div>
+                {/each}
+              {:else}
+                <div class="inline-flex flex-wrap items-center gap-x-4 gap-y-1">
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="label">Contents</span>
+                    {#if d.kind === "restic"}
+                      <span class="text-muted">{d.summary ? "Empty" : "Not read"}</span>
+                    {:else}
+                      <span class="text-muted">N/A</span>
+                    {/if}
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="label">Stacks</span>
+                    <span class="text-muted">N/A</span>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="label">Last Backup</span>
+                    <span class="text-muted">N/A</span>
+                  </span>
+                  <span class="inline-flex items-center gap-1.5">
+                    <span class="label">Ext. version</span>
+                    <span class="text-muted">N/A</span>
+                  </span>
                 </div>
-                <div class="ml-auto inline-flex items-center gap-1.5">
-                  {@render lastCheck(d)}
-                </div>
-              </div>
-              {#if check && check.result === "failure" && check.error}
-                <p class="mt-1.5 max-w-prose text-xs break-words text-bad">{check.error}</p>
               {/if}
+              <span class="ml-auto inline-flex items-center gap-1.5">
+                {#if d.kind === "restic"}
+                  <span class="label">
+                    <Help label="Last Check">
+                      Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
+                    </Help>
+                  </span>
+                {:else}
+                  <span class="label">Last Check</span>
+                {/if}
+                <span class="inline-flex items-center gap-1.5">{@render lastCheck(d)}</span>
+              </span>
+            </div>
+            {#if d.kind === "restic" && d.last_check?.result === "failure" && d.last_check.error}
+              <p class="mt-1.5 max-w-prose text-xs break-words text-bad">{d.last_check.error}</p>
             {/if}
           </li>
         {/each}

@@ -200,7 +200,7 @@ describe("Backups page", () => {
     expect(whereText.textContent).toBe("s3:https://s3.example.com/homelab-backups/restic/main-repo");
     expect(within(destPanel).getByText("7d, 4w, 6m")).toBeTruthy();
     expect(within(destPanel).getByText("Nightly")).toBeTruthy();
-    expect(within(destPanel).getByRole("button", { name: "Copy location for Offsite Repo" })).toBeTruthy();
+    expect(within(destPanel).getByRole("button", { name: "Copy URL for Offsite Repo" })).toBeTruthy();
 
     await fireEvent.keyDown(destinationsTab, { key: "End" });
     await waitFor(() => expect(settingsTab.getAttribute("aria-selected")).toBe("true"));
@@ -210,6 +210,51 @@ describe("Backups page", () => {
 
     await fireEvent.keyDown(backupsTab, { key: "ArrowLeft" });
     await waitFor(() => expect(settingsTab.getAttribute("aria-selected")).toBe("true"));
+  });
+
+  it("shows the same destination keys on S3 and Restic cards with N/A where there is no value", async () => {
+    const restic = makeDestination({ id: 1, name: "Offsite Repo" });
+    const s3 = makeDestination({
+      id: 2,
+      name: "Cellar Mirror",
+      kind: "s3",
+      delete_removed: true,
+      restic: undefined,
+      s3: {
+        endpoint: "https://s3.cellar.example",
+        region: "local",
+        bucket: "homelab-mirror",
+        prefix: "backups",
+        access_key_id: "CELLARKEY",
+      },
+    });
+    mockApi({ destinations: [restic, s3] });
+    render(Harness, { props: { client: makeClient() } });
+
+    await fireEvent.click(await screen.findByRole("tab", { name: /Destinations\s*2/ }));
+    const panel = await screen.findByRole("tabpanel", { name: /Destinations/ });
+    const cards = within(panel).getAllByRole("listitem");
+    const keys = (card: HTMLElement) => Array.from(card.querySelectorAll(".label"), (el) => el.textContent?.trim());
+    const expected = [
+      "Backup Format",
+      "Restore Support",
+      "URL",
+      "Retention Rule",
+      "Used By",
+      "Contents",
+      "Stacks",
+      "Last Backup",
+      "Ext. version",
+      "Last Check",
+    ];
+    expect(keys(cards[0]!)).toEqual(expected);
+    expect(keys(cards[1]!)).toEqual(expected);
+
+    const s3Card = cards[1]!;
+    expect(within(s3Card).getByText("S3")).toBeTruthy();
+    expect(within(s3Card).getByRole("button", { name: "No" })).toBeTruthy();
+    expect(within(s3Card).getByTitle("Removed files: Deleted. Removed or skipped files are deleted at the destination.")).toBeTruthy();
+    expect(within(s3Card).getAllByText("N/A")).toHaveLength(7);
   });
 
   it("opens Destinations tab from #destinations hash and renders empty Destinations strip", async () => {
