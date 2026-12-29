@@ -273,10 +273,11 @@ func scratchFailed(err error) bool {
 
 // noSpaceRE matches ENOSPC as a builder or nix prints it; killedRE nix's
 // word for a builder the kernel or systemd-oomd killed. When systemd-oomd
-// kills nix-daemon.service whole, nix says only that the daemon went away.
+// kills nix-daemon.service whole, nix says only that the daemon went away,
+// and iets that its connection to the daemon failed.
 var (
 	noSpaceRE = regexp.MustCompile(`(?i)no space left on device`)
-	killedRE  = regexp.MustCompile(`signal 9\b|\(Killed\)|daemon disconnected unexpectedly`)
+	killedRE  = regexp.MustCompile(`signal 9\b|\(Killed\)|daemon disconnected unexpectedly|daemon connection:`)
 )
 
 // killed reports whether the command was killed by SIGKILL, or exited 137
@@ -298,12 +299,14 @@ func killed(err error) bool {
 // runBuild runs one nix build of target, with its scratch in buildDir
 // when that is not "".
 func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, buildDir string) (string, error) {
-	args := []string{"--extra-experimental-features", "nix-command flakes",
-		"build", "--no-link", "--print-out-paths", "--print-build-logs", "--log-format", "internal-json"}
+	flags := []string{"--no-link", "--print-out-paths", "--print-build-logs", "--log-format", "internal-json"}
 	if buildDir != "" {
-		args = append(args, "--option", "build-dir", buildDir)
+		flags = append(flags, "--option", "build-dir", buildDir)
 	}
-	args = append(args, "--", target)
+	c := ietsBuild(target, flags...)
+	c.Env = s.nixEnvFor(sshKey)
+	// The log is read a line at a time; kept whole it is many megabytes.
+	c.DropStderr = true
 	nix := &nixLog{}
 	s.mu.Lock()
 	o.nix = nix
@@ -314,38 +317,33 @@ func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, bu
 		s.mu.Unlock()
 	}()
 	noSpace := false
-	res, err := s.r.Run(ctx, cmdrunner.Cmd{
-		Module: "stacks", Name: "nix",
-		Args: args, Env: s.nixEnvFor(sshKey),
-		// The log is read a line at a time; kept whole it is many megabytes.
-		DropStderr: true,
-		OnLine: func(stream, line string) {
-			ev, ok := parseNixEvent(line)
+	c.OnLine = func(stream, line string) {
+		ev, ok := parseNixEvent(line)
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if noSpaceRE.MatchString(line) {
+			noSpace = true
+		}
+		if !ok || stream == "stdout" {
+			o.log.Line(line)
+			return
+		}
+		prevBuilt, prevToBuild := nix.buildCounts()
+		for _, l := range nix.apply(ev, s.now()) {
+			o.log.Line(l)
+		}
+		curBuilt, curToBuild := nix.buildCounts()
+		onProg := o.onProgress
+		if onProg != nil && (curBuilt != prevBuilt || curToBuild != prevToBuild) {
+			steps := append([]StackStep(nil), o.steps...)
+			step := o.step
+			view := nix.view()
+			s.mu.Unlock()
+			onProg(steps, step, view, false)
 			s.mu.Lock()
-			defer s.mu.Unlock()
-			if noSpaceRE.MatchString(line) {
-				noSpace = true
-			}
-			if !ok || stream == "stdout" {
-				o.log.Line(line)
-				return
-			}
-			prevBuilt, prevToBuild := nix.buildCounts()
-			for _, l := range nix.apply(ev, s.now()) {
-				o.log.Line(l)
-			}
-			curBuilt, curToBuild := nix.buildCounts()
-			onProg := o.onProgress
-			if onProg != nil && (curBuilt != prevBuilt || curToBuild != prevToBuild) {
-				steps := append([]StackStep(nil), o.steps...)
-				step := o.step
-				view := nix.view()
-				s.mu.Unlock()
-				onProg(steps, step, view, false)
-				s.mu.Lock()
-			}
-		},
-	})
+		}
+	}
+	res, err := runIets(ctx, s.r, c)
 	if err != nil {
 		s.mu.Lock()
 		why := nix.errorText()

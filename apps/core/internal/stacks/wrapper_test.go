@@ -3,8 +3,8 @@ package stacks
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -15,9 +15,9 @@ import (
 func TestLockFailureStopsStackAndBaseBuilds(t *testing.T) {
 	t.Parallel()
 	svc, _, h := newV7Runtime(t)
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock").Fail("Permission denied (publickey).\nerror: cannot fetch input")
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock").Fail("iets: falling back to nix: subcommand 'flake'\nPermission denied (publickey).\nerror: cannot fetch input")
 	finished(t, svc, svc.Start)
-	if up := attempts(t, svc)[0]; up.Result != "build_failed" || !strings.Contains(up.Reason, "Permission denied (publickey).\nerror: cannot fetch input") || strings.Contains(up.Reason, "exited with code") {
+	if up := attempts(t, svc)[0]; up.Result != "build_failed" || !strings.Contains(up.Reason, "Permission denied (publickey).\nerror: cannot fetch input") || strings.Contains(up.Reason, "exited with code") || strings.Contains(up.Reason, "falling back") {
 		t.Errorf("attempt = %+v", up)
 	}
 	if _, err := svc.nixBuildBase(context.Background(), fakeNixpkgs("nixos-unstable")); err == nil || !strings.Contains(err.Error(), "cannot fetch input") {
@@ -32,9 +32,7 @@ func TestLockFailureStopsStackAndBaseBuilds(t *testing.T) {
 // edge and the lock of a reused build directory without a network fetch.
 func TestWrapperLockTracksInputs(t *testing.T) {
 	t.Parallel()
-	if _, err := exec.LookPath("nix"); err != nil {
-		t.Skip("requires Nix")
-	}
+	client := realClient(t)
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		"stack":  `{ inputs.nixpkgs.url = "path:./unused"; outputs = { nixpkgs, ... }: { nixosModules.default = nixpkgs.value; }; }`,
@@ -71,14 +69,10 @@ func TestWrapperLockTracksInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 		files[FlakeFile] = strings.Replace(files[FlakeFile], "github:NixOS/nixpkgs/"+w.NixpkgsRev, "path:./"+step.nixpkgs, 1)
-		if err := writeLockedFlake(ctx, cmdrunner.OS{}, dir, files, nil); err != nil {
+		if err := writeLockedFlake(ctx, client, dir, files, nil); err != nil {
 			t.Fatal(err)
 		}
-		res, err := (cmdrunner.OS{}).Run(ctx, cmdrunner.Cmd{
-			Module: "stacks", Name: "nix",
-			Args: []string{"--extra-experimental-features", "nix-command flakes",
-				"eval", "--no-update-lock-file", "--raw", "path:" + dir + "#nixosConfigurations.stack"},
-		})
+		res, err := runIets(ctx, client, ietsNix("eval", "--no-update-lock-file", "--raw", "path:"+dir+"#nixosConfigurations.stack"))
 		if err != nil || res.Stdout != step.want {
 			t.Fatalf("locked %+v: got %q, %v", step, res.Stdout, err)
 		}
@@ -95,7 +89,7 @@ func TestBackfillLocksACopyOfAnOlderWrapper(t *testing.T) {
 		"113c61690ba6e41a3ad5d24e97c0e34f87667543", fakeNixpkgs("nixos-unstable"),
 	).Replace(navidromeLock)
 	var copyDir string
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		copyDir = strings.TrimPrefix(c.Args[len(c.Args)-1], "path:")
 		if copyDir == dir || builtRev(c) != "aaaaaaa1" {
 			t.Fatalf("expected a copy of the running wrapper, got %v", c.Args)
@@ -107,7 +101,7 @@ func TestBackfillLocksACopyOfAnOlderWrapper(t *testing.T) {
 	if err != nil || len(s.Generations) == 0 || len(s.Generations[0].OwnNixpkgs) != 1 || s.Generations[0].OwnNixpkgs[0].Input != "deemix" {
 		t.Fatalf("backfilled generations = %+v, %v", s.Generations, err)
 	}
-	archives := h.CallsMatching("nix", "--extra-experimental-features", "nix-command flakes", "flake", "archive", "--json", "--", "path:"+copyDir)
+	archives := h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "archive", "--json", "--", "path:"+copyDir)
 	if len(archives) != 1 {
 		t.Errorf("archive calls = %+v", archives)
 	}
@@ -118,9 +112,7 @@ func TestBackfillLocksACopyOfAnOlderWrapper(t *testing.T) {
 
 func TestFileBuildLocksOnlyTheTemporaryWrapper(t *testing.T) {
 	t.Parallel()
-	if _, err := exec.LookPath("nix"); err != nil {
-		t.Skip("requires Nix")
-	}
+	client := realClient(t)
 	ctx := context.Background()
 	src := t.TempDir()
 	for name, content := range map[string]string{ManifestFile: v13Manifest, FlakeFile: "{ outputs = _: {}; }"} {
@@ -130,11 +122,11 @@ func TestFileBuildLocksOnlyTheTemporaryWrapper(t *testing.T) {
 	}
 	// Prefetch the real files. Stop at the lock, before fetching nixpkgs.
 	h := newFakeHost()
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
-		return (cmdrunner.OS{}).Run(ctx, c)
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		return client.Run(ctx, c)
 	})
 	var dir string
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		dir = strings.TrimPrefix(c.Args[len(c.Args)-1], "path:")
 		flake, err := os.ReadFile(filepath.Join(dir, FlakeFile))
 		if err != nil || dir == src || !strings.Contains(string(flake), `inputs.stack.url = "path:/nix/store/`) || !strings.Contains(string(flake), "?narHash=") {
@@ -148,6 +140,46 @@ func TestFileBuildLocksOnlyTheTemporaryWrapper(t *testing.T) {
 	}
 	if _, err := os.Stat(dir); !os.IsNotExist(err) {
 		t.Errorf("temporary wrapper left behind: %v", err)
+	}
+}
+
+// The log lines are what iets printed for a build that failed.
+func TestFileBuildReportsWhyItFailed(t *testing.T) {
+	t.Parallel()
+	client := realClient(t)
+	src := t.TempDir()
+	for name, content := range map[string]string{ManifestFile: v13Manifest, FlakeFile: "{ outputs = _: {}; }"} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	h := newFakeHost()
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		return client.Run(context.Background(), c)
+	})
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		for _, l := range []string{
+			`{"action":"start","fields":["/nix/store/bg34py1zcfwxgmk20kcdpi8qf7r0papq-bad.drv","",1,1],"id":7,"level":3,"parent":4,"text":"building '/nix/store/bg34py1zcfwxgmk20kcdpi8qf7r0papq-bad.drv'","type":105}`,
+			`{"action":"result","fields":["compile broke"],"id":7,"type":101}`,
+			`{"action":"msg","code":"build-failed","level":0,"msg":"error: Cannot build '/nix/store/bg34py1zcfwxgmk20kcdpi8qf7r0papq-bad.drv'.\nReason: builder failed with exit code 3."}`,
+		} {
+			c.OnLine("stderr", nixLogPrefix+l)
+		}
+		return fail(1, "")
+	})
+	var got []string
+	b := FileBuild{Runner: h, Ref: "path:" + src, Nixpkgs: fakeNixpkgs("nixos-unstable"), OnLine: func(l string) { got = append(got, l) }}
+	if _, err := b.Run(context.Background()); err == nil || err.Error() != "nix build failed (exit 1)" {
+		t.Fatalf("error = %v", err)
+	}
+	want := []string{
+		"building '/nix/store/bg34py1zcfwxgmk20kcdpi8qf7r0papq-bad.drv'",
+		"bad> compile broke",
+		"error: Cannot build '/nix/store/bg34py1zcfwxgmk20kcdpi8qf7r0papq-bad.drv'.",
+		"       Reason: builder failed with exit code 3.",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines = %q\nwant %q", got, want)
 	}
 }
 

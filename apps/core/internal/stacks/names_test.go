@@ -167,7 +167,7 @@ func TestBuildNamesTheSystemAfterTheInstalledName(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatalf("start did not finish; phase %q", o.phase)
 	}
-	builds := h.CallsMatching("nix", "--extra-experimental-features", "nix-command flakes", "build")
+	builds := h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build")
 	if len(builds) != 1 {
 		t.Fatalf("builds = %+v", builds)
 	}

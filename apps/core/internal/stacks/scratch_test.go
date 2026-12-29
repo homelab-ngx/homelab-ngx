@@ -214,7 +214,7 @@ func TestABootMountsScratchInRAMOrOnDisk(t *testing.T) {
 }
 
 func buildsOf(h *fakeHost) []cmdrunner.Cmd {
-	return h.CallsMatching("nix", "--extra-experimental-features", "nix-command flakes", "build")
+	return h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build")
 }
 
 func TestABuildInRAMThatRunsOutOfRoomIsBuiltAgainOnDisk(t *testing.T) {
@@ -236,6 +236,10 @@ func TestABuildInRAMThatRunsOutOfRoomIsBuiltAgainOnDisk(t *testing.T) {
 			c.OnLine("stderr", nixLogPrefix+`{"action":"msg","level":0,"msg":"error: Nix daemon disconnected unexpectedly (maybe it crashed?)"}`)
 			return fail(1, "")
 		}, true},
+		{"iets's connection to a killed nix-daemon", func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+			c.OnLine("stderr", nixLogPrefix+`{"action":"msg","level":0,"msg":"error: daemon connection: failed to fill whole buffer"}`)
+			return fail(1, "")
+		}, true},
 		{"exit 137", func(c cmdrunner.Cmd) (cmdrunner.Result, error) { return fail(137, "") }, true},
 		{"a plain failure", func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 			c.OnLine("stderr", "error: builder for '/nix/store/x.drv' failed with exit code 2")
@@ -247,7 +251,7 @@ func TestABuildInRAMThatRunsOutOfRoomIsBuiltAgainOnDisk(t *testing.T) {
 			svc, _, h := newRuntime(t)
 			mem := &fakeMemory{dir: "/run/homelab-nix-builds"}
 			svc.UseMemory(mem)
-			h.On("nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+			h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 				if slices.Contains(c.Args, "build-dir") {
 					return tc.fail(c)
 				}

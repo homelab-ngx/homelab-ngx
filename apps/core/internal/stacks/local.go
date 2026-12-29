@@ -59,19 +59,15 @@ type prefetched struct {
 func prefetchWithEnv(ctx context.Context, r cmdrunner.Runner, ref string, env []string, ownerFn func(string) string) (prefetched, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	c := cmdrunner.Cmd{
-		Module: "stacks", Name: "nix",
-		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"flake", "prefetch", "--json", "--refresh", "--", ref},
-		Env: append([]string{"GIT_TERMINAL_PROMPT=0"}, env...),
-	}
+	c := ietsNix("flake", "prefetch", "--json", "--refresh", "--", ref)
+	c.Env = append([]string{"GIT_TERMINAL_PROMPT=0"}, env...)
 	if p := source.RefPath(ref); p != "" {
 		if ownerFn == nil {
 			ownerFn = fileOwner
 		}
 		c.AsUser = ownerFn(p)
 	}
-	res, err := r.Run(ctx, c)
+	res, err := runIets(ctx, r, c)
 	if err != nil {
 		return prefetched{}, fmt.Errorf("nix flake prefetch: %w", err)
 	}

@@ -286,12 +286,12 @@ func TestAddPrivateGitHubReposUsesHostKeyThenPerStackKey(t *testing.T) {
 	if _, err := svc.Approve(ctx, "stack-two", "stack-two-rev1"); err != nil {
 		t.Fatal(err)
 	}
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").
 		Reply(`{"storePath":"/nix/store/stacktwo-tree"}`)
 	if dir, _, _, err := svc.ApprovedTree(ctx, "stack-two"); err != nil || dir != "/nix/store/stacktwo-tree" {
 		t.Fatalf("ApprovedTree = %q, %v", dir, err)
 	}
-	calls := h.CallsMatching("nix")
+	calls := h.CallsMatching("iets", "nix")
 	lastCall := calls[len(calls)-1]
 	if !strings.Contains(sshCmdFromEnv(lastCall.Env), dedInfo.KeyPath) {
 		t.Errorf("ApprovedTree env = %v, want key %s", lastCall.Env, dedInfo.KeyPath)
@@ -299,7 +299,7 @@ func TestAddPrivateGitHubReposUsesHostKeyThenPerStackKey(t *testing.T) {
 	if _, err := svc.buildLogged(ctx, &operation{}, dedName, "git+ssh://git@github.com/alice/stack-two.git?rev=r1", "#x"); err != nil {
 		t.Fatal(err)
 	}
-	buildCalls := h.CallsMatching("nix")
+	buildCalls := h.CallsMatching("iets", "nix")
 	if cmd := sshCmdFromEnv(buildCalls[len(buildCalls)-1].Env); !strings.Contains(cmd, dedInfo.KeyPath) {
 		t.Errorf("buildLogged GIT_SSH_COMMAND = %q, want %s", cmd, dedInfo.KeyPath)
 	}
@@ -361,7 +361,7 @@ func TestAddTokenFallbackStillWorksWithoutSSH(t *testing.T) {
 	}
 	runner := newFakeHost()
 	manifest := `{"version":"1.0","name":"tok-repo","nixpkgs":"nixos-unstable"}`
-	runner.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	runner.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		if slices.ContainsFunc(c.Env, func(e string) bool { return strings.HasPrefix(e, "GIT_SSH_COMMAND=") }) {
 			t.Errorf("token fallback should not pass SSH env: %v", c.Env)
 		}

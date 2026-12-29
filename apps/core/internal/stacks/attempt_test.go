@@ -118,7 +118,7 @@ func TestAttemptsRecordAFailedBuild(t *testing.T) {
 	svc, fs, h := newRuntime(t)
 	finished(t, svc, svc.Start)
 	release(t, svc, fs, "bbbbbbb2", immichManifest)
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		c.OnLine("stderr", "error: builder for '/nix/store/x.drv' failed")
 		return fail(1, "")
 	})
@@ -290,14 +290,14 @@ func TestGitHistoryReadsALocalCheckout(t *testing.T) {
 func TestALocalSourceReadsItsCommittedTreeAsItsOwner(t *testing.T) {
 	t.Parallel()
 	h := newFakeHost()
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "prefetch").
 		Reply(`{"hash":"sha256-abc+/=","storePath":"/nix/store/xyz-source","locked":{"type":"git","rev":"r1"}}`)
 	svc := &Service{r: h, ownerOf: func(string) string { return "alice" }}
 	ref, err := svc.buildRef(context.Background(), "git+file:///home/alice/repos/x?ref=HEAD&rev=r1")
 	if err != nil || ref != "path:/nix/store/xyz-source?narHash=sha256-abc%2B%2F%3D" {
 		t.Fatalf("buildRef = %q, %v", ref, err)
 	}
-	calls := h.CallsMatching("nix")
+	calls := h.CallsMatching("iets", "nix")
 	if len(calls) != 1 || calls[0].AsUser != "alice" {
 		t.Errorf("prefetch calls = %+v", calls)
 	}
@@ -341,7 +341,7 @@ func TestAttemptNotifications(t *testing.T) {
 	}
 
 	release(t, svc, fs, "ccccccc3", immichManifest)
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		return fail(1, "")
 	})
 	finished(t, svc, svc.Update)

@@ -54,7 +54,7 @@ func TestV7BuildsTheModuleOnTheBase(t *testing.T) {
 	unstable := fakeNixpkgs("nixos-unstable")
 	s := finished(t, svc, svc.Start)
 
-	builds := h.CallsMatching("nix", "--extra-experimental-features", "nix-command flakes", "build")
+	builds := h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build")
 	if len(builds) != 1 {
 		t.Fatalf("builds = %+v", builds)
 	}
@@ -63,7 +63,7 @@ func TestV7BuildsTheModuleOnTheBase(t *testing.T) {
 	if args[len(args)-1] != "path:"+dir+"#"+WrapperSystem || slices.Contains(args, "--no-write-lock-file") {
 		t.Errorf("built %v", args)
 	}
-	locks := h.CallsMatching("nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock", "path:"+dir)
+	locks := h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock", "path:"+dir)
 	if len(locks) != 1 || !slices.Contains(locks[0].Env, "NIX_CONFIG=access-tokens = github.com=test-token") || !slices.Equal(locks[0].Env, builds[0].Env) {
 		t.Errorf("lock calls = %+v", locks)
 	}

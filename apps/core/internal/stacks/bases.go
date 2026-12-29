@@ -473,15 +473,18 @@ func (s *Service) nixBuildBase(ctx context.Context, rev string) ([]string, error
 	if err := writeLockedFlake(ctx, s.r, dir, files, env); err != nil {
 		return nil, err
 	}
-	run := func(timeout time.Duration, name string, args ...string) (string, error) {
+	run := func(timeout time.Duration, c cmdrunner.Cmd) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
-		res, err := s.r.Run(ctx, cmdrunner.Cmd{Module: "stacks", Name: name, Args: args, Env: env})
+		c.Env = env
+		res, err := runIets(ctx, s.r, c)
 		return res.Stdout, err
 	}
+	query := func(args ...string) cmdrunner.Cmd {
+		return cmdrunner.Cmd{Module: "stacks", Name: iets, Args: append([]string{"store", "query"}, args...)}
+	}
 	// The link keeps the system until its roots are written (prepareBase).
-	out, err := run(buildTimeout, "nix", "--extra-experimental-features", "nix-command flakes",
-		"build", "--out-link", s.baseLink(), "--print-out-paths", "--", "path:"+dir+"#"+BaseSystem)
+	out, err := run(buildTimeout, ietsBuild("path:"+dir+"#"+BaseSystem, "--out-link", s.baseLink(), "--print-out-paths"))
 	if err != nil {
 		return nil, fmt.Errorf("building: %w", err)
 	}
@@ -490,13 +493,13 @@ func (s *Service) nixBuildBase(ctx context.Context, rev string) ([]string, error
 		return nil, err
 	}
 	keep := []string{system}
-	drv, err := run(time.Minute, "nix-store", "--query", "--deriver", system)
+	drv, err := run(time.Minute, query("--deriver", system))
 	drv = strings.TrimSpace(drv)
 	if err != nil || !strings.HasSuffix(drv, ".drv") {
 		s.log.Warn("stack base's build tools not kept", "rev", short(rev), "error", err)
 		return keep, nil
 	}
-	reqs, err := run(5*time.Minute, "nix-store", "--query", "--requisites", "--include-outputs", drv)
+	reqs, err := run(5*time.Minute, query("--requisites", "--include-outputs", drv))
 	if err != nil {
 		s.log.Warn("stack base's build tools not kept", "rev", short(rev), "error", err)
 		return keep, nil

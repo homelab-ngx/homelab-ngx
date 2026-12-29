@@ -455,7 +455,7 @@ func TestEvalStackVersionsReadsTheStacksOwnSystem(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := newServiceOn(t)
 	f := cmdrunnertest.NewFake()
-	f.On("nix").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+	f.On("iets", "nix").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
 		return cmdrunner.Result{Stdout: `{"immich":"1.2","config.services.immich.package":null}`}, nil
 	})
 	svc.r = f
@@ -475,9 +475,9 @@ func TestEvalStackVersionsReadsTheStacksOwnSystem(t *testing.T) {
 	if got["immich"] != "1.2" || got["config.services.immich.package"] != "" {
 		t.Errorf("versions = %v", got)
 	}
-	calls := f.CallsMatching("nix")
+	calls := f.CallsMatching("iets", "nix")
 	dir := filepath.Join(svc.host.BuildsDir, ".versions", "immich")
-	wantLock := []string{"--extra-experimental-features", "nix-command flakes", "flake", "lock", "path:" + dir}
+	wantLock := []string{"nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock", "path:" + dir}
 	if len(calls) != 2 || !slices.Equal(calls[0].Args, wantLock) || slices.Contains(calls[1].Args, "--no-write-lock-file") {
 		t.Fatalf("calls = %+v", calls)
 	}

@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -243,11 +242,9 @@ func (s *Service) readVersions(ctx context.Context, dir, sshKey string, own []Ow
 	}
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	res, err := s.r.Run(ctx, cmdrunner.Cmd{
-		Module: "stacks", Name: "nix", Env: s.nixEnvFor(sshKey),
-		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"flake", "archive", "--json", "--", "path:" + dir},
-	})
+	c := ietsNix("flake", "archive", "--json", "--", "path:"+dir)
+	c.Env = s.nixEnvFor(sshKey)
+	res, err := runIets(ctx, s.r, c)
 	var root flakeArchive
 	if err != nil || json.Unmarshal([]byte(res.Stdout), &root) != nil {
 		return

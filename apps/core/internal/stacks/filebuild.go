@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/source"
@@ -155,17 +156,26 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
-	res, err := b.Runner.Run(ctx, cmdrunner.Cmd{
-		Module: "stacks", Name: "nix", Env: env,
-		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"build", "--no-link", "--print-out-paths", "--print-build-logs",
-			"--", "path:" + dir + "#" + WrapperSystem},
-		OnLine: func(stream, line string) {
-			if b.OnLine != nil && stream != "stdout" {
-				b.OnLine(line)
-			}
-		},
-	})
+	// Without the structured log, iets holds a build's output until it ends
+	// and prints a failed one with no error message.
+	c := ietsBuild("path:"+dir+"#"+WrapperSystem, "--no-link", "--print-out-paths", "--print-build-logs", "--log-format", "internal-json")
+	c.Env = env
+	c.DropStderr = true
+	log := &nixLog{}
+	c.OnLine = func(stream, line string) {
+		if b.OnLine == nil || stream == "stdout" {
+			return
+		}
+		ev, ok := parseNixEvent(line)
+		if !ok {
+			b.OnLine(line)
+			return
+		}
+		for _, l := range log.apply(ev, time.Now()) {
+			b.OnLine(l)
+		}
+	}
+	res, err := runIets(ctx, b.Runner, c)
 	if err != nil {
 		// nix's error is in the lines OnLine was given; the command's own
 		// error repeats all of it.

@@ -236,7 +236,7 @@ func TestJobsContentionAndParallelism(t *testing.T) {
 	svc.r = cr
 	svc.host.Runner = cr
 	cr.setHook(func(_ context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
-		if c.Name != "nix" {
+		if c.Name != "iets" {
 			return false, cmdrunner.Result{}, nil
 		}
 		rev := builtRev(c)
@@ -321,7 +321,7 @@ func TestJobsSafeCancelAndCommitBoundary(t *testing.T) {
 	buildStarted := make(chan struct{})
 	var buildOnce sync.Once
 	cr.setHook(func(runCtx context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
-		if c.Name == "nix" && builtRev(c) == "bbbbbbb2" {
+		if c.Name == "iets" && builtRev(c) == "bbbbbbb2" {
 			buildOnce.Do(func() { close(buildStarted) })
 			<-runCtx.Done()
 			res := cmdrunner.Result{ExitCode: -1, Cancelled: true}
@@ -421,7 +421,7 @@ func TestJobsAuthorizationWithLiveStackGrant(t *testing.T) {
 	var failNix sync.Mutex
 	shouldFailNix := true
 	cr.setHook(func(_ context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
-		if c.Name != "nix" {
+		if c.Name != "iets" {
 			return false, cmdrunner.Result{}, nil
 		}
 		failNix.Lock()
@@ -699,7 +699,7 @@ func TestJobsDisconnectKeepsAcceptedWorkRunning(t *testing.T) {
 	svc.r = cr
 	svc.host.Runner = cr
 	cr.setHook(func(_ context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
-		if c.Name == "nix" {
+		if c.Name == "iets" {
 			<-releaseBuild
 		}
 		return false, cmdrunner.Result{}, nil

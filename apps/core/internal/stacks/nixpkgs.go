@@ -291,11 +291,7 @@ func prefetchNixpkgs(ctx context.Context, r cmdrunner.Runner, rev string) (strin
 	}
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	res, err := r.Run(ctx, cmdrunner.Cmd{
-		Module: "stacks", Name: "nix",
-		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"flake", "prefetch", "--json", "--", "github:NixOS/nixpkgs/" + rev},
-	})
+	res, err := runIets(ctx, r, ietsNix("flake", "prefetch", "--json", "--", "github:NixOS/nixpkgs/"+rev))
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("reading nixpkgs %s: %w", short(rev), err)
 	}

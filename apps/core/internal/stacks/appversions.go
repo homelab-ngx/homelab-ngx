@@ -13,7 +13,6 @@ import (
 	"strings"
 	"time"
 
-	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -184,13 +183,10 @@ func (s *Service) evalStackVersions(ctx context.Context, r store.Stack, url, nix
 	if err := w.Write(ctx, s.r, dir, env); err != nil {
 		return nil, err
 	}
-	res, err := s.r.Run(ctx, cmdrunner.Cmd{
-		Module: "stacks", Name: "nix",
-		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"eval", "--json", "--option", "allow-import-from-derivation", "false",
-			"--apply", versionsExpr(pkgs), "--", "path:" + dir + "#nixosConfigurations.stack"},
-		Env: env,
-	})
+	c := ietsNix("eval", "--json", "--option", "allow-import-from-derivation", "false",
+		"--apply", versionsExpr(pkgs), "--", "path:"+dir+"#nixosConfigurations.stack")
+	c.Env = env
+	res, err := runIets(ctx, s.r, c)
 	if err != nil {
 		return nil, err
 	}

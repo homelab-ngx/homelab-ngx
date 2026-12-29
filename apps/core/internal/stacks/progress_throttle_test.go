@@ -63,7 +63,7 @@ func TestBulkUpdateThousandsOfNixProgressLinesBoundedCommits(t *testing.T) {
 	origRunner := svc.r
 	wrapped := &ctxRunner{base: origRunner}
 	wrapped.setHook(func(rctx context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
-		if c.Name == "nix" && len(c.Args) > 2 && c.Args[2] == "build" && c.OnLine != nil {
+		if c.Name == "iets" && len(c.Args) > 3 && c.Args[3] == "build" && c.OnLine != nil {
 			totalEmit += emitNixProgressLines(c.OnLine, 1000, 1000)
 			res, err := origRunner.Run(rctx, cmdrunner.Cmd{
 				Module: c.Module, Name: c.Name, Args: c.Args, Env: c.Env,
@@ -121,7 +121,7 @@ func TestSingleStackUpdateThousandsOfNixProgressLinesBoundedCommits(t *testing.T
 	origRunner := svc.r
 	wrapped := &ctxRunner{base: origRunner}
 	wrapped.setHook(func(rctx context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
-		if c.Name == "nix" && len(c.Args) > 2 && c.Args[2] == "build" && c.OnLine != nil {
+		if c.Name == "iets" && len(c.Args) > 3 && c.Args[3] == "build" && c.OnLine != nil {
 			totalEmit += emitNixProgressLines(c.OnLine, 1000, 1000)
 			res, err := origRunner.Run(rctx, cmdrunner.Cmd{
 				Module: c.Module, Name: c.Name, Args: c.Args, Env: c.Env,
@@ -178,7 +178,7 @@ func TestSingleStackUpdatePipeDrainsIndependentlyOfDatabase(t *testing.T) {
 	var childDur time.Duration
 	var childTimedOut bool
 	wrapped.setHook(func(rctx context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
-		if c.Name == "nix" && len(c.Args) > 2 && c.Args[2] == "build" && c.OnLine != nil {
+		if c.Name == "iets" && len(c.Args) > 3 && c.Args[3] == "build" && c.OnLine != nil {
 			fakeRes, err := origRunner.Run(rctx, cmdrunner.Cmd{
 				Module: c.Module, Name: c.Name, Args: c.Args, Env: c.Env,
 				DropStderr: c.DropStderr,

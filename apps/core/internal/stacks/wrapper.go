@@ -192,11 +192,9 @@ func writeLockedFlake(ctx context.Context, r cmdrunner.Runner, dir string, files
 	}
 	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
-	_, err := r.Run(ctx, cmdrunner.Cmd{
-		Module: "stacks", Name: "nix", Env: env,
-		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"flake", "lock", "path:" + dir},
-	})
+	c := ietsNix("flake", "lock", "path:"+dir)
+	c.Env = env
+	_, err := runIets(ctx, r, c)
 	// All of stderr but not the command: git and ssh say why a fetch failed
 	// before nix's own error.
 	var ce *cmdrunner.Error

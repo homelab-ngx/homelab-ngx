@@ -75,6 +75,7 @@ const (
 	oneBuildMsg = "this derivation will be built"
 	oneFetchMsg = "this path will be fetched"
 	nixLevelErr = 0
+	errorIndent = "       "
 	// maxNixErrors caps the error messages kept for the operation's error.
 	maxNixErrors = 20
 )
@@ -185,7 +186,17 @@ func (n *nixLog) apply(ev nixEvent, now time.Time) []string {
 		} else if strings.HasPrefix(msg, oneFetchMsg) {
 			n.toFetch = 1
 		}
-		return strings.Split(msg, "\n")
+		lines := strings.Split(msg, "\n")
+		if ev.Level == nixLevelErr {
+			// nix indents an error's further lines and iets does not. The
+			// indent is what tells them from the next message in the log.
+			for i, l := range lines[1:] {
+				if l != "" && !strings.HasPrefix(l, " ") {
+					lines[i+1] = errorIndent + l
+				}
+			}
+		}
+		return lines
 	}
 	return nil
 }

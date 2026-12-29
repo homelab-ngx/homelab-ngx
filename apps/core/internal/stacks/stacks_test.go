@@ -315,7 +315,7 @@ func TestRemove(t *testing.T) {
 func TestNixSourceReadsTheManifestOfTheLockedCommit(t *testing.T) {
 	t.Parallel()
 	f := cmdrunnertest.NewFake()
-	f.On("nix").Reply(`{"hash":"sha256-x","locked":{"owner":"example","repo":"stack-immich","rev":"abc123","type":"github"},"storePath":"/nix/store/xxx-source"}`)
+	f.On("iets", "nix").Reply(`{"hash":"sha256-x","locked":{"owner":"example","repo":"stack-immich","rev":"abc123","type":"github"},"storePath":"/nix/store/xxx-source"}`)
 	n := NewNixSource(f)
 	n.readFile = func(root, rel string, maxBytes int64) ([]byte, error) {
 		if root != "/nix/store/xxx-source" || (rel != ManifestFile && rel != FlakeFile) {
@@ -339,7 +339,7 @@ func TestNixSourceReadsTheManifestOfTheLockedCommit(t *testing.T) {
 	}
 
 	git := cmdrunnertest.NewFake()
-	git.On("nix").Reply(`{"locked":{"ref":"main","rev":"def456","type":"git","url":"ssh://git@github.com/example/stack-immich"},"storePath":"/nix/store/yyy-source"}`)
+	git.On("iets", "nix").Reply(`{"locked":{"ref":"main","rev":"def456","type":"git","url":"ssh://git@github.com/example/stack-immich"},"storePath":"/nix/store/yyy-source"}`)
 	n = NewNixSource(git)
 	n.readFile = func(string, string, int64) ([]byte, error) { return []byte("{}"), nil }
 	got, err = n.Fetch(context.Background(), "git+ssh://git@github.com/example/stack-immich")
@@ -354,7 +354,7 @@ func TestNixSourceReadsTheManifestOfTheLockedCommit(t *testing.T) {
 	// A stack in a folder: the whole repo is fetched, the manifest and
 	// flake.nix are read in the folder, and the pinned reference keeps it.
 	folder := cmdrunnertest.NewFake()
-	folder.On("nix").Reply(`{"hash":"sha256-x","locked":{"owner":"example","repo":"mono","rev":"abc123","type":"github"},"storePath":"/nix/store/mono-source"}`)
+	folder.On("iets", "nix").Reply(`{"hash":"sha256-x","locked":{"owner":"example","repo":"mono","rev":"abc123","type":"github"},"storePath":"/nix/store/mono-source"}`)
 	n = NewNixSource(folder)
 	var reads []string
 	n.readFile = func(root, rel string, _ int64) ([]byte, error) {
@@ -369,7 +369,7 @@ func TestNixSourceReadsTheManifestOfTheLockedCommit(t *testing.T) {
 		t.Errorf("reads = %v, want %v", reads, want)
 	}
 	gitFolder := cmdrunnertest.NewFake()
-	gitFolder.On("nix").Reply(`{"locked":{"ref":"main","rev":"def456","type":"git","url":"https://gitlab.com/o/mono","dir":"x"},"storePath":"/nix/store/yyy-source"}`)
+	gitFolder.On("iets", "nix").Reply(`{"locked":{"ref":"main","rev":"def456","type":"git","url":"https://gitlab.com/o/mono","dir":"x"},"storePath":"/nix/store/yyy-source"}`)
 	n = NewNixSource(gitFolder)
 	n.readFile = func(string, string, int64) ([]byte, error) { return []byte("{}"), nil }
 	got, err = n.Fetch(context.Background(), "git+https://gitlab.com/o/mono?ref=main&dir=x")
@@ -382,7 +382,7 @@ func TestNixSourceReadsTheManifestOfTheLockedCommit(t *testing.T) {
 	}
 
 	unlocked := cmdrunnertest.NewFake()
-	unlocked.On("nix").Reply(`{"locked":{"type":"path","path":"/tmp/x"},"storePath":"/nix/store/zzz-source"}`)
+	unlocked.On("iets", "nix").Reply(`{"locked":{"type":"path","path":"/tmp/x"},"storePath":"/nix/store/zzz-source"}`)
 	if _, err := NewNixSource(unlocked).Fetch(context.Background(), src); err == nil {
 		t.Error("a source without a commit was accepted")
 	}

@@ -131,7 +131,7 @@ func newFakeHost() *fakeHost {
 			return fn(c)
 		}
 	}
-	h.On("nix").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.On("iets", "nix").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		// A wrapper flake whose stack is "github:o/r/<rev>" builds
 		// /nix/store/<rev>-system.
 		rev := builtRev(c)
@@ -446,7 +446,7 @@ func TestOneOperationPerStackAtATime(t *testing.T) {
 	svc, _, h := newRuntime(t)
 	ctx := context.Background()
 	release := make(chan struct{})
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
 		<-release
 		return ok("/nix/store/aaaaaaa1-system\n")
 	})
@@ -722,7 +722,7 @@ func TestStartWantedStartsOnlyWhatTheOperatorLeftRunning(t *testing.T) {
 	if !h.running {
 		t.Error("the stack was not started again")
 	}
-	if n := len(h.CallsMatching("nix", "--extra-experimental-features", "nix-command flakes", "build")); n != 1 {
+	if n := len(h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build")); n != 1 {
 		t.Errorf("builds = %d; a start after a reboot must not build", n)
 	}
 	if len(h.sent) != 0 {
@@ -1111,7 +1111,7 @@ func TestDaemonRestartAbandonsAnUpdateThatWasStillBuilding(t *testing.T) {
 	svc, fs, h := newRuntime(t)
 	building := make(chan struct{})
 	// The update's build (commit bbbbbbb2) blocks; the first start does not.
-	h.On("nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
 		rev := builtRev(c)
 		if rev == "bbbbbbb2" {
 			<-building
