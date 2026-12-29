@@ -1,28 +1,80 @@
 package sysupdates
 
-import "testing"
+import (
+	"os"
+	"slices"
+	"testing"
+)
 
-func TestParseDiffClosures(t *testing.T) {
+func TestParseClosureDiff(t *testing.T) {
 	t.Parallel()
-	out := "AGENTS.md: ∅ → ε\n" +
-		"SDL2_mixer: ∅ → 2.8.2, \x1b[31;1m415.5 KiB\x1b[0m\n" +
-		"aardvark-dns: \x1b[31;1m34.5 KiB\x1b[0m\n" +
-		"abseil-cpp: 20210324.2, 20260107.1 → 20260817.0, \x1b[32;1m-4.5 MiB\x1b[0m\n" +
-		"jellyfin: 12.2 → 12.1\n" +
-		"old-thing: 1.0 → ∅, -3.0 KiB\n"
-	got := ParseDiffClosures(out)
+	out := `{"a":"/nix/store/a-system","b":"/nix/store/b-system","equal":false,"packages":[
+		{"change":"added","name":"AGENTS.md","a":[],"b":[""]},
+		{"change":"added","name":"SDL2_mixer","a":[],"b":["2.8.2"]},
+		{"change":"changed","name":"abseil-cpp","a":["20210324.2","20260107.1"],"b":["20260817.0"]},
+		{"change":"changed","name":"bash","a":["5.2","5.2-man"],"b":["5.2"]},
+		{"change":"changed","name":"jellyfin","a":["12.2"],"b":["12.1"]},
+		{"change":"changed","name":"libxml2","a":["","2.15.0","2.15.0-bin","2.15.0-lib"],"b":["","2.15.1","2.15.1-bin","2.15.1-lib"]},
+		{"change":"removed","name":"old-thing","a":["1.0"],"b":[]},
+		{"change":"changed","name":"openssl","a":["3.0.1","3.5.1"],"b":["3.0.1","3.5.2"]},
+		{"change":"changed","name":"python3","a":["3.12.1"],"b":["3.12.1","3.13.0"]}
+	]}`
+	got, err := ParseClosureDiff(out)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := []UpdateChange{
 		{Name: "SDL2_mixer", From: "", To: "2.8.2", Kind: "added"},
 		{Name: "abseil-cpp", From: "20210324.2, 20260107.1", To: "20260817.0", Kind: "upgrade"},
 		{Name: "jellyfin", From: "12.2", To: "12.1", Kind: "downgrade"},
+		{Name: "libxml2", From: "2.15.0", To: "2.15.1", Kind: "upgrade"},
 		{Name: "old-thing", From: "1.0", To: "", Kind: "removed"},
+		{Name: "openssl", From: "3.5.1", To: "3.5.2", Kind: "upgrade"},
+		{Name: "python3", From: "", To: "3.13.0", Kind: "added"},
 	}
-	if len(got) != len(want) {
-		t.Fatalf("got %d changes, want %d: %+v", len(got), len(want), got)
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Errorf("change %d = %+v, want %+v", i, got[i], want[i])
+}
+
+// The fixture is what iets printed for two builds of a NixOS container, cut
+// to a few of its packages.
+func TestParseClosureDiffOfTwoSystems(t *testing.T) {
+	t.Parallel()
+	out, err := os.ReadFile("testdata/closure-diff.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := ParseClosureDiff(string(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []UpdateChange{
+		{Name: "bind", From: "9.20.26", To: "9.20.31", Kind: "upgrade"},
+		{Name: "gcc", From: "15.2.0", To: "15.3.0", Kind: "upgrade"},
+		{Name: "ldns", From: "1.9.2", To: "", Kind: "removed"},
+		{Name: "nginx", From: "1.30.4", To: "1.30.9", Kind: "upgrade"},
+		{Name: "perl5.42.3-Authen-SASL", From: "", To: "2.2100", Kind: "added"},
+		{Name: "systemd", From: "260.2", To: "260.5", Kind: "upgrade"},
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+}
+
+func TestParseClosureDiffOfEqualClosures(t *testing.T) {
+	t.Parallel()
+	got, err := ParseClosureDiff(`{"a":"/nix/store/a-system","b":"/nix/store/b-system","equal":true,"packages":[]}`)
+	if err != nil || got == nil || len(got) != 0 {
+		t.Errorf("got %+v, %v, want an empty list", got, err)
+	}
+}
+
+func TestParseClosureDiffRefusesOtherOutput(t *testing.T) {
+	t.Parallel()
+	for _, out := range []string{"", "hello: 1.0 → 1.1\n", `{"error":"x"}`, `{"packages":null}`, `{"packages":[{"name":"hello"`} {
+		if got, err := ParseClosureDiff(out); err == nil {
+			t.Errorf("ParseClosureDiff(%q) = %+v, want an error", out, got)
 		}
 	}
 }

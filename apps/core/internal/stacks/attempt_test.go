@@ -29,8 +29,10 @@ func attempts(t *testing.T, svc *Service) []StackUpdate {
 func TestAttemptsRecordInstallAndUpdateWithTheirPackageChanges(t *testing.T) {
 	t.Parallel()
 	svc, fs, h := newRuntime(t)
-	h.On("nix", "--extra-experimental-features", "nix-command", "store", "diff-closures").
-		Reply("immich: 2.3.0 → 2.4.0, +1.2 MiB\n")
+	// iets exits 1 when the closures differ.
+	h.On("iets", "diff", "--closure", "--json", "/nix/store/aaaaaaa1-system", "/nix/store/bbbbbbb2-system").
+		FailCode(1, `{"a":"/nix/store/aaaaaaa1-system","b":"/nix/store/bbbbbbb2-system","equal":false,`+
+			`"packages":[{"change":"changed","name":"immich","a":["2.3.0"],"b":["2.4.0"]}]}`)
 	finished(t, svc, svc.Start)
 	release(t, svc, fs, "bbbbbbb2", immichManifest)
 	finished(t, svc, svc.Update)
@@ -55,6 +57,44 @@ func TestAttemptsRecordInstallAndUpdateWithTheirPackageChanges(t *testing.T) {
 	}
 	if !strings.Contains(one.Log, "building bbbbbbb2") || !strings.Contains(one.Log, "running generation 2") {
 		t.Errorf("log:\n%s", one.Log)
+	}
+}
+
+func TestPackageChanges(t *testing.T) {
+	t.Parallel()
+	const equal = `{"a":"/a","b":"/b","equal":true,"packages":[]}`
+	const differ = `{"a":"/a","b":"/b","equal":false,"packages":[{"change":"changed","name":"immich","a":["2.3.0"],"b":["2.4.0"]}]}`
+	for _, c := range []struct {
+		name, out string
+		code      int
+		changes   int
+		err       string // "" = none
+	}{
+		{"equal", equal, 0, 0, ""},
+		{"different", differ, 1, 1, ""},
+		{"not started", "", 1, 0, "exited with code 1: no scope"},
+		{"failed", "", 2, 0, "exited with code 2: no scope"},
+		{"not a diff", "{}", 0, 0, "no packages list"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			h := newFakeHost()
+			h.On("iets").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+				res := cmdrunner.Result{Cmd: "iets", ExitCode: c.code, Stdout: c.out}
+				if c.code == 0 {
+					return res, nil
+				}
+				res.Stderr = "no scope"
+				return res, &cmdrunner.Error{Result: res}
+			})
+			got, err := (&Service{r: h}).packageChanges(context.Background(), "/a", "/b")
+			if len(got) != c.changes {
+				t.Errorf("changes = %+v, want %d", got, c.changes)
+			}
+			if c.err == "" && err != nil || c.err != "" && (err == nil || !strings.Contains(err.Error(), c.err)) {
+				t.Errorf("err = %v, want %q", err, c.err)
+			}
+		})
 	}
 }
 

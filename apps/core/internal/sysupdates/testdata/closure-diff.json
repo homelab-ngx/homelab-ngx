@@ -1,0 +1,8 @@
+{"a":"/nix/store/kdc60mra73ynmlrh27j2s49qgmzzap9r-nixos-system-nixos-26.05.20260831.e5edee8","b":"/nix/store/h63jb3g20pkg4jmrsv8cy01n62ypa42p-nixos-system-nixos-26.05.20261227.505a3d0","equal":false,"packages":[
+{"a":["9.20.26-host","9.20.26-lib","9.20.26-man"],"b":["9.20.31-host","9.20.31-lib","9.20.31-man"],"change":"changed","name":"bind"},
+{"a":["15.2.0-lib","15.2.0-libgcc"],"b":["15.3.0-lib","15.3.0-libgcc"],"change":"changed","name":"gcc"},
+{"a":["1.9.2"],"b":[],"change":"removed","name":"ldns"},
+{"a":["1.30.4"],"b":["1.30.9"],"change":"changed","name":"nginx"},
+{"a":[],"b":["2.2100"],"change":"added","name":"perl5.42.3-Authen-SASL"},
+{"a":["","260.2","260.2-man"],"b":["","260.5","260.5-man"],"change":"changed","name":"systemd"}
+]}

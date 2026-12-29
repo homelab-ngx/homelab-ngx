@@ -1,51 +1,74 @@
 package sysupdates
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
-var (
-	ansiRe = regexp.MustCompile(`\x1b\[[0-9;]*m`)
-	// "name: 1.0, 1.1 → 1.2, +1.2 MiB" — the size suffix is optional.
-	diffLineRe = regexp.MustCompile(`^(\S+): (.+?) → (.+?)(?:, [+-]?[0-9.]+ [KMGT]?i?B)?$`)
-)
+// outputSuffixRe matches the output name that ends a store path's version,
+// "-lib" in "2.15.0-lib". A word such as "-unstable" looks the same.
+var outputSuffixRe = regexp.MustCompile(`-([a-z]+|lib32|lib64)$`)
 
-// ParseDiffClosures turns `nix store diff-closures` output into version
-// changes. Size-only lines and config derivations with no version (∅ → ε)
-// are dropped.
-func ParseDiffClosures(out string) []UpdateChange {
-	var changes []UpdateChange
-	for _, line := range strings.Split(ansiRe.ReplaceAllString(out, ""), "\n") {
-		m := diffLineRe.FindStringSubmatch(strings.TrimSpace(line))
-		if m == nil {
-			continue
-		}
-		from, to := versionList(m[2]), versionList(m[3])
+// ParseClosureDiff turns the output of `iets diff --closure --json` into
+// version changes. A version both sides have is left out, and so is a
+// package whose versions are then the same, such as one that only gained an
+// output or has no version.
+func ParseClosureDiff(out string) ([]UpdateChange, error) {
+	var diff struct {
+		Packages *[]struct {
+			Name string   `json:"name"`
+			A    []string `json:"a"`
+			B    []string `json:"b"`
+		} `json:"packages"`
+	}
+	if err := json.Unmarshal([]byte(out), &diff); err != nil {
+		return nil, fmt.Errorf("reading the closure diff: %w", err)
+	}
+	if diff.Packages == nil {
+		return nil, errors.New("reading the closure diff: it has no packages list")
+	}
+	changes := []UpdateChange{}
+	for _, p := range *diff.Packages {
+		a, b := packageVersions(p.A), packageVersions(p.B)
+		from, to := versionsNotIn(a, b), versionsNotIn(b, a)
 		if from == "" && to == "" {
 			continue
 		}
 		changes = append(changes, UpdateChange{
-			Name: m[1],
+			Name: p.Name,
 			From: from,
 			To:   to,
 			Kind: UpdateChangeKind(changeKind(from, to)),
 		})
 	}
-	return changes
+	return changes, nil
 }
 
-// versionList normalizes "∅" (absent) and "ε" (no version) out of a
-// comma-separated version set.
-func versionList(s string) string {
+// packageVersions are the versions in vs without their output names, sorted,
+// each once. A store path without a version has none.
+func packageVersions(vs []string) []string {
 	var out []string
-	for _, v := range strings.Split(s, ",") {
-		v = strings.TrimSpace(v)
-		if v == "" || v == "∅" || v == "ε" {
-			continue
+	for _, v := range vs {
+		if v = outputSuffixRe.ReplaceAllString(v, ""); v != "" {
+			out = append(out, v)
 		}
-		out = append(out, v)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// versionsNotIn lists the versions of vs that other lacks.
+func versionsNotIn(vs, other []string) string {
+	var out []string
+	for _, v := range vs {
+		if !slices.Contains(other, v) {
+			out = append(out, v)
+		}
 	}
 	return strings.Join(out, ", ")
 }

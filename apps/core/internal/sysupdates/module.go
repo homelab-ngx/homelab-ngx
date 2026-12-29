@@ -1,6 +1,6 @@
 // Package sysupdates updates the host: the image and the homelab-core
 // system extension, from a release or a build of main. It also reboots the
-// host and reads package changes out of `nix store diff-closures` for the
+// host and reads package changes out of `iets diff --closure --json` for the
 // stacks.
 package sysupdates
 

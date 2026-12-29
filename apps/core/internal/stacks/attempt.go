@@ -104,11 +104,10 @@ func (s *Service) attemptBuilt(ctx context.Context, o *operation, to int64, from
 	}
 	changes := []sysupdates.UpdateChange{}
 	if fromSystem != "" && fromSystem != toSystem {
-		res, err := s.run(ctx, 2*time.Minute, "nix", "--extra-experimental-features", "nix-command",
-			"store", "diff-closures", fromSystem, toSystem)
+		c, err := s.packageChanges(ctx, fromSystem, toSystem)
 		if err != nil {
 			s.logf(o, "package changes unavailable: %v", err)
-		} else if c := sysupdates.ParseDiffClosures(res.Stdout); c != nil {
+		} else {
 			changes = c
 		}
 	}
@@ -118,6 +117,28 @@ func (s *Service) attemptBuilt(ctx context.Context, o *operation, to int64, from
 	}); err != nil {
 		s.log.Warn("stack attempt not updated", "attempt", id, "error", err)
 	}
+}
+
+// packageChanges lists the packages whose versions differ between the
+// closures of two built systems.
+func (s *Service) packageChanges(ctx context.Context, fromSystem, toSystem string) ([]sysupdates.UpdateChange, error) {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	defer cancel()
+	// iets exits 1 when the closures differ and 2 when it fails.
+	res, err := s.r.Run(ctx, cmdrunner.Cmd{
+		Module: "stacks", Name: "iets",
+		Args:       []string{"diff", "--closure", "--json", fromSystem, toSystem},
+		ExpectExit: []int{1},
+	})
+	if err != nil && res.ExitCode != 1 {
+		return nil, err
+	}
+	changes, perr := sysupdates.ParseClosureDiff(res.Stdout)
+	if perr != nil && err != nil {
+		// Exit 1 without a diff: iets did not start.
+		return nil, err
+	}
+	return changes, perr
 }
 
 // endAttempt stores how the operation's attempt ended. A daemon that is
