@@ -1409,7 +1409,7 @@ type StackUpdate struct {
 	Kind           StackUpdateKind `json:"kind" enum:"install,update,rollback"`
 
 	// Log Phases and build output
-	Log string `json:"log,omitempty" doc:"Phases and build output, capped. Only on a single attempt."`
+	Log string `json:"log,omitempty" doc:"Phases, commands and build output, capped. Only on a single attempt."`
 
 	// Reason Why it did not end healthy.
 	Reason string            `json:"reason" doc:"Why it did not end healthy."`

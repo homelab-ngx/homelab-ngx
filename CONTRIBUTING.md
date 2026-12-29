@@ -100,6 +100,13 @@ The image check adds, builds and updates a stack on a booted host. It fails
 when the daemon fetches, locks, builds or compares with Nix itself. It does
 not fail when iets hands a command to Nix.
 
+The log of a stack update or build shows each Nix command before it runs, on a
+line that starts with `run:`. When iets hands a command to Nix, a second line
+shows the command that Nix gets. For a build, that line appears at once. For
+the other commands, it appears when the command ends. The daemon redacts
+arguments that look like secrets, and it never logs the environment. Run a new
+iets command in `internal/stacks` through `runIets`, which writes these lines.
+
 When iets does not work, there are three ways back:
 
 - **By itself, per command.** Under `iets nix`, iets hands a command it does

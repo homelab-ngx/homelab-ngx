@@ -8398,7 +8398,7 @@ export interface components {
             id: number;
             /** @enum {string} */
             kind: "install" | "update" | "rollback";
-            /** @description Phases and build output, capped. Only on a single attempt. */
+            /** @description Phases, commands and build output, capped. Only on a single attempt. */
             log?: string;
             /** @description Why it did not end healthy. */
             reason: string;

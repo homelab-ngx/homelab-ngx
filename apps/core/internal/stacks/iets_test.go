@@ -197,3 +197,48 @@ func TestOperationTracksNixFallbacksWhileBuilding(t *testing.T) {
 		t.Errorf("earlier view changed: %+v", initial)
 	}
 }
+
+func TestIetsCommandsAreWrittenToTheCommandLog(t *testing.T) {
+	t.Parallel()
+	const run = "run: iets nix --extra-experimental-features 'nix-command flakes' "
+	fellBack := "iets: falling back to nix: IETS_NIX_FALLBACK is always"
+	c := ietsBuild("path:/x#system", "--no-link")
+	c.Env = []string{"NIX_CONFIG=access-tokens = github.com=sesame"}
+	handedOn := "run: nix --extra-experimental-features 'nix-command flakes' build --no-link -- path:/x#system"
+	for name, tc := range map[string]struct {
+		stream bool // the build's stderr goes to OnLine only
+		stderr string
+		want   []string
+	}{
+		"iets alone":                      {false, "", nil},
+		"fallback in the result":          {false, fellBack + "\n", []string{handedOn}},
+		"fallback line by line":           {true, fellBack, []string{handedOn, fellBack}},
+		"fallback as a log event":         {true, nixLogPrefix + `{"action":"msg","level":0,"msg":"` + fellBack + `"}`, []string{handedOn, nixLogPrefix + `{"action":"msg","level":0,"msg":"` + fellBack + `"}`}},
+		"only the start of a line counts": {true, "x> " + fellBack, []string{"x> " + fellBack}},
+	} {
+		var got []string
+		c := c
+		if tc.stream {
+			c.OnLine = func(_, line string) { got = append(got, line) }
+		}
+		f := cmdrunnertest.NewFake()
+		f.On("iets", "nix").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+			if len(got) != 1 {
+				t.Errorf("%s: iets started before its command was logged: %q", name, got)
+			}
+			if tc.stream {
+				c.OnLine("stderr", tc.stderr)
+				return cmdrunner.Result{}, nil
+			}
+			return cmdrunner.Result{Stderr: tc.stderr}, nil
+		})
+		ctx := withCommandLog(context.Background(), func(l string) { got = append(got, l) })
+		if _, err := runIets(ctx, f, c); err != nil {
+			t.Fatal(err)
+		}
+		want := append([]string{run + "build --no-link --iets-option build-gc-root false -- path:/x#system"}, tc.want...)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s: log\n%s\nwant\n%s", name, strings.Join(got, "\n"), strings.Join(want, "\n"))
+		}
+	}
+}

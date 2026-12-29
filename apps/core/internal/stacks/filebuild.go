@@ -75,7 +75,8 @@ type FileBuild struct {
 	// Gate coordinates builds with Nix store garbage collection; nil does not
 	// coordinate with a daemon collector.
 	Gate *StoreGate
-	// OnLine gets every line nix prints while it builds; nil drops them.
+	// OnLine gets each command before it runs and every line nix prints
+	// while it builds; nil drops them.
 	OnLine func(string)
 	// OnStart, when set, is told what is about to be built.
 	OnStart func(name, nixpkgs, rev string)
@@ -88,6 +89,9 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 	// the build are all that name their paths.
 	if b.Gate != nil {
 		defer b.Gate.hold()()
+	}
+	if b.OnLine != nil {
+		ctx = withCommandLog(ctx, b.OnLine)
 	}
 	env := nixEnv(b.GitHubTokenFiles)
 	f, err := prefetchWithEnv(ctx, b.Runner, b.Ref, env, nil)

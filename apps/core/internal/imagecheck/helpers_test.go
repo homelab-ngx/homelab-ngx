@@ -4310,6 +4310,9 @@ func (s *S) ietsStacks(since string) {
 	}
 
 	u := update(save("hello"))
+	if log := sAt(s.getJ("stack-updates/"+sAt(u, "id")), "log"); !grep(`(?m)^\S+ run: iets nix .* build `, log) {
+		s.die("the update's log does not show the build command: %.2000s", log)
+	}
 	if c := find(u, "changes", "name", "hello"); sAt(c, "kind") != "added" || sAt(c, "to") == "" {
 		s.die("the update that adds hello lists %s", compact(at(u, "changes")))
 	}
@@ -4340,6 +4343,8 @@ func (s *S) ietsStacks(since string) {
 	u = update(save("figlet"))
 	if log := sAt(s.getJ("stack-updates/"+sAt(u, "id")), "log"); !strings.Contains(log, "IETS_NIX_FALLBACK is always") {
 		s.die("the build did not go to Nix: %.2000s", log)
+	} else if !grep(`(?m)^\S+ run: nix .* build `, log) {
+		s.die("the update's log does not show the Nix build command: %.2000s", log)
 	}
 	s.must("sed -i /^IETS_NIX_FALLBACK=/d " + env + " && systemctl restart homelab-daemon")
 	if !s.daemon(120 * time.Second) {

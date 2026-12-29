@@ -102,6 +102,7 @@ func (s *Service) attemptBuilt(ctx context.Context, o *operation, to int64, from
 	if id == 0 {
 		return
 	}
+	ctx = s.logCommandsTo(ctx, o)
 	changes := []sysupdates.UpdateChange{}
 	if fromSystem != "" && fromSystem != toSystem {
 		c, err := s.packageChanges(ctx, fromSystem, toSystem)
@@ -125,8 +126,8 @@ func (s *Service) packageChanges(ctx context.Context, fromSystem, toSystem strin
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	// iets exits 1 when the closures differ and 2 when it fails.
-	res, err := s.r.Run(ctx, cmdrunner.Cmd{
-		Module: "stacks", Name: "iets",
+	res, err := runIets(ctx, s.r, cmdrunner.Cmd{
+		Module: "stacks", Name: iets,
 		Args:       []string{"diff", "--closure", "--json", fromSystem, toSystem},
 		ExpectExit: []int{1},
 	})

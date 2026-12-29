@@ -880,6 +880,7 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	if err != nil {
 		return store.StackGeneration{}, err
 	}
+	ctx = s.logCommandsTo(ctx, o)
 	// Until the profile names the build, only this keeps a collection of
 	// the store's garbage away from it.
 	defer s.gate.hold()()
@@ -1283,6 +1284,7 @@ func (s *Service) revert(ctx context.Context, o *operation, r store.Stack, g, pr
 	s.mu.Lock()
 	o.undoing = true
 	s.mu.Unlock()
+	ctx = s.logCommandsTo(ctx, o)
 	back := func() error {
 		failed, err := s.genManifest(&g)
 		if err != nil {
@@ -1452,6 +1454,7 @@ func (s *Service) rollback(ctx context.Context, o *operation, name string, to in
 		curSystem = cur.System
 	}
 	s.attemptBuilt(ctx, o, prev.ID, curSystem, prev.System)
+	ctx = s.logCommandsTo(ctx, o)
 	if err := s.switchProfile(ctx, name, prev.ID); err != nil {
 		return err
 	}

@@ -721,16 +721,25 @@ func buildPath(stdout string) (string, error) {
 
 var currentGenRE = regexp.MustCompile(`(?m)^\s*(\d+)\s.*\(current\)\s*$`)
 
+// runProfile runs nix-env with args on the stack's profile, and writes it to
+// the context's command log first.
+func (s *Service) runProfile(ctx context.Context, timeout time.Duration, name string, args ...string) (cmdrunner.Result, error) {
+	const cmd = "nix-env"
+	args = append([]string{"--profile", s.profile(name)}, args...)
+	logCommand(ctx, cmd, args)
+	return s.run(ctx, timeout, cmd, args...)
+}
+
 // setProfile makes system the newest generation of the stack's profile and
 // returns its number.
 func (s *Service) setProfile(ctx context.Context, name, system string) (int64, error) {
 	if err := mkdirs(0o755, s.host.ProfilesDir, s.profileDir(name)); err != nil {
 		return 0, err
 	}
-	if _, err := s.run(ctx, 5*time.Minute, "nix-env", "--profile", s.profile(name), "--set", system); err != nil {
+	if _, err := s.runProfile(ctx, 5*time.Minute, name, "--set", system); err != nil {
 		return 0, fmt.Errorf("setting the profile: %w", err)
 	}
-	res, err := s.run(ctx, time.Minute, "nix-env", "--profile", s.profile(name), "--list-generations")
+	res, err := s.runProfile(ctx, time.Minute, name, "--list-generations")
 	if err != nil {
 		return 0, fmt.Errorf("reading the profile: %w", err)
 	}
@@ -743,7 +752,7 @@ func (s *Service) setProfile(ctx context.Context, name, system string) (int64, e
 
 // switchProfile points the stack's profile at an earlier generation.
 func (s *Service) switchProfile(ctx context.Context, name string, generation int64) error {
-	if _, err := s.run(ctx, 5*time.Minute, "nix-env", "--profile", s.profile(name),
+	if _, err := s.runProfile(ctx, 5*time.Minute, name,
 		"--switch-generation", strconv.FormatInt(generation, 10)); err != nil {
 		return fmt.Errorf("switching the profile: %w", err)
 	}

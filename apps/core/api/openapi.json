@@ -13224,7 +13224,7 @@
             "type": "string"
           },
           "log": {
-            "description": "Phases and build output, capped. Only on a single attempt.",
+            "description": "Phases, commands and build output, capped. Only on a single attempt.",
             "type": "string"
           },
           "reason": {

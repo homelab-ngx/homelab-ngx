@@ -178,7 +178,13 @@ func TestFileBuildReportsWhyItFailed(t *testing.T) {
 		"error: Cannot build '/nix/store/bg34py1zcfwxgmk20kcdpi8qf7r0papq-bad.drv'.",
 		"       Reason: builder failed with exit code 3.",
 	}
-	if !slices.Equal(got, want) {
+	// The three commands come first, each before it runs.
+	for i, cmd := range []string{" flake prefetch ", " flake lock ", " build "} {
+		if len(got) <= i || !strings.HasPrefix(got[i], "run: iets nix ") || !strings.Contains(got[i], cmd) {
+			t.Fatalf("line %d is not the command%s: %q", i, cmd, got)
+		}
+	}
+	if got = got[3:]; !slices.Equal(got, want) {
 		t.Errorf("lines = %q\nwant %q", got, want)
 	}
 }

@@ -21,6 +21,8 @@ const (
 	ietsFallback = "iets: falling back to "
 	// ietsNixName is the word nix in a fallback note, not a command to run.
 	ietsNixName = "nix"
+	// ietsOption sets one of iets's own settings: a name and a value follow.
+	ietsOption = "--iets-option"
 )
 
 // ietsLog records when iets hands a command to the host's Nix. It is a
@@ -42,7 +44,7 @@ func ietsNix(args ...string) cmdrunner.Cmd {
 // roots.
 func ietsBuild(target string, flags ...string) cmdrunner.Cmd {
 	return ietsNix(slices.Concat([]string{"build"}, flags,
-		[]string{"--iets-option", "build-gc-root", "false", "--", target})...)
+		[]string{ietsOption, "build-gc-root", "false", "--", target})...)
 }
 
 type fallbackKey struct{}
@@ -62,9 +64,12 @@ func (s *Service) trackNix(ctx context.Context, o *operation) context.Context {
 	})
 }
 
-// runIets leaves the fallback notice out of the result and the error.
-// Report it once even when the error repeats the command's output.
+// runIets runs c, and writes it to the context's command log first. The line
+// that says iets ran nix is not part of what went wrong, so it is left out of
+// the result and the error. It is logged once per call instead, with the
+// command iets handed on, so the operator can see that the host's Nix ran.
 func runIets(ctx context.Context, r cmdrunner.Runner, c cmdrunner.Cmd) (cmdrunner.Result, error) {
+	logCommand(ctx, c.Name, c.Args)
 	seen := map[string]bool{}
 	strip := func(s string) string {
 		kept, found := stripFallbackLines(s)
@@ -149,6 +154,26 @@ func logFallback(ctx context.Context, c cmdrunner.Cmd, fallback string) {
 	if report, ok := ctx.Value(fallbackKey{}).(func(string)); ok {
 		report(ietsNixCommand(c))
 	}
+	if len(c.Args) > 0 && c.Args[0] == ietsNixName {
+		logCommand(ctx, name, handedOn(c.Args[1:]))
+	}
+}
+
+// handedOn is args as iets gives them to nix: the same, without its own
+// --iets-option NAME VALUE.
+func handedOn(args []string) []string {
+	var out []string
+	for i := 0; i < len(args); i++ {
+		if args[i] == "--" {
+			return append(out, args[i:]...)
+		}
+		if args[i] == ietsOption {
+			i += 2
+			continue
+		}
+		out = append(out, args[i])
+	}
+	return out
 }
 
 // ietsNixCommand names the Nix command of c for a fallback note, such as
