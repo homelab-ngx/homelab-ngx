@@ -108,6 +108,7 @@ describe("updateReasons, updateChipKind, and updateBanner", () => {
     expect(appName("config.services.prowlarr.package")).toBe("prowlarr");
     expect(appName("config.services.sabnzbd.package")).toBe("sabnzbd");
     expect(appName("config.services.authelia.instances.main.package")).toBe("authelia");
+    expect(appName("config.programs.example.package")).toBe("example");
     expect(appName("python3Packages.example")).toBe("example");
     expect(appName("maintainerr")).toBe("maintainerr");
   });

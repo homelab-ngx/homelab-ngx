@@ -47,6 +47,12 @@ func (f *fakeVersions) count() int {
 // newV13Runtime is immich at version 13, naming its app, started.
 func newV13Runtime(t *testing.T) (*Service, *fakeSource, *fakeHost, *fakeVersions) {
 	t.Helper()
+	return newV13RuntimeOf(t, v13Manifest)
+}
+
+// newV13RuntimeOf is newV13Runtime with another manifest for immich.
+func newV13RuntimeOf(t *testing.T, manifest string) (*Service, *fakeSource, *fakeHost, *fakeVersions) {
+	t.Helper()
 	svc, fs, h := newServiceOn(t)
 	fv := &fakeVersions{at: map[string]string{fakeNixpkgs("nixos-unstable"): "1.0"}}
 	svc.evalAppVersions = func(_ context.Context, _ store.Stack, _, nixpkgsRev string, _ Manifest, pkgs []string) (map[string]string, error) {
@@ -59,7 +65,7 @@ func newV13Runtime(t *testing.T) (*Service, *fakeSource, *fakeHost, *fakeVersion
 		}
 		return out, nil
 	}
-	fs.set("aaaaaaa1", v13Manifest)
+	fs.set("aaaaaaa1", manifest)
 	ctx := context.Background()
 	if _, err := svc.Add(ctx, src, ""); err != nil {
 		t.Fatal(err)
@@ -188,6 +194,49 @@ func TestAnAppVersionChangeIsNotifiedOnce(t *testing.T) {
 	s = finished(t, svc, svc.Update)
 	if s.UpdateState != UpToDate || s.Generations[0].AppVersions["immich"] != "1.1" || fv.count() != evals {
 		t.Errorf("after the update: state=%s versions=%v evaluations %d -> %d", s.UpdateState, s.Generations[0].AppVersions, evals, fv.count())
+	}
+}
+
+func TestAnAppUpdateIsNotifiedByAppNameNotAttribute(t *testing.T) {
+	t.Parallel()
+	svc, _, h, fv := newV13RuntimeOf(t, `{
+  "version": "1.0",
+  "name": "immich",
+  "nixpkgs": "nixos-unstable",
+  "services": [
+    {"unit": "immich-server.service", "icon": "immich", "package": "config.services.immich.package"},
+    {"unit": "redis.service", "icon": "redis", "package": "config.services.redis.package"}
+  ],
+  "health": {"units": ["immich-server.service", "redis.service"]}
+}`)
+	ctx := context.Background()
+	moved := strings.Repeat("b", 40)
+	moveNixpkgs(svc, moved)
+	fv.set(moved, "1.1")
+
+	if _, err := svc.checkUpdates(ctx, true); err != nil {
+		t.Fatal(err)
+	}
+	n := updateNotifications(h)
+	if len(n) != 1 || n[0].Title != "Immich: immich 1.0 → 1.1, redis 1.0 → 1.1" ||
+		!strings.Contains(n[0].Body, "It brings immich 1.0 → 1.1, redis 1.0 → 1.1.") {
+		t.Fatalf("notifications = %+v", n)
+	}
+	// The API and the notified state keep the attribute.
+	s, _ := svc.Get(ctx, "immich")
+	want := []StackAppUpdate{
+		{Package: "config.services.immich.package", From: "1.0", To: "1.1"},
+		{Package: "config.services.redis.package", From: "1.0", To: "1.1"},
+	}
+	if !slices.Equal(s.AppUpdates, want) {
+		t.Errorf("app updates = %+v", s.AppUpdates)
+	}
+	r, err := svc.row(ctx, "immich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(r.NotifiedUpdate, "|app=config.services.immich.package=1.1,config.services.redis.package=1.1") {
+		t.Errorf("notified state = %q", r.NotifiedUpdate)
 	}
 }
 

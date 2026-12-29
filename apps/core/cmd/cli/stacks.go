@@ -1358,7 +1358,7 @@ func printStack(c *cli.Context, s stacks.Stack) error {
 			fmt.Printf("Update:   %s (homelab stacks update %s)\n", formatUpdateReasons(s.UpdateReasons), s.Name)
 		}
 		for _, a := range s.AppUpdates {
-			fmt.Printf("          %s %s → %s\n", a.Package, a.From, a.To)
+			fmt.Printf("          %s %s → %s\n", stacks.AppName(a.Package), a.From, a.To)
 		}
 		if s.DependenciesSince != nil {
 			fmt.Printf("          dependencies waiting since %s\n", s.DependenciesSince.Local().Format("2006-01-02"))

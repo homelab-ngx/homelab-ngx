@@ -219,8 +219,10 @@ func TestAppName(t *testing.T) {
 	for in, want := range map[string]string{
 		"mealie": "mealie", "python3Packages.example": "example", "config.services.mealie.package": "mealie",
 		"config.services.authelia.instances.main.package": "authelia",
+		"config.programs.example.package":                 "example",
+		"config.virtualisation.example.package":           "example",
 	} {
-		if got := appName(in); got != want {
+		if got := AppName(in); got != want {
 			t.Errorf("%s: %s", in, got)
 		}
 	}

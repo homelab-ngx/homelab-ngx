@@ -542,6 +542,37 @@ func TestStackListAndShowWaitingReasons(t *testing.T) {
 	}
 }
 
+func TestStackShowNamesAppUpdatesByAppName(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/stacks/arr", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(stacks.Stack{
+			Name: "arr", Generation: 1, UpdateState: stacks.CommitsAvailable,
+			UpdateReasons: []stacks.StackUpdateReason{stacks.UpdateReasonApp},
+			AppUpdates: []stacks.StackAppUpdate{
+				{Package: "config.services.prowlarr.package", From: "2.0.5", To: "2.1.0"},
+				{Package: "maintainerr", From: "2.18.0", To: "2.19.0"},
+			},
+		})
+	})
+	serve(t, mux)
+
+	out, err := captureStdout(t, func() error { return runApp(t, "stacks", "show", "arr") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "\n          prowlarr 2.0.5 → 2.1.0\n          maintainerr 2.18.0 → 2.19.0\n"; !strings.Contains(out, want) {
+		t.Errorf("show lacks %q:\n%s", want, out)
+	}
+	jsonOut, err := captureStdout(t, func() error { return runApp(t, "--json", "stacks", "show", "arr") })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(jsonOut, `"package": "config.services.prowlarr.package"`) {
+		t.Errorf("--json lost the attribute:\n%s", jsonOut)
+	}
+}
+
 func TestStackLinkCommandsAndShowNetwork(t *testing.T) {
 	var added []stacks.StackLinkAdd
 	var removed []string

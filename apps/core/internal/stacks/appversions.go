@@ -380,12 +380,12 @@ func appCheckFails(r store.Stack, g store.StackGeneration) bool {
 		readAppVersions(g.AppVersions).failing(g.Rev, g.NixpkgsRev)
 }
 
-// appChangeText is changes as the operator reads them, such as
+// appChangeText is changes as the operator reads them, by app name, such as
 // "mealie 3.31 → 3.32".
 func appChangeText(changes []StackAppUpdate) string {
 	parts := make([]string, len(changes))
 	for i, c := range changes {
-		parts[i] = fmt.Sprintf("%s %s → %s", c.Package, c.From, c.To)
+		parts[i] = fmt.Sprintf("%s %s → %s", AppName(c.Package), c.From, c.To)
 	}
 	return strings.Join(parts, ", ")
 }
@@ -433,7 +433,7 @@ func runningAppVersions(g store.StackGeneration, m Manifest) []StackAppVersion {
 	}
 	for _, p := range slices.Sorted(maps.Keys(a.Versions)) {
 		if v := a.Versions[p]; v != "" {
-			out = append(out, StackAppVersion{Name: appName(p), Version: v, Unit: pkgUnit[p]})
+			out = append(out, StackAppVersion{Name: AppName(p), Version: v, Unit: pkgUnit[p]})
 		}
 	}
 	for _, n := range slices.Sorted(maps.Keys(a.Images)) {
@@ -451,13 +451,21 @@ func runningAppVersions(g store.StackGeneration, m Manifest) []StackAppVersion {
 	return out
 }
 
-// appName is the app a package path names: the service of an option path
-// (config.services.mealie.package is mealie), else the last name
-// (python3Packages.example is example).
-func appName(path string) string {
+// AppName is the app a package path names, for display: the service of an
+// option path (config.services.mealie.package is mealie), the option set that
+// holds another one's package (config.programs.example.package is example),
+// else the last name (python3Packages.example is example). The dashboard's
+// appName (lib/stacks.ts) follows the same rule.
+func AppName(path string) string {
 	parts := strings.Split(path, ".")
-	if len(parts) > 2 && parts[0] == "config" && parts[1] == "services" {
-		return parts[2]
+	n := len(parts)
+	if n > 2 && parts[0] == "config" {
+		if parts[1] == "services" {
+			return parts[2]
+		}
+		if parts[n-1] == "package" {
+			return parts[n-2]
+		}
 	}
-	return parts[len(parts)-1]
+	return parts[n-1]
 }

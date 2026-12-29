@@ -389,12 +389,15 @@ export interface UpdateBanner {
 
 /**
  * The app a nixpkgs attribute belongs to: prowlarr for
- * config.services.prowlarr.package. It matches the daemon's appName, which
- * names the apps in app_versions.
+ * config.services.prowlarr.package. It follows the same rule as the daemon's
+ * AppName, which names apps in app_versions, notifications and the CLI.
  */
 export function appName(pkg: string): string {
   const parts = pkg.split(".");
-  if (parts.length > 2 && parts[0] === "config" && parts[1] === "services") return parts[2] ?? pkg;
+  if (parts.length > 2 && parts[0] === "config") {
+    if (parts[1] === "services") return parts[2] ?? pkg;
+    if (parts.at(-1) === "package") return parts.at(-2) ?? pkg;
+  }
   return parts.at(-1) ?? pkg;
 }
 
