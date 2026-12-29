@@ -111,7 +111,7 @@ func TestJobsListAndShowCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ID:        2", "State:     Partially completed", "Attempt:   2 (retry of 1)", "2 / 4 items (50%)", "Immich", "Paperless"} {
+	for _, want := range []string{"ID:        2", "State:     Partially completed", "Initiator: User", "Attempt:   2 (retry of 1)", "2 / 4 items (50%)", "Immich", "Paperless"} {
 		if !strings.Contains(showOut, want) {
 			t.Errorf("show output missing %q:\n%s", want, showOut)
 		}

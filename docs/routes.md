@@ -88,14 +88,14 @@ In step 2, set `APP_URL` to `https://auth.home.example.com` and `ENCRYPTION_KEY`
 
 Use a single lower-case label in `grants.routes[].host` (such as `"photos"`), not a full hostname. Full hostnames stay accepted within manifest `1.x` and keep their grant key, but the host uses only their first label when seeding a route, and `homelab stacks fmt` and `homelab stacks build` warn about them.
 
-For each suggested route that exists on the host, the host writes `HOMELAB_URL_<LABEL>` to `/run/secrets/HOMELAB_URL_<LABEL>` and `/run/secrets/env`. `<LABEL>` is the manifest's first label in upper case with `-` replaced by `_` (so `ha-bridge` becomes `HOMELAB_URL_HA_BRIDGE`). The value is the route's real `https://` address (such as `https://pics.example.net`) even after the operator renames it or moves it to another domain. The host refreshes these files on route changes and flags the stack as needing a restart. Operators cannot set or delete `HOMELAB_URL_*` variables by hand (`409 builtin_variable`).
+For each suggested route that exists on the host, the host writes `HOMELAB_URL_<LABEL>` to `/run/secrets/HOMELAB_URL_<LABEL>` and `/run/secrets/env`. `<LABEL>` is the manifest's first label in upper case with `-` replaced by `_` (so `ha-bridge` becomes `HOMELAB_URL_HA_BRIDGE`). The value is the route's real `https://` address (such as `https://pics.example.net`) even after the user renames it or moves it to another domain. The host refreshes these files on route changes and flags the stack as needing a restart. You cannot set or delete `HOMELAB_URL_*` variables by hand (`409 builtin_variable`).
 
 `HOMELAB_URL_<LABEL>` is absent when:
 
 - the host runs an older release that predates host routes;
-- the operator declined or removed the suggested route;
+- the user declined or removed the suggested route;
 - the host has no configured domain yet;
-- the route was added by the operator instead of suggested by the manifest;
+- the route was added by the user instead of suggested by the manifest;
 - the manifest declares a variable of the same name (the stack's declaration takes precedence).
 
 Read `HOMELAB_URL_<LABEL>` with a fallback to `https://<label>.$HOMELAB_DOMAIN` so the stack still works on older hosts:

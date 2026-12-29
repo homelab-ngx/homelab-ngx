@@ -86,7 +86,7 @@ type DraftAnswer struct {
 	Usage   llm.AnswerUsage `json:"usage" doc:"What the answer cost, as far as the server says."`
 	Summary string          `json:"summary" doc:"What it did or found, in a sentence or two."`
 	Changes []string        `json:"changes" doc:"One line per change it made."`
-	Todo    []string        `json:"todo" doc:"What the operator must do themselves."`
+	Todo    []string        `json:"todo" doc:"What the user must do themselves."`
 	Notes   string          `json:"notes" doc:"Anything it said outside those parts and the file blocks."`
 	Files   []AssistFile    `json:"files" doc:"Whole files it proposes, in the order it gave them; a file it gave twice, once."`
 	// Dropped says why a block was left out: a path no file can have, or an

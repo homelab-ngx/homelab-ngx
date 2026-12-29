@@ -1606,7 +1606,7 @@ export interface paths {
         put?: never;
         /**
          * Mark a failed job attempt read, sharing read status with linked notifications without resolving open problems.
-         * @description Operator-only. Leaves any open notification problem unresolved until confirmed recovery.
+         * @description For the signed-in user only. Leaves any open notification problem unresolved until confirmed recovery.
          */
         post: operations["markJobRead"];
         delete?: never;
@@ -2561,7 +2561,7 @@ export interface paths {
         delete: operations["removeStack"];
         options?: never;
         head?: never;
-        /** Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from. */
+        /** Change what the user sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from. */
         patch: operations["patchStack"];
         trace?: never;
     };
@@ -2590,7 +2590,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace the operator-added outbound access entries for a stack; its firewall updates live without a restart. */
+        /** Replace the user-added outbound access entries for a stack; its firewall updates live without a restart. */
         put: operations["setStackEgress"];
         post?: never;
         delete?: never;
@@ -2675,7 +2675,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Replace the added directories the operator binds into a stack on top of its manifest; the stack sees them at its next restart. */
+        /** Replace the added directories the user binds into a stack on top of its manifest; the stack sees them at its next restart. */
         put: operations["setStackFolders"];
         post?: never;
         delete?: never;
@@ -4662,7 +4662,7 @@ export interface components {
             /** @description restic: the latest repository check; null if it has never been checked. */
             last_check: components["schemas"]["DestinationCheck"] | null;
             name: string;
-            /** @description restic: the operator confirmed the repository password is saved. A run refuses the destination until then. */
+            /** @description restic: the user confirmed the repository password is saved. A run refuses the destination until then. */
             password_confirmed: boolean;
             restic?: components["schemas"]["ResticSettings"];
             s3?: components["schemas"]["S3Settings"];
@@ -4715,7 +4715,7 @@ export interface components {
         };
         DestinationPasswordChanged: {
             destination: components["schemas"]["Destination"];
-            /** @description The new password when the daemon generated it; empty when the operator chose it. */
+            /** @description The new password when the daemon generated it; empty when the user chose it. */
             generated_password?: string;
             /** @description The id of the restic key added for the new password. */
             key_id: string;
@@ -4933,7 +4933,7 @@ export interface components {
             notes: string;
             /** @description What it did or found, in a sentence or two. */
             summary: string;
-            /** @description What the operator must do themselves. */
+            /** @description What the user must do themselves. */
             todo: string[];
             /** @description What the answer cost, as far as the server says. */
             usage: components["schemas"]["AnswerUsage"];
@@ -5210,7 +5210,7 @@ export interface components {
             /** Format: int64 */
             created_at: number;
             domain: string;
-            /** @description Manifest route grant key that suggested this route; empty when added by the operator. */
+            /** @description Manifest route grant key that suggested this route; empty when added by the user. */
             grant_key?: string;
             /** @description Full host name (label.domain). */
             host: string;
@@ -5594,7 +5594,7 @@ export interface components {
             progress: components["schemas"]["JobProgress"] | null;
             /**
              * Format: date-time
-             * @description When an operator read this failure; null when unread.
+             * @description When the user read this failure; null when unread.
              */
             read_at: string | null;
             /** @description Job IDs of retries linked to this attempt. */
@@ -5648,7 +5648,7 @@ export interface components {
         };
         JobInitiator: {
             /**
-             * @description Who requested the job: operator, a named stack, a schedule, or the system.
+             * @description Who requested the job: the user, a named stack, a schedule, or the system.
              * @enum {string}
              */
             kind: "operator" | "stack" | "schedule" | "system";
@@ -6802,7 +6802,7 @@ export interface components {
             kill_in: number;
             /**
              * Format: int64
-             * @description Seconds since the stack began stopping, as of this read. The operator may force stop it (forceStopPower).
+             * @description Seconds since the stack began stopping, as of this read. The user may force stop it (forceStopPower).
              */
             stopping_for: number;
             /** @description The unit inside the stack that has not stopped, or the stack's own unit once nothing inside answers. */
@@ -7173,7 +7173,7 @@ export interface components {
              * @description Bytes the unit's user owns in its stack's root, measured weekly and after each update or rollback. It leaves out /nix/store and the host directories bound into the stack. Absent for a unit that runs as root and before the first measurement.
              */
             disk_bytes?: number;
-            /** @description The operator disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a System Service. */
+            /** @description The user disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a System Service. */
             masked: boolean;
             name: string;
             /** @description A systemd condition (Condition*= or ExecCondition=) kept the unit from starting. Its stack's health check leaves it out. Always false for a System Service. */
@@ -7291,7 +7291,7 @@ export interface components {
             stack?: string;
         };
         Stack: {
-            /** @description The added outbound access rules: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval. */
+            /** @description The added outbound access rules: outbound destinations and ports the user opened on top of the stack's manifest. They need no approval. */
             added_egress: components["schemas"]["StackEgress"][];
             /** @description The stack's address on its private network. Empty until one is allocated. */
             address: string;
@@ -7309,19 +7309,19 @@ export interface components {
             commits: components["schemas"]["StackCommit"][];
             /** Format: date-time */
             created_at: string;
-            /** @description Stable keys of grants the operator declined. A declined grant is not applied and carries over across updates. */
+            /** @description Stable keys of grants the user declined. A declined grant is not applied and carries over across updates. */
             declined_grants: string[];
             /**
              * Format: date-time
              * @description When the update check first saw a dependency-only update waiting (update_reasons holds dependencies). Absent when none waits.
              */
             dependencies_since?: string;
-            /** @description Services (by main unit) the operator disabled. Disabling a service masks its main unit and every unit in its units list, helpers included. */
+            /** @description Services (by main unit) the user disabled. Disabling a service masks its main unit and every unit in its units list, helpers included. */
             disabled_services: string[];
             /** @description The draft the stack is installed from, when its source is the repo of a stack written in the dashboard. Absent otherwise. */
             draft?: string;
             fetched: components["schemas"]["StackRevision"];
-            /** @description The added directories: host directories the operator binds into the stack on top of its manifest, by mount. They need no approval. */
+            /** @description The added directories: host directories the user binds into the stack on top of its manifest, by mount. They need no approval. */
             folders: components["schemas"]["StackFolder"][];
             /** @description The stack's processes are frozen where they are: they keep their memory and use no CPU, and its addresses do not answer until it is thawed. A reboot loses what they held. Running stays true. */
             frozen: boolean;
@@ -7340,7 +7340,7 @@ export interface components {
             idle_grants: components["schemas"]["StackIdleGrant"][];
             /** @description The stack's stored manifest is one this host cannot read: it is listed, not started, and start, update and approve answer the code; remove works. Updating the host to a release that reads it clears it. Absent for a stack the host reads. */
             invalid?: components["schemas"]["StackInvalid"];
-            /** @description The name the dashboard shows for the stack, set by the operator. Empty: show the stack's name. */
+            /** @description The name the dashboard shows for the stack, set by the user. Empty: show the stack's name. */
             label: string;
             /** @description The added links involving this stack (outbound, inbound, or two-way). They need no approval. */
             links: components["schemas"]["StackLink"][];
@@ -7352,7 +7352,7 @@ export interface components {
             new_grants: components["schemas"]["StackGrant"][];
             /** @description Services the fetched manifest introduces beyond the approved manifest. Not empty means the fetched commit is waiting for approval. */
             new_services: components["schemas"]["StackManifestService"][];
-            /** @description The nixpkgs the operator chose: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes. */
+            /** @description The nixpkgs the user chose: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes. */
             nixpkgs?: string;
             /** @description The nixpkgs commit the approved manifest's nixpkgs resolves to now. When the running generation was built with another, an update is ready. */
             nixpkgs_rev?: string;
@@ -7390,7 +7390,7 @@ export interface components {
             update_state: "up_to_date" | "commits_available" | "needs_approval";
             /** @description The whole stack's CPU and memory. Absent when it is not running. */
             usage?: components["schemas"]["Usage"];
-            /** @description The stack's variables: the ones the approved and fetched manifests declare first, in manifest order, then the operator's own by name. A secret's value is never returned. */
+            /** @description The stack's variables: the ones the approved and fetched manifests declare first, in manifest order, then the user's own by name. A secret's value is never returned. */
             variables: components["schemas"]["StackVariable"][];
             /** @description Why the stack's stored variables (variables.age) could not be read. Empty when readable or absent. */
             variables_error?: string;
@@ -7398,7 +7398,7 @@ export interface components {
             variables_key_mismatch?: boolean;
             /** @description Every variable the newest manifest (the fetched one) requires has a value, stored or a default. An install or update of a commit waits until the variables its manifest requires have values. */
             variables_ready: boolean;
-            /** @description The operator last started it, and the monitor starts it again when its container stops. Each boot of the host sets it to autostart. */
+            /** @description The user last started it, and the monitor starts it again when its container stops. Each boot of the host sets it to autostart. */
             want_running: boolean;
         };
         StackAdd: {
@@ -7554,7 +7554,7 @@ export interface components {
             /** @description The enabled backups with a destination that include this stack; empty means not backed up. */
             covered_by: string[];
             folders: components["schemas"]["FolderCoverage"][];
-            /** @description The operator chose to permanently ignore warnings for this stack. */
+            /** @description The user chose to permanently ignore warnings for this stack. */
             ignored: boolean;
             /** @description The unit the stack asks to run before its directories are copied; empty for none. */
             prepare: string;
@@ -7775,7 +7775,7 @@ export interface components {
             kind: "route" | "storage" | "gpu" | "egress" | "port" | "discovery" | "announce" | "containers" | "api";
             /** @description True when declining this grant may keep the stack from starting. */
             may_fail?: boolean;
-            /** @description True when this change requires operator approval. */
+            /** @description True when this change requires user approval. */
             needs_approval?: boolean;
             /** @description Why the stack asks for this grant, as its manifest states it. */
             reason?: string;
@@ -7838,7 +7838,7 @@ export interface components {
             /** @description The services that failed, by the name the host calls them. */
             failed: string[];
             /**
-             * @description running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. waiting: the stack's app-data array is not mounted yet. frozen, stopped and not-installed are as they read.
+             * @description running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the user wants it up. waiting: the stack's app-data array is not mounted yet. frozen, stopped and not-installed are as they read.
              * @enum {string}
              */
             state: "running" | "frozen" | "degraded" | "stopped" | "starting" | "waiting" | "not-installed";
@@ -7942,7 +7942,7 @@ export interface components {
         StackLockEntry: {
             /** @description The stack starts after the host boots, and after a restore. Absent (a lock written before autostart existed): want_running decides. */
             autostart?: boolean;
-            /** @description Stable keys of grants the operator declined. */
+            /** @description Stable keys of grants the user declined. */
             declined_grants?: string[];
             /** @description The name the dashboard shows for the stack. Absent: its name. */
             label?: string;
@@ -7950,12 +7950,12 @@ export interface components {
             manifest: {
                 [key: string]: unknown;
             };
-            /** @description Main units of services the operator disabled. */
+            /** @description Main units of services the user disabled. */
             masked_units?: string[];
             /** @description The manifest's minimum version: the lowest 1.x version that defines every field and rule it uses. A restore reads the manifest without checking it again up to the host's version, and checks it in full above. Absent counts as 1.0. */
             min_version?: string;
             name: string;
-            /** @description The nixpkgs the operator chose. Absent: the one the manifest recommends. */
+            /** @description The nixpkgs the user chose. Absent: the one the manifest recommends. */
             nixpkgs?: string;
             /** @description The nixpkgs commit the stack builds with, so a restore rebuilds the same system. */
             nixpkgs_rev?: string;
@@ -7999,7 +7999,7 @@ export interface components {
             description?: string;
             /** @description What the stack calls the directories, such as Shares. */
             label: string;
-            /** @description Whether a new directory starts read-only; the operator may change it. */
+            /** @description Whether a new directory starts read-only; the user may change it. */
             read_only: boolean;
             /** @description The directory in the stack each named directory is mounted in, as <under>/<name>. */
             under: string;
@@ -8149,7 +8149,7 @@ export interface components {
             /** @description Approved daemon API scopes for host API paths. */
             scopes?: string[];
             /**
-             * @description Where this path came from: builtin (default), manifest (grant), or added (operator addition).
+             * @description Where this path came from: builtin (default), manifest (grant), or added (user addition).
              * @enum {string}
              */
             source: "builtin" | "manifest" | "added";
@@ -8427,11 +8427,11 @@ export interface components {
         StackVariable: {
             /** @description The host fills it in: the API token of a stack with API access, and the host domain, dashboard address and gateway address. It cannot be set or removed. */
             builtin?: boolean;
-            /** @description A manifest (the approved or the fetched one) declares it. Not declared: the operator added it, or a newer commit dropped it; the daemon keeps it until the operator removes it. */
+            /** @description A manifest (the approved or the fetched one) declares it. Not declared: the user added it, or a newer commit dropped it; the daemon keeps it until the user removes it. */
             declared: boolean;
             /** @description The manifest's default of a path variable, used while no value is stored. */
             default?: string;
-            /** @description From the manifest; empty for the operator's own. */
+            /** @description From the manifest; empty for the user's own. */
             description: string;
             /** @description The values the manifest allows; any other is refused. */
             enum?: string[];
@@ -8450,7 +8450,7 @@ export interface components {
             /** @description The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path or a secret: the env file overrides every service's environment. */
             in_env: boolean;
             /**
-             * @description env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's outbound and port grants that name the variable use. The operator's own are env or secret.
+             * @description env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's outbound and port grants that name the variable use. The user's own are env or secret.
              * @enum {string}
              */
             kind: "env" | "secret" | "path" | "address";
@@ -8466,11 +8466,11 @@ export interface components {
              * @enum {string}
              */
             owner_state?: "ok" | "own" | "root" | "group_differs";
-            /** @description The path is bound read-only, by the manifest or by the operator. Only for a path. */
+            /** @description The path is bound read-only, by the manifest or by the user. Only for a path. */
             read_only?: boolean;
-            /** @description The operator binds the path read-only although the manifest asks for read-write. Only for a path. */
+            /** @description The user binds the path read-only although the manifest asks for read-write. Only for a path. */
             read_only_by_operator?: boolean;
-            /** @description An install or update waits until it has a value, stored or a default. False for the operator's own. */
+            /** @description An install or update waits until it has a value, stored or a default. False for the user's own. */
             required: boolean;
             /** @description Write-only: the value is never returned. A declared secret always is; a path never is. */
             secret: boolean;

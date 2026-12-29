@@ -180,7 +180,7 @@
   export function initiatorLabel(initiator: Schema<"JobInitiator">): string {
     switch (initiator.kind) {
       case "operator":
-        return "Operator";
+        return "User";
       case "stack":
         return initiator.name ? `Stack: ${initiator.name}` : "Stack";
       case "schedule":

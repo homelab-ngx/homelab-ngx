@@ -2712,7 +2712,7 @@
             "type": "string"
           },
           "password_confirmed": {
-            "description": "restic: the operator confirmed the repository password is saved. A run refuses the destination until then.",
+            "description": "restic: the user confirmed the repository password is saved. A run refuses the destination until then.",
             "type": "boolean"
           },
           "restic": {
@@ -2901,7 +2901,7 @@
             "$ref": "#/components/schemas/Destination"
           },
           "generated_password": {
-            "description": "The new password when the daemon generated it; empty when the operator chose it.",
+            "description": "The new password when the daemon generated it; empty when the user chose it.",
             "type": "string"
           },
           "key_id": {
@@ -3545,7 +3545,7 @@
             "type": "string"
           },
           "todo": {
-            "description": "What the operator must do themselves.",
+            "description": "What the user must do themselves.",
             "items": {
               "type": "string"
             },
@@ -4319,7 +4319,7 @@
             "type": "string"
           },
           "grant_key": {
-            "description": "Manifest route grant key that suggested this route; empty when added by the operator.",
+            "description": "Manifest route grant key that suggested this route; empty when added by the user.",
             "type": "string"
           },
           "host": {
@@ -5325,7 +5325,7 @@
             ]
           },
           "read_at": {
-            "description": "When an operator read this failure; null when unread.",
+            "description": "When the user read this failure; null when unread.",
             "format": "date-time",
             "type": [
               "string",
@@ -5479,7 +5479,7 @@
         "additionalProperties": false,
         "properties": {
           "kind": {
-            "description": "Who requested the job: operator, a named stack, a schedule, or the system.",
+            "description": "Who requested the job: the user, a named stack, a schedule, or the system.",
             "enum": [
               "operator",
               "stack",
@@ -8856,7 +8856,7 @@
             "type": "integer"
           },
           "stopping_for": {
-            "description": "Seconds since the stack began stopping, as of this read. The operator may force stop it (forceStopPower).",
+            "description": "Seconds since the stack began stopping, as of this read. The user may force stop it (forceStopPower).",
             "format": "int64",
             "type": "integer"
           },
@@ -9967,7 +9967,7 @@
             "type": "integer"
           },
           "masked": {
-            "description": "The operator disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a System Service.",
+            "description": "The user disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a System Service.",
             "type": "boolean"
           },
           "name": {
@@ -10308,7 +10308,7 @@
         "additionalProperties": false,
         "properties": {
           "added_egress": {
-            "description": "The added outbound access rules: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval.",
+            "description": "The added outbound access rules: outbound destinations and ports the user opened on top of the stack's manifest. They need no approval.",
             "items": {
               "$ref": "#/components/schemas/StackEgress"
             },
@@ -10356,7 +10356,7 @@
             "type": "string"
           },
           "declined_grants": {
-            "description": "Stable keys of grants the operator declined. A declined grant is not applied and carries over across updates.",
+            "description": "Stable keys of grants the user declined. A declined grant is not applied and carries over across updates.",
             "items": {
               "type": "string"
             },
@@ -10368,7 +10368,7 @@
             "type": "string"
           },
           "disabled_services": {
-            "description": "Services (by main unit) the operator disabled. Disabling a service masks its main unit and every unit in its units list, helpers included.",
+            "description": "Services (by main unit) the user disabled. Disabling a service masks its main unit and every unit in its units list, helpers included.",
             "items": {
               "type": "string"
             },
@@ -10382,7 +10382,7 @@
             "$ref": "#/components/schemas/StackRevision"
           },
           "folders": {
-            "description": "The added directories: host directories the operator binds into the stack on top of its manifest, by mount. They need no approval.",
+            "description": "The added directories: host directories the user binds into the stack on top of its manifest, by mount. They need no approval.",
             "items": {
               "$ref": "#/components/schemas/StackFolder"
             },
@@ -10427,7 +10427,7 @@
             "description": "The stack's stored manifest is one this host cannot read: it is listed, not started, and start, update and approve answer the code; remove works. Updating the host to a release that reads it clears it. Absent for a stack the host reads."
           },
           "label": {
-            "description": "The name the dashboard shows for the stack, set by the operator. Empty: show the stack's name.",
+            "description": "The name the dashboard shows for the stack, set by the user. Empty: show the stack's name.",
             "type": "string"
           },
           "links": {
@@ -10460,7 +10460,7 @@
             "type": "array"
           },
           "nixpkgs": {
-            "description": "The nixpkgs the operator chose: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes.",
+            "description": "The nixpkgs the user chose: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes.",
             "type": "string"
           },
           "nixpkgs_rev": {
@@ -10540,7 +10540,7 @@
             "description": "The whole stack's CPU and memory. Absent when it is not running."
           },
           "variables": {
-            "description": "The stack's variables: the ones the approved and fetched manifests declare first, in manifest order, then the operator's own by name. A secret's value is never returned.",
+            "description": "The stack's variables: the ones the approved and fetched manifests declare first, in manifest order, then the user's own by name. A secret's value is never returned.",
             "items": {
               "$ref": "#/components/schemas/StackVariable"
             },
@@ -10559,7 +10559,7 @@
             "type": "boolean"
           },
           "want_running": {
-            "description": "The operator last started it, and the monitor starts it again when its container stops. Each boot of the host sets it to autostart.",
+            "description": "The user last started it, and the monitor starts it again when its container stops. Each boot of the host sets it to autostart.",
             "type": "boolean"
           }
         },
@@ -10991,7 +10991,7 @@
             "type": "array"
           },
           "ignored": {
-            "description": "The operator chose to permanently ignore warnings for this stack.",
+            "description": "The user chose to permanently ignore warnings for this stack.",
             "type": "boolean"
           },
           "prepare": {
@@ -11593,7 +11593,7 @@
             "type": "boolean"
           },
           "needs_approval": {
-            "description": "True when this change requires operator approval.",
+            "description": "True when this change requires user approval.",
             "type": "boolean"
           },
           "reason": {
@@ -11771,7 +11771,7 @@
             "type": "array"
           },
           "state": {
-            "description": "running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. waiting: the stack's app-data array is not mounted yet. frozen, stopped and not-installed are as they read.",
+            "description": "running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the user wants it up. waiting: the stack's app-data array is not mounted yet. frozen, stopped and not-installed are as they read.",
             "enum": [
               "running",
               "frozen",
@@ -12069,7 +12069,7 @@
             "type": "boolean"
           },
           "declined_grants": {
-            "description": "Stable keys of grants the operator declined.",
+            "description": "Stable keys of grants the user declined.",
             "items": {
               "type": "string"
             },
@@ -12085,7 +12085,7 @@
             "type": "object"
           },
           "masked_units": {
-            "description": "Main units of services the operator disabled.",
+            "description": "Main units of services the user disabled.",
             "items": {
               "type": "string"
             },
@@ -12099,7 +12099,7 @@
             "type": "string"
           },
           "nixpkgs": {
-            "description": "The nixpkgs the operator chose. Absent: the one the manifest recommends.",
+            "description": "The nixpkgs the user chose. Absent: the one the manifest recommends.",
             "type": "string"
           },
           "nixpkgs_rev": {
@@ -12215,7 +12215,7 @@
             "type": "string"
           },
           "read_only": {
-            "description": "Whether a new directory starts read-only; the operator may change it.",
+            "description": "Whether a new directory starts read-only; the user may change it.",
             "type": "boolean"
           },
           "under": {
@@ -12622,7 +12622,7 @@
             "type": "array"
           },
           "source": {
-            "description": "Where this path came from: builtin (default), manifest (grant), or added (operator addition).",
+            "description": "Where this path came from: builtin (default), manifest (grant), or added (user addition).",
             "enum": [
               "builtin",
               "manifest",
@@ -13302,7 +13302,7 @@
             "type": "boolean"
           },
           "declared": {
-            "description": "A manifest (the approved or the fetched one) declares it. Not declared: the operator added it, or a newer commit dropped it; the daemon keeps it until the operator removes it.",
+            "description": "A manifest (the approved or the fetched one) declares it. Not declared: the user added it, or a newer commit dropped it; the daemon keeps it until the user removes it.",
             "type": "boolean"
           },
           "default": {
@@ -13310,7 +13310,7 @@
             "type": "string"
           },
           "description": {
-            "description": "From the manifest; empty for the operator's own.",
+            "description": "From the manifest; empty for the user's own.",
             "type": "string"
           },
           "enum": {
@@ -13339,7 +13339,7 @@
             "type": "boolean"
           },
           "kind": {
-            "description": "env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's outbound and port grants that name the variable use. The operator's own are env or secret.",
+            "description": "env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's outbound and port grants that name the variable use. The user's own are env or secret.",
             "enum": [
               "env",
               "secret",
@@ -13374,15 +13374,15 @@
             "type": "string"
           },
           "read_only": {
-            "description": "The path is bound read-only, by the manifest or by the operator. Only for a path.",
+            "description": "The path is bound read-only, by the manifest or by the user. Only for a path.",
             "type": "boolean"
           },
           "read_only_by_operator": {
-            "description": "The operator binds the path read-only although the manifest asks for read-write. Only for a path.",
+            "description": "The user binds the path read-only although the manifest asks for read-write. Only for a path.",
             "type": "boolean"
           },
           "required": {
-            "description": "An install or update waits until it has a value, stored or a default. False for the operator's own.",
+            "description": "An install or update waits until it has a value, stored or a default. False for the user's own.",
             "type": "boolean"
           },
           "secret": {
@@ -29279,7 +29279,7 @@
     },
     "/jobs/{id}/read": {
       "post": {
-        "description": "Operator-only. Leaves any open notification problem unresolved until confirmed recovery.",
+        "description": "For the signed-in user only. Leaves any open notification problem unresolved until confirmed recovery.",
         "operationId": "markJobRead",
         "parameters": [
           {
@@ -36555,7 +36555,7 @@
             "description": "Error"
           }
         },
-        "summary": "Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from.",
+        "summary": "Change what the user sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from.",
         "tags": [
           "stacks"
         ]
@@ -36717,7 +36717,7 @@
             "description": "Error"
           }
         },
-        "summary": "Replace the operator-added outbound access entries for a stack; its firewall updates live without a restart.",
+        "summary": "Replace the user-added outbound access entries for a stack; its firewall updates live without a restart.",
         "tags": [
           "stacks"
         ]
@@ -37102,7 +37102,7 @@
             "description": "Error"
           }
         },
-        "summary": "Replace the added directories the operator binds into a stack on top of its manifest; the stack sees them at its next restart.",
+        "summary": "Replace the added directories the user binds into a stack on top of its manifest; the stack sees them at its next restart.",
         "tags": [
           "stacks"
         ]

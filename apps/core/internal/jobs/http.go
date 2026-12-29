@@ -59,7 +59,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "markJobRead", Method: http.MethodPost, Path: "/jobs/{id}/read", Tags: tags,
 		Summary:     "Mark a failed job attempt read, sharing read status with linked notifications without resolving open problems.",
-		Description: "Operator-only. Leaves any open notification problem unresolved until confirmed recovery.",
+		Description: "For the signed-in user only. Leaves any open notification problem unresolved until confirmed recovery.",
 		Errors:      []int{http.StatusNotFound},
 	}, h.markJobRead)
 	httpx.RegisterSSE(a, httpx.ScopeOperator, huma.Operation{

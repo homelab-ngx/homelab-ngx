@@ -313,7 +313,7 @@ func (s *Service) access(ctx context.Context, list []stacks.Stack, stackErr erro
 	fmt.Fprintf(&b, "nix trusted users: %s\n", list0(h.NixTrustedUsers))
 
 	b.WriteString("\n# Dashboard and daemon API\n")
-	b.WriteString("The daemon's operator API is a unix socket, mode 0660, group homelab-daemon; Caddy proxies the dashboard's /api/* to it.\n")
+	b.WriteString("The daemon's main API is a unix socket, mode 0660, group homelab-daemon; Caddy proxies the dashboard's /api/* to it.\n")
 	fmt.Fprintf(&b, "Stacks with an approved api grant reach the daemon API on port %d with their own token, only from their own address.\n", stacks.APIPort)
 	b.WriteString("Their scopes: read (every GET) or control (start and stop as well).\n")
 	switch {
@@ -346,7 +346,7 @@ func (s *Service) access(ctx context.Context, list []stacks.Stack, stackErr erro
 
 func stacksMaterial(list []stacks.Stack, stackErr error, known bool) string {
 	var b strings.Builder
-	b.WriteString("# Stacks, as approved by the operator\n")
+	b.WriteString("# Stacks, as approved by the user\n")
 	switch {
 	case !known:
 		b.WriteString(notVisible + "\n")
@@ -680,7 +680,7 @@ func notes(b *strings.Builder, ns []string) {
 	if len(ns) == 0 {
 		return
 	}
-	b.WriteString("\n# The operator's notes about the host\n")
+	b.WriteString("\n# The user's notes about the host\n")
 	for _, n := range ns {
 		fmt.Fprintf(b, "- %s\n", n)
 	}

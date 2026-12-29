@@ -116,7 +116,7 @@ type Destination struct {
 	// Keep restic: the snapshots to keep.
 	Keep Keep `json:"keep" doc:"restic: the snapshots to keep."`
 	// PasswordConfirmed restic: the operator confirmed the repository password is saved. A run refuses the destination until then.
-	PasswordConfirmed bool `json:"password_confirmed" doc:"restic: the operator confirmed the repository password is saved. A run refuses the destination until then."`
+	PasswordConfirmed bool `json:"password_confirmed" doc:"restic: the user confirmed the repository password is saved. A run refuses the destination until then."`
 	// UsedBy The names of the backups that copy to this destination.
 	UsedBy []string `json:"used_by" doc:"The names of the backups that copy to this destination."`
 	// LastCheck restic: the latest repository check; null if it has never been checked.
@@ -237,7 +237,7 @@ type PasswordChangeRequest struct {
 type DestinationPasswordChanged struct {
 	Destination Destination `json:"destination"`
 	// GeneratedPassword The new password when the daemon generated it; empty when the operator chose it.
-	GeneratedPassword string `json:"generated_password,omitempty" doc:"The new password when the daemon generated it; empty when the operator chose it."`
+	GeneratedPassword string `json:"generated_password,omitempty" doc:"The new password when the daemon generated it; empty when the user chose it."`
 	RecoveryKit       string `json:"recovery_kit" doc:"The new recovery kit. The old kit still opens the repository: its key is kept."`
 	KeyId             string `json:"key_id" doc:"The id of the restic key added for the new password."`
 }
@@ -549,7 +549,7 @@ type StackCoverage struct {
 	// CoveredBy The enabled backups with a destination that include this stack; empty means not backed up.
 	CoveredBy []string `json:"covered_by" doc:"The enabled backups with a destination that include this stack; empty means not backed up."`
 	// Ignored The operator chose to permanently ignore warnings for this stack.
-	Ignored bool             `json:"ignored" doc:"The operator chose to permanently ignore warnings for this stack."`
+	Ignored bool             `json:"ignored" doc:"The user chose to permanently ignore warnings for this stack."`
 	Folders []FolderCoverage `json:"folders"`
 }
 

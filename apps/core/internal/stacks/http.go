@@ -213,7 +213,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return iconAnswer(ic), nil
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("patchStack", http.MethodPatch, "/stacks/{name}",
-		"Change what the operator sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from.", 0),
+		"Change what the user sets on a stack: its label, whether it starts after the host boots, whether its dependency-only updates are applied without asking, the nixpkgs it is built with, and the source it is fetched from.", 0),
 		func(ctx context.Context, in *patchIn) (*httpx.Response[Stack], error) {
 			s, err := h.svc.Get(ctx, in.Name)
 			if err == nil && in.Body.Source != nil {
@@ -328,7 +328,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return httpx.Reply(h.svc.CreateFolder(ctx, in.Name, in.Var, in.Body))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackFolders", http.MethodPut, "/stacks/{name}/folders",
-		"Replace the added directories the operator binds into a stack on top of its manifest; the stack sees them at its next restart.", 0),
+		"Replace the added directories the user binds into a stack on top of its manifest; the stack sees them at its next restart.", 0),
 		func(ctx context.Context, in *foldersSetIn) (*httpx.Response[Stack], error) {
 			return httpx.Reply(h.svc.SetFolders(ctx, in.Name, in.Body))
 		})
@@ -343,7 +343,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return httpx.Reply(h.svc.RemoveLink(ctx, in.Name, in.Target))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("setStackEgress", http.MethodPut, "/stacks/{name}/egress",
-		"Replace the operator-added outbound access entries for a stack; its firewall updates live without a restart.", 0),
+		"Replace the user-added outbound access entries for a stack; its firewall updates live without a restart.", 0),
 		func(ctx context.Context, in *egressSetIn) (*httpx.Response[Stack], error) {
 			return httpx.Reply(h.svc.SetEgress(ctx, in.Name, in.Body))
 		})

@@ -277,7 +277,7 @@ func (JobInitiatorKind) Schema(huma.Registry) *huma.Schema {
 
 // JobInitiator records who requested the job.
 type JobInitiator struct {
-	Kind JobInitiatorKind `json:"kind" doc:"Who requested the job: operator, a named stack, a schedule, or the system."`
+	Kind JobInitiatorKind `json:"kind" doc:"Who requested the job: the user, a named stack, a schedule, or the system."`
 	Name string           `json:"name,omitempty" doc:"The calling stack, schedule, or subsystem name when applicable."`
 }
 
@@ -387,7 +387,7 @@ type Job struct {
 	ProblemKey     string       `json:"problem_key,omitempty" doc:"Notification problem key linked to this job when applicable."`
 	ProblemOpen    bool         `json:"problem_open,omitempty" doc:"True while the linked notification problem remains open."`
 	NotificationID *int64       `json:"notification_id,omitempty" doc:"Latest notification log entry ID linked to this exact attempt."`
-	ReadAt         *time.Time   `json:"read_at" doc:"When an operator read this failure; null when unread."`
+	ReadAt         *time.Time   `json:"read_at" doc:"When the user read this failure; null when unread."`
 	CanCancel      bool         `json:"can_cancel" doc:"Whether this job can be canceled in its current state."`
 	CanRetry       bool         `json:"can_retry" doc:"Whether this job can be retried as a new linked attempt."`
 	ItemCount      int          `json:"item_count" doc:"Number of items in a grouped job; 0 for a single-target job."`

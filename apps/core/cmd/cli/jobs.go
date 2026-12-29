@@ -39,7 +39,7 @@ func jobsCmd() *cli.Command {
 	return &cli.Command{
 		Name:  "jobs",
 		Usage: "List, inspect, and follow durable jobs across the host",
-		Description: "Reads the daemon's durable job history over the operator socket. " +
+		Description: "Reads the daemon's durable job history over its local socket. " +
 			"Put --json before the command for machine-readable JSON on stdout " +
 			"(JobListResponse for list, Job for show and follow).",
 		Flags: listFlags,
@@ -562,7 +562,7 @@ func jobTargetText(t jobs.JobTarget) string {
 func jobInitiatorText(i jobs.JobInitiator) string {
 	switch i.Kind {
 	case jobs.InitiatorOperator:
-		return "Operator"
+		return "User"
 	case jobs.InitiatorStack:
 		if i.Name != "" {
 			return "Stack " + i.Name

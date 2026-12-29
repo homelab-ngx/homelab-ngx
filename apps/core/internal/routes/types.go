@@ -49,7 +49,7 @@ type HostRoute struct {
 	Stack         string              `json:"stack"`
 	Port          int                 `json:"port"`
 	MaxBody       string              `json:"max_body,omitempty" doc:"Optional Caddy request body limit such as 50GB."`
-	GrantKey      string              `json:"grant_key,omitempty" doc:"Manifest route grant key that suggested this route; empty when added by the operator."`
+	GrantKey      string              `json:"grant_key,omitempty" doc:"Manifest route grant key that suggested this route; empty when added by the user."`
 	Suggestion    HostRouteSuggestion `json:"suggestion" doc:"Whether a stack manifest currently suggests this route, used to suggest it, or never did."`
 	Serving       bool                `json:"serving" doc:"Whether Caddy serves this route right now (the stack is running and the domain is configured)."`
 	Publish       bool                `json:"publish" doc:"Published through the Cloudflare tunnel."`

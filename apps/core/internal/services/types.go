@@ -12,7 +12,7 @@ type ServiceInfo struct {
 	Description string `json:"description"`
 
 	// Masked The operator disabled the unit: it stays stopped and cannot be started until it is enabled again.
-	Masked bool   `json:"masked" doc:"The operator disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a System Service."`
+	Masked bool   `json:"masked" doc:"The user disabled the unit: it stays stopped, across restarts and updates of its stack, and cannot be started until it is enabled again. Its stack's health check leaves it out. Always false for a System Service."`
 	Name   string `json:"name"`
 
 	// Skipped A systemd condition kept the unit from starting.

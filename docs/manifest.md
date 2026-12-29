@@ -28,7 +28,7 @@ A stack whose stored manifest fails that check, or cannot be decoded, is an inva
 
 ## What stays compatible within 1.x
 
-Every `1.x` release reads every earlier `1.x` manifest with the same meaning. Upgrading the host never asks the operator to re-approve an existing stack or drops a declined grant or disabled service.
+Every `1.x` release reads every earlier `1.x` manifest with the same meaning. Upgrading the host never asks the user to re-approve an existing stack or drops a declined grant or disabled service.
 
 Changes allowed within `1.x` (bumping the minor to `1.1`, `1.2`, and so on):
 

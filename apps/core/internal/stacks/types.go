@@ -39,12 +39,12 @@ type Stack struct {
 	CreatedAt time.Time `json:"created_at"`
 
 	// DisabledServices Services (by main unit) the operator disabled.
-	DisabledServices []string `json:"disabled_services" doc:"Services (by main unit) the operator disabled. Disabling a service masks its main unit and every unit in its units list, helpers included."`
+	DisabledServices []string `json:"disabled_services" doc:"Services (by main unit) the user disabled. Disabling a service masks its main unit and every unit in its units list, helpers included."`
 
 	Fetched StackRevision `json:"fetched"`
 
 	// DeclinedGrants Stable keys of grants the operator declined.
-	DeclinedGrants []string `json:"declined_grants" doc:"Stable keys of grants the operator declined. A declined grant is not applied and carries over across updates."`
+	DeclinedGrants []string `json:"declined_grants" doc:"Stable keys of grants the user declined. A declined grant is not applied and carries over across updates."`
 
 	// Frozen The stack's processes are frozen where they are: they keep
 	// their memory and use no CPU until it is thawed.
@@ -64,14 +64,14 @@ type Stack struct {
 
 	// Label The name the dashboard shows for the stack, set by the operator.
 	// Empty: show the stack's name.
-	Label string `json:"label" doc:"The name the dashboard shows for the stack, set by the operator. Empty: show the stack's name."`
+	Label string `json:"label" doc:"The name the dashboard shows for the stack, set by the user. Empty: show the stack's name."`
 
 	// Name The stack's name, chosen at install and fixed after it: its
 	// container, its units (<name>-<unit>) and its state are keyed on it.
 	Name string `json:"name" doc:"The stack's name, chosen at install and fixed after it: its container, its units (<name>-<unit>) and its state are keyed on it."`
 
 	// Nixpkgs The nixpkgs the operator chose; empty follows the manifest's.
-	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the operator chose: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes."`
+	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the user chose: nixos-unstable, nixos-YY.MM or a commit. Absent: the one the approved manifest recommends, followed as it changes."`
 
 	// NixpkgsRev The nixpkgs commit the approved manifest resolves to now.
 	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit the approved manifest's nixpkgs resolves to now. When the running generation was built with another, an update is ready."`
@@ -143,11 +143,11 @@ type Stack struct {
 	UpdateBlocker *StackDisabledBlocker `json:"update_blocker,omitempty" doc:"Stored disabled services that keep the approved manifest from starting, because a required service is disabled or needs one, or because closing dependencies leaves no service enabled."`
 
 	// Folders The added folders.
-	Folders []StackFolder `json:"folders" doc:"The added directories: host directories the operator binds into the stack on top of its manifest, by mount. They need no approval."`
+	Folders []StackFolder `json:"folders" doc:"The added directories: host directories the user binds into the stack on top of its manifest, by mount. They need no approval."`
 
 	// AddedEgress The added egress: outbound destinations and ports the
 	// operator opened on top of the stack's manifest.
-	AddedEgress []StackEgress `json:"added_egress" doc:"The added outbound access rules: outbound destinations and ports the operator opened on top of the stack's manifest. They need no approval."`
+	AddedEgress []StackEgress `json:"added_egress" doc:"The added outbound access rules: outbound destinations and ports the user opened on top of the stack's manifest. They need no approval."`
 
 	// Links The added links involving this stack (outbound, inbound, or two-way).
 	Links []StackLink `json:"links" doc:"The added links involving this stack (outbound, inbound, or two-way). They need no approval."`
@@ -159,7 +159,7 @@ type Stack struct {
 	// Variables The stack's variables: the ones the approved and fetched
 	// manifests declare first, in manifest order, then the operator's own
 	// by name. A secret's value is never returned.
-	Variables []StackVariable `json:"variables" doc:"The stack's variables: the ones the approved and fetched manifests declare first, in manifest order, then the operator's own by name. A secret's value is never returned."`
+	Variables []StackVariable `json:"variables" doc:"The stack's variables: the ones the approved and fetched manifests declare first, in manifest order, then the user's own by name. A secret's value is never returned."`
 
 	// VariablesError Why the stack's stored variables could not be read.
 	VariablesError string `json:"variables_error,omitempty" doc:"Why the stack's stored variables (variables.age) could not be read. Empty when readable or absent."`
@@ -177,7 +177,7 @@ type Stack struct {
 
 	// WantRunning The operator last started it; the monitor starts it again
 	// when it stops. Each boot sets it to Autostart.
-	WantRunning bool `json:"want_running" doc:"The operator last started it, and the monitor starts it again when its container stops. Each boot of the host sets it to autostart."`
+	WantRunning bool `json:"want_running" doc:"The user last started it, and the monitor starts it again when its container stops. Each boot of the host sets it to autostart."`
 }
 
 // StackUpdateState `needs_approval`: the fetched commit asks for new grants.
@@ -525,7 +525,7 @@ type StackGrantChange struct {
 	Reason          string                  `json:"reason,omitempty" doc:"Why the stack asks for this grant, as its manifest states it."`
 	MayFail         bool                    `json:"may_fail,omitempty" doc:"True when declining this grant may keep the stack from starting."`
 	RequiresRestart bool                    `json:"requires_restart,omitempty" doc:"True when changing this grant after install applies at the next restart."`
-	NeedsApproval   bool                    `json:"needs_approval,omitempty" doc:"True when this change requires operator approval."`
+	NeedsApproval   bool                    `json:"needs_approval,omitempty" doc:"True when this change requires user approval."`
 }
 
 // StackIdleReasonCode is the machine-readable reason an idle grant opens nothing now.
@@ -615,13 +615,13 @@ type StackLockEntry struct {
 	// QuietUpdates The stack's choice for dependency-only updates. Absent: default.
 	QuietUpdates string `json:"quiet_updates,omitempty" doc:"Whether the stack's dependency-only updates are applied without asking: on or off. Absent: the host's setting."`
 	// MaskedUnits Main units of services the operator disabled.
-	MaskedUnits []string `json:"masked_units,omitempty" doc:"Main units of services the operator disabled."`
+	MaskedUnits []string `json:"masked_units,omitempty" doc:"Main units of services the user disabled."`
 	// DeclinedGrants Stable keys of grants the operator declined.
-	DeclinedGrants []string `json:"declined_grants,omitempty" doc:"Stable keys of grants the operator declined."`
+	DeclinedGrants []string `json:"declined_grants,omitempty" doc:"Stable keys of grants the user declined."`
 	// NixpkgsRev The nixpkgs commit the stack builds with.
 	NixpkgsRev string `json:"nixpkgs_rev,omitempty" doc:"The nixpkgs commit the stack builds with, so a restore rebuilds the same system."`
 	// Nixpkgs The operator's choice of nixpkgs. Absent: the manifest's.
-	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the operator chose. Absent: the one the manifest recommends."`
+	Nixpkgs string `json:"nixpkgs,omitempty" doc:"The nixpkgs the user chose. Absent: the one the manifest recommends."`
 	Source  string `json:"source"`
 	SSHKey  string `json:"ssh_key,omitempty" doc:"Name of the SSH key used for a private repository, when set."`
 	// Rev Approved commit.
@@ -691,7 +691,7 @@ type StackManifestAddedFolders struct {
 	Description string `json:"description,omitempty" doc:"What the stack does with them."`
 
 	// ReadOnly Whether a new folder starts read-only.
-	ReadOnly bool `json:"read_only" doc:"Whether a new directory starts read-only; the operator may change it."`
+	ReadOnly bool `json:"read_only" doc:"Whether a new directory starts read-only; the user may change it."`
 }
 
 // StackManifestService is what a manifest says about one of its services.
@@ -910,7 +910,7 @@ type StackInvalidCode string
 // reader does not have to join the stacks and the services itself.
 type StackHealth struct {
 	// State degraded: the container is up and a service that is not disabled or skipped is not active.
-	State StackHealthState `json:"state" enum:"running,frozen,degraded,stopped,starting,waiting,not-installed" doc:"running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the operator wants it up. waiting: the stack's app-data array is not mounted yet. frozen, stopped and not-installed are as they read."`
+	State StackHealthState `json:"state" enum:"running,frozen,degraded,stopped,starting,waiting,not-installed" doc:"running: every service that is not disabled or skipped is active. degraded: the container is up and one is not. starting: the container is down and the user wants it up. waiting: the stack's app-data array is not mounted yet. frozen, stopped and not-installed are as they read."`
 
 	// Active How many of its services are active.
 	Active int `json:"active" doc:"How many of its services are active. Disabled and condition-skipped services are not counted, here or in total."`
@@ -1128,13 +1128,13 @@ type StackVariable struct {
 	Builtin bool `json:"builtin,omitempty" doc:"The host fills it in: the API token of a stack with API access, and the host domain, dashboard address and gateway address. It cannot be set or removed."`
 
 	// Declared A manifest (the approved or the fetched one) declares it.
-	Declared bool `json:"declared" doc:"A manifest (the approved or the fetched one) declares it. Not declared: the operator added it, or a newer commit dropped it; the daemon keeps it until the operator removes it."`
+	Declared bool `json:"declared" doc:"A manifest (the approved or the fetched one) declares it. Not declared: the user added it, or a newer commit dropped it; the daemon keeps it until the user removes it."`
 
 	// Default The manifest's default of a path variable.
 	Default *string `json:"default,omitempty" doc:"The manifest's default of a path variable, used while no value is stored."`
 
 	// Description From the manifest; empty for the operator's own.
-	Description string `json:"description" doc:"From the manifest; empty for the operator's own."`
+	Description string `json:"description" doc:"From the manifest; empty for the user's own."`
 
 	// Enum The values the manifest allows for an env variable.
 	Enum []string `json:"enum,omitempty" doc:"The values the manifest allows; any other is refused."`
@@ -1145,7 +1145,7 @@ type StackVariable struct {
 	InEnv bool `json:"in_env" doc:"The value (stored or default) is also a line of /run/secrets/env. A value with a line break, surrounding whitespace, a quote, a backslash or a $ is delivered only as its file. Never for a path or a secret: the env file overrides every service's environment."`
 
 	// Kind env, secret, path or address. The operator's own are env or secret.
-	Kind StackVariableKind `json:"kind" enum:"env,secret,path,address" doc:"env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's outbound and port grants that name the variable use. The operator's own are env or secret."`
+	Kind StackVariableKind `json:"kind" enum:"env,secret,path,address" doc:"env: a plain value. secret: write-only. path: a host directory bound into the stack. address: IPv4 addresses or CIDRs, and the words lan, vpn and tailnet for the host's networks, which the stack's outbound and port grants that name the variable use. The user's own are env or secret."`
 
 	// Mount Where a path is bound inside the stack.
 	Mount string `json:"mount,omitempty" doc:"Where a path is bound inside the stack. Only for a path."`
@@ -1158,11 +1158,11 @@ type StackVariable struct {
 	Group string `json:"group,omitempty" doc:"The group in the stack that takes the gid of the path's host directory. Only for a path."`
 
 	// ReadOnly A path is bound read-only.
-	ReadOnly *bool `json:"read_only,omitempty" doc:"The path is bound read-only, by the manifest or by the operator. Only for a path."`
+	ReadOnly *bool `json:"read_only,omitempty" doc:"The path is bound read-only, by the manifest or by the user. Only for a path."`
 
 	// ReadOnlyByOperator The operator binds a path read-only that the
 	// manifest asks to write.
-	ReadOnlyByOperator bool `json:"read_only_by_operator,omitempty" doc:"The operator binds the path read-only although the manifest asks for read-write. Only for a path."`
+	ReadOnlyByOperator bool `json:"read_only_by_operator,omitempty" doc:"The user binds the path read-only although the manifest asks for read-write. Only for a path."`
 
 	// FolderUID and FolderGID are who owns a path's folder now.
 	FolderUID *int64 `json:"folder_uid,omitempty" doc:"For a path with an owner or group: the uid that owns the directory now."`
@@ -1174,7 +1174,7 @@ type StackVariable struct {
 	OwnerState string `json:"owner_state,omitempty" enum:"ok,own,root,group_differs" doc:"For a path with an owner or group and a directory: ok (it has the stack ids), own (ids of its own, which the stack takes), root (owned by root: the stack cannot use it), group_differs (another stack's directory has another id for the same group)."`
 
 	// Required An install or update waits until it has a value.
-	Required bool `json:"required" doc:"An install or update waits until it has a value, stored or a default. False for the operator's own."`
+	Required bool `json:"required" doc:"An install or update waits until it has a value, stored or a default. False for the user's own."`
 
 	// Secret Write-only: the value is never returned. Declared ones always are.
 	Secret bool `json:"secret" doc:"Write-only: the value is never returned. A declared secret always is; a path never is."`
@@ -1367,7 +1367,7 @@ type StackNetworkPath struct {
 	Hostname       string              `json:"hostname,omitempty" doc:"Route hostname for reverse proxy inbound paths."`
 	Target         string              `json:"target,omitempty" doc:"Unresolved destination name or address ref (e.g. lan, vpn, or variable name)."`
 	Scopes         []string            `json:"scopes,omitempty" doc:"Approved daemon API scopes for host API paths."`
-	Source         StackNetworkSource  `json:"source" enum:"builtin,manifest,added" doc:"Where this path came from: builtin (default), manifest (grant), or added (operator addition)."`
+	Source         StackNetworkSource  `json:"source" enum:"builtin,manifest,added" doc:"Where this path came from: builtin (default), manifest (grant), or added (user addition)."`
 	Idle           bool                `json:"idle,omitempty" doc:"True when this path currently opens nothing."`
 	IdleReasonCode StackIdleReasonCode `json:"idle_reason_code,omitempty" enum:"no_lan,vpn_off,no_tailnet,variable_unset,variable_invalid,stack_stopped,stack_frozen" doc:"Machine-readable reason an idle path opens nothing."`
 	IdleVariable   string              `json:"idle_variable,omitempty" doc:"Address variable name when the path waits on a variable."`

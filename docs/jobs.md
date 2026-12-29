@@ -1,10 +1,10 @@
 # Jobs
 
-`homelab-daemon` keeps a durable record of long-running operations in SQLite. The CLI, dashboard, and operator HTTP API read the same job IDs and states. Feature records such as `backup_runs`, `stack_updates`, and host update deploy records remain the source of detailed feature logs and artifacts, and each job links to them.
+`homelab-daemon` keeps a durable record of long-running operations in SQLite. The CLI, dashboard, and daemon HTTP API read the same job IDs and states. Feature records such as `backup_runs`, `stack_updates`, and host update deploy records remain the source of detailed feature logs and artifacts, and each job links to them.
 
 ## API endpoints
 
-All read and stream endpoints are on the operator API (`/run/homelab-daemon/daemon.sock` and the signed-in dashboard socket). They are not exposed on the stack API listener.
+All read and stream endpoints are on the daemon API (`/run/homelab-daemon/daemon.sock` and the signed-in dashboard socket). They are not exposed on the stack API listener.
 
 | Method | Path | Purpose |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ All read and stream endpoints are on the operator API (`/run/homelab-daemon/daem
 | `POST` | `/api/jobs/{id}/cancel` | Cancel a queued job, or a running job when its feature allows safe cancellation. |
 | `POST` | `/api/jobs/{id}/retry` | Retry a finished job as a new linked attempt after rechecking authorization and prerequisites. |
 
-`POST /api/jobs/{id}/cancel` and `POST /api/jobs/{id}/retry` enforce the same authorization scope and checks as the underlying action. Stack callers on the stack API listener need the `control` API grant and are refused (`403`) for operator-only actions.
+`POST /api/jobs/{id}/cancel` and `POST /api/jobs/{id}/retry` enforce the same authorization scope and checks as the underlying action. Stack callers on the stack API listener need the `control` API grant and are refused (`403`) for actions reserved for the user.
 
 `GET /api/jobs` accepts these query parameters:
 
@@ -74,4 +74,4 @@ Measured progress appears in `progress` (`kind`, `current`, optional `total`). C
 
 ## Privacy and safety
 
-Jobs records only host-known initiators (`operator`, a named `stack`, `schedule`, or `system`). Credentials, tokens, URL passwords, private keys, and raw request bodies are rejected from job payloads and redacted from error and wait text before storage.
+Jobs records only host-known initiators: `operator` (shown as User in the dashboard and CLI), a named `stack`, `schedule`, or `system`. Credentials, tokens, URL passwords, private keys, and raw request bodies are rejected from job payloads and redacted from error and wait text before storage.

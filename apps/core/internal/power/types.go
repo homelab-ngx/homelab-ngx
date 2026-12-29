@@ -60,7 +60,7 @@ type PowerWait struct {
 	Unit        string `json:"unit" doc:"The unit inside the stack that has not stopped, or the stack's own unit once nothing inside answers."`
 	Description string `json:"description,omitempty"`
 	KillIn      int    `json:"kill_in" doc:"Seconds until systemd kills it, as of this read."`
-	StoppingFor int    `json:"stopping_for" doc:"Seconds since the stack began stopping, as of this read. The operator may force stop it (forceStopPower)."`
+	StoppingFor int    `json:"stopping_for" doc:"Seconds since the stack began stopping, as of this read. The user may force stop it (forceStopPower)."`
 	killAt      time.Time
 	since       time.Time
 }

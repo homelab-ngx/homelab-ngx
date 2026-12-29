@@ -607,7 +607,7 @@ func (v v1Manifest) validateVariables() error {
 			case VarSecret:
 				return fmt.Errorf("%s.default: a secret has no default", f)
 			case VarAddress:
-				return fmt.Errorf("%s.default: an address is the operator's; it has no default", f)
+				return fmt.Errorf("%s.default: an address is the user's; it has no default", f)
 			}
 		}
 	}
