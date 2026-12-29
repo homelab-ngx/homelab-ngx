@@ -4267,7 +4267,7 @@ func (s *S) draftCheck() {
 	c := s.post("drafts/draft-check/check",
 		`{"changes":[{"path":"a.nix","content":"{ x = ; }\n"},{"path":"b.nix","content":"{ x = y; }\n"}]}`, "the check failed")
 	got := sAt(c, "problems.0.message") + "; " + sAt(c, "problems.1.message")
-	if want := "line 1, column 7: syntax error, unexpected ';'\n  { x = ; }\n          ^; line 1, column 7: undefined variable 'y'\n  { x = y; }\n          ^"; got != want {
+	if want := "line 1, column 7: syntax error, unexpected ';'\n  { x = ; }\n        ^; line 1, column 7: undefined variable 'y'\n  { x = y; }\n        ^"; got != want {
 		s.die("the check found %q, want %q", got, want)
 	}
 	s.ask("DELETE", "drafts/draft-check", nil, "the draft was not deleted")
