@@ -1438,6 +1438,9 @@ func TestMonitorUnhealthyStackBatchesRepeatsAndLogsOnlyChanges(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := newRuntime(t)
 	ctx := context.Background()
+	// Startup can log its result after finished returns.
+	logs := &captureLogHandler{}
+	svc.log = slog.New(logs)
 	finished(t, svc, svc.Start)
 
 	now := time.Date(2026, 12, 16, 4, 0, 0, 0, time.UTC)
@@ -1445,9 +1448,6 @@ func TestMonitorUnhealthyStackBatchesRepeatsAndLogsOnlyChanges(t *testing.T) {
 		ReminderAfter: 24 * time.Hour,
 	}, notifications.NewDBStore(svc.st), func() time.Time { return now })
 	svc.notifier = notifier
-
-	logs := &captureLogHandler{}
-	svc.log = slog.New(logs)
 
 	var probeErr atomic.Pointer[string]
 	setErr := func(msg string) { probeErr.Store(&msg) }
