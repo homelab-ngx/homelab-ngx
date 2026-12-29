@@ -77,38 +77,41 @@ still use Nix.
 The image check runs iets on a booted host, and checks that it reaches the OS
 Image's Nix.
 
-### iets is the only Nix client
+### Where iets is used
 
-The daemon, the scripts and the workflows run `iets`, and never call `nix`,
-`nix-build`, `nix-store` or `nix-instantiate` themselves. Nix stays under it:
-the store, nix-daemon and the builds are Nix's.
+The product uses `iets` for each Nix command that iets can do: what the
+daemon fetches, evaluates, builds and compares, and the build of the Live
+Extension. Nix stays under it: the store, nix-daemon and the builds are Nix's.
 
-`apps/core/internal/nixbuild/onlyiets_test.go` reads the Go code, `image/`,
-`scripts/`, `.github/` and the Makefile, and fails on a direct call. The calls
-that remain are in its two lists, each with its reason:
+This is a rule for the product's own code. `nix` stays on the host, and your
+scripts, stacks and shells can run it. Development and CI also use Nix: the
+dev shells, `make nix-check`, and the workflows' own commands.
+
+`apps/core/internal/nixbuild/onlyiets_test.go` finds a direct Nix call that
+was added to the Go code or `image/` by accident. A direct call on purpose is
+fine: add it to the test's lists with the reason. The calls in them are:
 
 - `nix-env` and `nix-collect-garbage` in the daemon. iets has no command for
   profiles or garbage collection.
 - `nix-store --optimise` in a unit of the OS Image.
 - The first build of iets itself, on a host that has none.
-- The workflows' tools, and the builds that the reproducible workflow repeats
-  with Nix.
 
-`nix develop`, `nix fmt` and `nix flake check` are for development, and the
-test lets them through. The image check adds, builds and updates a stack on
-a booted host, and fails when the daemon started Nix itself.
+The image check adds, builds and updates a stack on a booted host. It fails
+when the daemon fetches, locks, builds or compares with Nix itself. It does
+not fail when iets hands a command to Nix.
 
 When iets does not work, there are three ways back:
 
 - **By itself, per command.** Under `iets nix`, iets hands a command it does
   not support to the OS Image's Nix, with the same arguments.
-- **Every fetch, evaluation and build on a host.** Add
+- **Every fetch, evaluation and build of the stacks on a host.** Add
   `IETS_NIX_FALLBACK=always` to `/var/lib/homelab/daemon.env` and run
   `systemctl restart homelab-daemon`. `iets nix` then runs Nix before it reads
   anything. Remove the line to go back. `iets parse`, `iets diff` and
   `iets store query` have no such switch. When they fail, a draft is not
   checked before its build, an update lists no package changes, and the build
-  tools of the stacks' base are not kept.
+  tools of the stacks' base are not kept. `iets build`, which a host runs to
+  build its own update, has no switch either.
 - **In a Release.** Revert the commit that moved `flake.lock`, or the commits
   that call iets, and release the Live Extension. The store, the stacks'
   generations and their `flake.lock` files are Nix's own formats, so an older

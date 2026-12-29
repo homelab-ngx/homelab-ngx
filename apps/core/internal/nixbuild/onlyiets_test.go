@@ -14,14 +14,17 @@ import (
 	"testing"
 )
 
-// iets is the project's only Nix client (CONTRIBUTING.md, "iets is the only
-// Nix client"). These tests read the source and fail on a direct call of a
-// Nix command that is not in one of the two lists below. An entry that no
-// longer matches anything fails too, so the lists stay true.
+// The product uses iets for each Nix command that iets can do
+// (CONTRIBUTING.md, "Where iets is used"). These tests read the product's own
+// source, the Go code and image/, and find a direct call of Nix that was added
+// by accident. A direct call on purpose goes in one of the two lists below
+// with its reason. An entry that no longer matches anything fails too, so the
+// lists stay true. Users' scripts, development and CI can call Nix.
 
 const (
 	nixCommand = `nix-(?:build|channel|collect-garbage|copy-closure|env|hash|instantiate|prefetch-url|shell|store)`
 	nixProgram = `(?:nix|` + nixCommand + `)`
+	scriptPath = "[^\\s;&|(\"'`=]*/bin/"
 )
 
 // directCall is a Nix command that may be called without iets, and why.
@@ -49,14 +52,6 @@ var goDirectCalls = []directCall{
 var scriptDirectCalls = []directCall{
 	{"image/core-extension.sh", "iets=$(nix ", "", "builds iets itself, on a host that has none yet"},
 	{"image/base/mkosi.extra/usr/lib/systemd/system/homelab-nix-optimise.service", "nix-store --optimise", "", "store upkeep, in the OS Image: iets has none"},
-	{".github/workflows/image-check.yml", "nixpkgs#backblaze-b2", "", "a tool of the workflow's"},
-	{".github/workflows/image-check.yml", "nixpkgs#backblaze-b2", "", "a tool of the workflow's"},
-	{".github/workflows/release.yml", "nixpkgs#backblaze-b2", "", "a tool of the workflow's"},
-	{".github/workflows/release.yml", "nixpkgs#backblaze-b2", "", "a tool of the workflow's"},
-	{".github/workflows/release.yml", "nixpkgs#backblaze-b2", "", "a tool of the workflow's"},
-	{".github/workflows/release.yml", "core-extension.caddy.version", "", "reads a version for the release notes"},
-	{".github/workflows/reproducible.yml", "$attr", "", "checks the builds with Nix, apart from iets"},
-	{".github/workflows/reproducible.yml", "$attr", "", "checks the builds with Nix, apart from iets"},
 }
 
 // call is one direct call found.
@@ -89,7 +84,9 @@ func TestGoCallsOnlyIets(t *testing.T) {
 	for _, dir := range dirs {
 		walk(t, root, dir, func(file string, src []byte) {
 			file = prefix + file
-			if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") {
+			// The image check's helpers run on the machine that tests the image.
+			if !strings.HasSuffix(file, ".go") || strings.HasSuffix(file, "_test.go") ||
+				strings.HasPrefix(file, "apps/core/internal/imagecheck/") {
 				return
 			}
 			files++
@@ -110,17 +107,15 @@ func TestGoCallsOnlyIets(t *testing.T) {
 func TestScriptsCallOnlyIets(t *testing.T) {
 	t.Parallel()
 	root := filepath.Join("..", "..", "..", "..")
-	if _, err := os.Stat(filepath.Join(root, "Makefile")); err != nil {
+	if _, err := os.Stat(filepath.Join(root, "image")); err != nil {
 		t.Skip("not in a checkout")
 	}
 	var calls []call
-	for _, p := range []string{"Makefile", "image", "scripts", ".github"} {
-		walk(t, root, p, func(file string, src []byte) {
-			if !strings.HasSuffix(file, ".md") {
-				calls = append(calls, scriptCalls(file, string(src))...)
-			}
-		})
-	}
+	walk(t, root, "image", func(file string, src []byte) {
+		if !strings.HasSuffix(file, ".md") {
+			calls = append(calls, scriptCalls(file, string(src))...)
+		}
+	})
 	check(t, calls, scriptDirectCalls, func(c call, d directCall) bool { return strings.Contains(c.text, d.in) })
 }
 
@@ -136,7 +131,7 @@ func check(t *testing.T, calls []call, allowed []directCall, matches func(call, 
 			}
 		}
 		if i < 0 {
-			t.Errorf("%s:%d calls Nix directly; use iets (CONTRIBUTING.md): %s", c.file, c.line, c.text)
+			t.Errorf("%s:%d calls Nix directly: %s\nUse iets if it can do this. If the call is on purpose, add it to the list with the reason.", c.file, c.line, c.text)
 			continue
 		}
 		used[i] = true
@@ -181,11 +176,17 @@ var (
 	goName = regexp.MustCompile(`^(?:\S*/bin/)?` + nixProgram + `$`)
 	// goPath is one by path inside a longer string.
 	goPath = regexp.MustCompile(`/bin/` + nixProgram + `(?:[^\w-]|$)`)
-	// scriptCall is one in a line of shell, make, YAML or a unit: nix with an
+	// scriptCall is one in a line of a script or a unit: nix with an
 	// argument, or one of the others. The first group is what precedes it.
-	scriptCall = regexp.MustCompile("(^|.*?[\\s;&|(\"'`=@!])((?:[^\\s;&|(\"'`=]*/bin/)?(?:" +
+	// Only a command given by its path may end in a quote: "nix" also ends
+	// a sentence.
+	scriptCall = regexp.MustCompile("(^|.*?[\\s;&|(\"'`=@!])(" + scriptPath + `nix["']\s+[^\s;&|)]|(?:` + scriptPath + ")?(?:" +
 		`nix\s+[^\s;&|)]|` + nixCommand + "(?:[\\s;&|)\"'`]|$)))")
 )
+
+// ietsBefore matches the text before `nix` in `iets nix`, with iets also by
+// path, in a variable or as a unit's command.
+var ietsBefore = regexp.MustCompile("(?:^|[\\s;&|(`]|Exec\\w*=[-@:+!|]*)" + `["']?(?:[^\s="']*/)?\$?\{?iets\}?["']?\s*$`)
 
 // developer matches the commands that scriptCalls leaves out.
 var developer = regexp.MustCompile(`^nix\s+(?:develop|fmt|flake\s+check)(?:\s|$)`)
@@ -261,9 +262,9 @@ func declName(decl ast.Decl, pos token.Pos) string {
 	return ""
 }
 
-// scriptCalls finds the direct calls in a script, a makefile, a workflow or
-// a unit. It leaves out comments, `iets nix`, and the commands that only a
-// developer or a check runs: nix develop, nix fmt and nix flake check.
+// scriptCalls finds the direct calls in a script or a unit. It leaves out
+// comments, `iets nix`, and the commands that only a developer runs: nix
+// develop, nix fmt and nix flake check.
 func scriptCalls(file, src string) []call {
 	var out []call
 	sc := bufio.NewScanner(strings.NewReader(src))
@@ -280,7 +281,7 @@ func scriptCalls(file, src string) []call {
 			}
 			before, found := rest[:m[4]], rest[m[4]:]
 			rest = rest[m[5]:]
-			if developer.MatchString(found) || strings.HasSuffix(strings.TrimSpace(before), "iets") {
+			if developer.MatchString(found) || ietsBefore.MatchString(before) {
 				continue
 			}
 			out = append(out, call{file: file, text: text, line: n})
@@ -325,6 +326,15 @@ func TestDirectCallsAreFound(t *testing.T) {
 		`iets nix build .#x && nix store gc`:                        1,
 		`nix build .#x && nix store gc`:                             2,
 		`nix-collect-garbage`:                                       1,
+		`"/usr/bin/nix" build .#x`:                                  1,
+		`"$nix/bin/nix" build .#x`:                                  1,
+		`"$iets" nix build .#x`:                                     0,
+		`${iets} nix build .#x`:                                     0,
+		`/usr/bin/iets nix build .#x`:                               0,
+		`IETS="$iets" nix build .#x`:                                1,
+		`ExecStart=/usr/bin/iets nix build .#x`:                     0,
+		"out=`iets nix build .#x`":                                  0,
+		`IETS=$iets nix build .#x`:                                  1,
 		`run: "nix flake prefetch x"`:                               1,
 		`nix develop .#image -c image/build.sh`:                     0,
 		`nix fmt -- --fail-on-change`:                               0,

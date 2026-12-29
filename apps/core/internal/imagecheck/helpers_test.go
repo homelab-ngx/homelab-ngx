@@ -4274,9 +4274,11 @@ func (s *S) draftCheck() {
 }
 
 // ietsStacks adds a stack from a source, builds it and removes it, then
-// updates stack site to a commit that adds a package. Every Nix client the
-// daemon started since then must be iets. With IETS_NIX_FALLBACK=always, the
-// way back to Nix without another Live Extension, site updates again.
+// updates stack site to a commit that adds a package. The daemon must have
+// fetched, locked, built and compared with iets, which may hand a command to
+// Nix. It sets profiles with nix-env, which gets no scope and is not seen here.
+// With IETS_NIX_FALLBACK=always, the way back to Nix without another Live
+// Extension, site updates again.
 func (s *S) ietsStacks(since string) {
 	s.t.Helper()
 	s.stackLongName(s.st.Pool)
@@ -4324,11 +4326,11 @@ func (s *S) ietsStacks(since string) {
 		"an update diff":  " diff --closure ",
 		"a draft's check": " parse --check ",
 	} {
-		if !grep(`(?m)\[systemd-run\] /usr/bin/iets .*`+regexp.QuoteMeta(strings.TrimSpace(args)), started) {
+		if !grep(`(?m)\[systemd-run\] /usr/bin/iets\b.*`+regexp.QuoteMeta(args), started) {
 			s.die("%s did not run iets; the scopes were: %s", what, oneLine(started))
 		}
 	}
-	s.ok("a stack added and built, site updated with its package changes (hello %s), and only iets ran", sAt(find(u, "changes", "name", "hello"), "to"))
+	s.ok("a stack added and built, site updated with its package changes (hello %s); the daemon fetched, locked, built and compared with iets", sAt(find(u, "changes", "name", "hello"), "to"))
 
 	env := "/var/lib/homelab/daemon.env"
 	s.must("echo IETS_NIX_FALLBACK=always >> " + env + " && systemctl restart homelab-daemon")

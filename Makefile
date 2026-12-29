@@ -155,9 +155,9 @@ nix-check:
 
 # The image's and CI's scripts run on Linux, in a VM, as root or on a runner:
 # this is the check of them that runs anywhere. update-hashes-test runs
-# update-hashes.sh with a stand-in for iets. The Go test fails on a script that
-# calls Nix instead of iets; Go's test cache does not see the scripts change,
-# hence -count=1.
+# update-hashes.sh with a stand-in for iets. The Go test finds a direct
+# call of Nix in image/; Go's test cache does not see the scripts change, hence
+# -count=1.
 sh-check:
 	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/update-hashes-test
 	scripts/update-hashes-test
