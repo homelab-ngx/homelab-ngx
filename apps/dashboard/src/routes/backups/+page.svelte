@@ -31,6 +31,7 @@
     CHECK_STATE,
     dayMarks,
     describeKeep,
+    describeKeepShort,
     destinationWhere,
     ignoredStacks,
     KIND_LABEL,
@@ -157,6 +158,21 @@
   let changePassword = $state<Destination | null>(null);
   let confirm = $state<{ title: string; body: string; label: string; run: () => Promise<unknown> } | null>(null);
   let tests = $state<Record<number, Schema<"DestinationTest"> | "running">>({});
+  let copiedWhere = $state<number | null>(null);
+  let copyWhereTimer: ReturnType<typeof setTimeout> | undefined;
+  async function copyWhere(d: Destination) {
+    try {
+      if (navigator.clipboard) await navigator.clipboard.writeText(destinationWhere(d));
+      copiedWhere = d.id;
+      clearTimeout(copyWhereTimer);
+      copyWhereTimer = setTimeout(() => {
+        if (copiedWhere === d.id) copiedWhere = null;
+      }, 2000);
+    } catch {
+      copiedWhere = null;
+    }
+  }
+  $effect(() => () => clearTimeout(copyWhereTimer));
   /** Where the not-backed-up folders are added: a backup's id, or "new". */
   let target = $state<number | "new">("new");
   const targetBackup = $derived(list.find((b) => b.id === target) ?? null);
@@ -377,56 +393,18 @@
   </dl>
 {/snippet}
 
-{#snippet retention(d: Destination)}
-  {#if d.kind === "restic"}
-    {describeKeep(d.keep)}
-  {:else}
-    {d.delete_removed ? "Deletes removed and skipped files" : "Keeps removed files"}
-  {/if}
-{/snippet}
-
-{#snippet destSummary(d: Destination)}
-  {#if d.kind !== "restic"}
-    <span class="text-muted">–</span>
-  {:else if !d.summary}
-    <span class="text-muted">–</span>
-  {:else if d.summary.servers.length === 0}
-    <span class="text-muted">Empty</span>
-  {:else}
-    <div class="grid gap-1.5">
-      {#each d.summary.servers as srv (srv.server_id)}
-        <div class="text-xs">
-          <div class="font-medium">{srv.server_name}</div>
-          <dl class="grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 tabular-nums">
-            <dt class="text-muted">Stacks</dt>
-            <dd>{srv.stacks}</dd>
-            <dt class="text-muted">Last Backup</dt>
-            <dd class="whitespace-nowrap" title={stamp(srv.last_backup)}>{ago(srv.last_backup)}</dd>
-            {#if srv.core_version}
-              <dt class="text-muted">Ext. version</dt>
-              <dd>{srv.core_version}</dd>
-            {/if}
-          </dl>
-        </div>
-      {/each}
-    </div>
-  {/if}
-{/snippet}
-
 {#snippet lastCheck(d: Destination)}
-  {#if d.kind !== "restic"}
-    <span class="text-muted">–</span>
-  {:else if !d.last_check}
+  <Help label="Last Check">
+    Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
+  </Help>
+  {#if !d.last_check}
     <span class="text-muted">Not checked</span>
   {:else}
     {@const c = d.last_check}
     {@const cs = CHECK_STATE[c.result]}
     {@const at = c.finished_at ?? c.started_at}
     <Pill tone={cs.tone}>{cs.label}</Pill>
-    <div class="mt-0.5 text-xs whitespace-nowrap text-muted" title={stamp(at)}>{ago(at)}</div>
-    {#if c.error && c.result === "failure"}
-      <div class="mt-0.5 max-w-56 text-xs break-words text-bad">{c.error}</div>
-    {/if}
+    <span class="text-muted" title={stamp(at)}>{ago(at)}</span>
   {/if}
 {/snippet}
 
@@ -695,134 +673,153 @@
         <button type="button" class="btn btn-sm" onclick={() => (destForm = { destination: null })}>Add Destination</button>
       </div>
     {:else if dests.length > 0}
-      <div class="relative mt-4 overflow-x-auto rounded-lg border border-line bg-surface">
-        <table class="w-full border-collapse text-left md:min-w-[760px]">
-          <thead>
-            <tr class="border-b border-line bg-sunken">
-              <th scope="col" class="label px-3 py-2">Destination</th>
-              <th scope="col" class="label px-3 py-2 max-md:hidden">Kind</th>
-              <th scope="col" class="label px-3 py-2">State</th>
-              <th scope="col" class="label px-3 py-2 max-md:hidden">Where</th>
-              <th scope="col" class="label px-3 py-2 max-md:hidden">Retention</th>
-              <th scope="col" class="label px-3 py-2 max-md:hidden">Used By</th>
-              <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each dests as d (d.id)}
-              {@const t = tests[d.id]}
-              {@const st = destinationState(d, t)}
-              <tr class="border-b border-line align-top last:border-0">
-                <td class="px-3 py-2.5 max-md:w-full max-md:max-w-0">
+      <ul class="mt-4 grid gap-3" aria-label="Destinations">
+        {#each dests as d (d.id)}
+          {@const t = tests[d.id]}
+          {@const st = destinationState(d, t)}
+          {@const where = destinationWhere(d)}
+          {@const check = d.kind === "restic" ? d.last_check : null}
+          <li class="card">
+            <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
+              <div class="min-w-0 flex-1 basis-56">
+                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
                   {#if d.kind === "restic"}
-                    <a class="link" href="/backups/destinations/{d.id}">{d.name}</a>
+                    <h2 class="min-w-0 text-base font-semibold break-words"><a class="link" href="/backups/destinations/{d.id}">{d.name}</a></h2>
                   {:else}
-                    {d.name}
+                    <h2 class="min-w-0 text-base font-semibold break-words">{d.name}</h2>
                   {/if}
-                  {#if d.kind === "restic" && !d.password_confirmed}<div class="text-xs text-warn">The recovery kit is not saved.</div>{/if}
-                  <!-- Contents and Last Check sit under the name; on a phone the rest join them. -->
-                  <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs {d.kind !== 'restic' ? 'md:hidden' : ''}">
-                    <dt class="text-muted md:hidden">Kind</dt>
-                    <dd class="md:hidden">
-                      {KIND_LABEL[d.kind]}
-                      {#if d.kind === "s3"}<span class="block text-muted">Cannot be restored</span>{/if}
-                    </dd>
-                    {#if d.kind === "restic" && d.summary}
-                      <dt class="text-muted">Contents</dt>
-                      <dd>{@render destSummary(d)}</dd>
-                    {/if}
-                    <dt class="text-muted md:hidden">Where</dt>
-                    <dd class="truncate md:hidden" title={destinationWhere(d)}>{destinationWhere(d)}</dd>
-                    <dt class="text-muted md:hidden">Retention</dt>
-                    <dd class="md:hidden">{@render retention(d)}</dd>
-                    {#if d.kind === "restic"}
-                      <dt class="text-muted">
-                        <Help label="Last Check">
-                          Each restic destination checks its repository and reads 5% of its data every week. A failure opens a problem.
-                        </Help>
-                      </dt>
-                      <dd>{@render lastCheck(d)}</dd>
-                    {/if}
-                    {#if d.used_by.length > 0}
-                      <dt class="text-muted md:hidden">Used By</dt>
-                      <dd class="flex flex-wrap gap-1 md:hidden">{@render backupChips(d.used_by)}</dd>
-                    {/if}
-                  </dl>
-                </td>
-                <td class="px-3 py-2.5 whitespace-nowrap max-md:hidden">
-                  {KIND_LABEL[d.kind]}
-                  {#if d.kind === "s3"}<div class="text-xs text-muted">Cannot be restored</div>{/if}
-                </td>
-                <td class="px-3 py-2.5">
                   <Pill tone={st.tone}>{st.label}</Pill>
-                  {#if t && t !== "running"}<div role="status" class="mt-1 max-w-64 text-xs break-words {t.ok ? 'text-muted' : 'text-bad'}">{t.detail}</div>{/if}
-                </td>
-                <td class="px-3 py-2.5 max-md:hidden">
-                  <span class="block max-w-md truncate xl:max-w-xl" title={destinationWhere(d)}>{destinationWhere(d)}</span>
-                </td>
-                <td class="px-3 py-2.5 max-md:hidden">{@render retention(d)}</td>
-                <td class="px-3 py-2.5 max-md:hidden">
-                  {#if d.used_by.length > 0}
-                    <div class="flex flex-wrap gap-1">{@render backupChips(d.used_by)}</div>
-                  {:else}
-                    <span class="text-muted">–</span>
-                  {/if}
-                </td>
-                <td class="w-px px-3 py-2.5 whitespace-nowrap">
-                  <div class="flex flex-nowrap items-center justify-end gap-2">
-                    {#if d.kind === "restic"}
-                      <a class="btn btn-sm whitespace-nowrap" href="/backups/destinations/{d.id}">Browse Backups</a>
-                    {:else}
-                      <button type="button" class="btn btn-sm whitespace-nowrap" onclick={() => (destForm = { destination: d })}>Edit Destination</button>
+                  <span class="inline-flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted">
+                    <span>{KIND_LABEL[d.kind]}</span>
+                    {#if d.kind === "s3"}
+                      <Help label="Cannot be restored">S3 storage copies folders as files and keeps no snapshots to restore from.</Help>
                     {/if}
-                    <RowMenu
-                      name={d.name}
-                      items={[
-                        ...(d.kind === "restic" ? [{ label: "Edit Destination", onSelect: () => (destForm = { destination: d }) }] : []),
-                        { label: "Test Destination", disabled: t === "running", onSelect: () => void test(d) },
-                        ...(d.kind === "restic"
-                          ? [
-                              {
-                                label: "Restore Stacks",
-                                disabled: latestRestore?.result === "running" || op.isPending,
-                                title: latestRestore?.result === "running" ? "Another restore is running." : undefined,
-                                onSelect: () => (restoreDest = d),
-                              },
-                              {
-                                label: "Refresh Summary",
-                                disabled: op.isPending,
-                                onSelect: () => refreshDestSummary(d),
-                              },
-                              {
-                                label: "Check Repository",
-                                disabled: !d.password_confirmed || d.last_check?.result === "running" || op.isPending,
-                                title: !d.password_confirmed ? "Confirm the recovery kit first." : undefined,
-                                onSelect: () => checkDest(d),
-                              },
-                              {
-                                label: d.password_confirmed ? "Recovery Kit" : "Save Recovery Kit",
-                                onSelect: () => (password = { destination: d, generated: "", recoveryKit: "" }),
-                              },
-                              { label: "Change Password", onSelect: () => (changePassword = d) },
-                            ]
-                          : []),
-                        { label: "Duplicate Destination", disabled: op.isPending, onSelect: () => duplicate(d) },
-                        {
-                          label: "Remove Destination",
-                          danger: true,
-                          disabled: d.used_by.length > 0,
-                          title: d.used_by.length > 0 ? "Backups use this destination." : undefined,
-                          onSelect: () => askDeleteDestination(d),
-                        },
-                      ]}
-                    />
-                  </div>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
+                  </span>
+                </div>
+                {#if d.kind === "restic" && !d.password_confirmed}
+                  <p class="mt-1 text-xs text-warn">The recovery kit is not saved.</p>
+                {/if}
+                {#if t && t !== "running"}
+                  <p role="status" class="mt-1 max-w-prose text-xs break-words {t.ok ? 'text-muted' : 'text-bad'}">{t.detail}</p>
+                {/if}
+              </div>
+              <div class="ml-auto flex shrink-0 flex-nowrap items-center gap-2">
+                {#if d.kind === "restic"}
+                  <a class="btn btn-sm whitespace-nowrap" href="/backups/destinations/{d.id}">Browse Backups</a>
+                {:else}
+                  <button type="button" class="btn btn-sm whitespace-nowrap" onclick={() => (destForm = { destination: d })}>Edit Destination</button>
+                {/if}
+                <RowMenu
+                  name={d.name}
+                  items={[
+                    ...(d.kind === "restic" ? [{ label: "Edit Destination", onSelect: () => (destForm = { destination: d }) }] : []),
+                    { label: "Test Destination", disabled: t === "running", onSelect: () => void test(d) },
+                    ...(d.kind === "restic"
+                      ? [
+                          {
+                            label: "Restore Stacks",
+                            disabled: latestRestore?.result === "running" || op.isPending,
+                            title: latestRestore?.result === "running" ? "Another restore is running." : undefined,
+                            onSelect: () => (restoreDest = d),
+                          },
+                          {
+                            label: "Refresh Summary",
+                            disabled: op.isPending,
+                            onSelect: () => refreshDestSummary(d),
+                          },
+                          {
+                            label: "Check Repository",
+                            disabled: !d.password_confirmed || d.last_check?.result === "running" || op.isPending,
+                            title: !d.password_confirmed ? "Confirm the recovery kit first." : undefined,
+                            onSelect: () => checkDest(d),
+                          },
+                          {
+                            label: d.password_confirmed ? "Recovery Kit" : "Save Recovery Kit",
+                            onSelect: () => (password = { destination: d, generated: "", recoveryKit: "" }),
+                          },
+                          { label: "Change Password", onSelect: () => (changePassword = d) },
+                        ]
+                      : []),
+                    { label: "Duplicate Destination", disabled: op.isPending, onSelect: () => duplicate(d) },
+                    {
+                      label: "Remove Destination",
+                      danger: true,
+                      disabled: d.used_by.length > 0,
+                      title: d.used_by.length > 0 ? "Backups use this destination." : undefined,
+                      onSelect: () => askDeleteDestination(d),
+                    },
+                  ]}
+                />
+              </div>
+            </div>
+
+            <div class="mt-2.5 flex items-center gap-2">
+              <span class="label shrink-0">Where</span>
+              <span class="min-w-0 flex-1 truncate text-xs" title={where}>{where}</span>
+              <button
+                type="button"
+                class="btn btn-sm shrink-0"
+                title="Copy location"
+                aria-label="Copy location for {d.name}"
+                onclick={() => copyWhere(d)}
+              >
+                {copiedWhere === d.id ? "Copied" : "Copy"}
+              </button>
+            </div>
+
+            <div class="mt-2 flex flex-wrap items-center gap-x-6 gap-y-1.5">
+              <div class="inline-flex items-center gap-2">
+                {#if d.kind === "restic"}
+                  <span class="label">Retention</span>
+                  <span class="text-xs tabular-nums" title={describeKeep(d.keep)}>{describeKeepShort(d.keep)}</span>
+                {:else}
+                  <span class="label">Removed files</span>
+                  <span
+                    class="text-xs"
+                    title={d.delete_removed
+                      ? "Removed or skipped files are deleted at the destination."
+                      : "Removed or skipped files stay at the destination."}
+                  >{d.delete_removed ? "Deleted" : "Kept"}</span>
+                {/if}
+              </div>
+              {#if d.used_by.length > 0}
+                <div class="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <span class="label">Used By</span>
+                  {@render backupChips(d.used_by)}
+                </div>
+              {/if}
+            </div>
+
+            {#if d.kind === "restic"}
+              <div class="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t border-line pt-2.5 text-xs">
+                <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                  <span class="label">Contents</span>
+                  {#if d.summary && d.summary.servers.length > 0}
+                    {#each d.summary.servers as srv (srv.server_id)}
+                      <span class="inline-flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
+                        <span class="font-medium text-fg">{srv.server_name}</span>
+                        <span class="whitespace-nowrap"><span class="text-muted">Stacks</span> {srv.stacks}</span>
+                        <span class="whitespace-nowrap" title={stamp(srv.last_backup)}><span class="text-muted">Last Backup</span> {ago(srv.last_backup)}</span>
+                        {#if srv.core_version}
+                          <span class="whitespace-nowrap"><span class="text-muted">Ext. version</span> {srv.core_version}</span>
+                        {/if}
+                      </span>
+                    {/each}
+                  {:else}
+                    <span class="text-muted">{d.summary ? "Empty" : "Not read"}</span>
+                  {/if}
+                </div>
+                <div class="ml-auto inline-flex items-center gap-1.5">
+                  {@render lastCheck(d)}
+                </div>
+              </div>
+              {#if check && check.result === "failure" && check.error}
+                <p class="mt-1.5 max-w-prose text-xs break-words text-bad">{check.error}</p>
+              {/if}
+            {/if}
+          </li>
+        {/each}
+      </ul>
     {:else if !destinations.error}
       <p class="mt-4 text-muted">Loading…</p>
     {/if}

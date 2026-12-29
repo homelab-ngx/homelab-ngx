@@ -170,7 +170,7 @@ describe("Backups page", () => {
     expect(await screen.findByRole("dialog", { name: "New Backup" })).toBeTruthy();
   });
 
-  it("shows Run Ledger, widened Destinations table, count pills, and keyboard tab navigation when populated", async () => {
+  it("shows Run Ledger, Destinations cards, count pills, and keyboard tab navigation when populated", async () => {
     const dest = makeDestination({ used_by: ["Nightly"] });
     const backup = makeBackup();
     mockApi({ backups: [backup], destinations: [dest] });
@@ -195,8 +195,12 @@ describe("Backups page", () => {
     const destPanel = screen.getByRole("tabpanel", { name: /Destinations/ });
     expect(within(destPanel).getByRole("link", { name: "Offsite Repo" }).getAttribute("href")).toBe("/backups/destinations/1");
     expect(within(destPanel).getByRole("link", { name: "Browse Backups" }).getAttribute("href")).toBe("/backups/destinations/1");
-    const whereTexts = within(destPanel).getAllByTitle("s3:https://s3.example.com/homelab-backups/restic/main-repo");
-    expect(whereTexts.some((el) => !el.className.includes("max-w-44") && el.className.includes("max-w-md"))).toBe(true);
+    const whereText = within(destPanel).getByTitle("s3:https://s3.example.com/homelab-backups/restic/main-repo");
+    expect(whereText.className).toContain("truncate");
+    expect(whereText.textContent).toBe("s3:https://s3.example.com/homelab-backups/restic/main-repo");
+    expect(within(destPanel).getByText("7d, 4w, 6m")).toBeTruthy();
+    expect(within(destPanel).getByText("Nightly")).toBeTruthy();
+    expect(within(destPanel).getByRole("button", { name: "Copy location for Offsite Repo" })).toBeTruthy();
 
     await fireEvent.keyDown(destinationsTab, { key: "End" });
     await waitFor(() => expect(settingsTab.getAttribute("aria-selected")).toBe("true"));

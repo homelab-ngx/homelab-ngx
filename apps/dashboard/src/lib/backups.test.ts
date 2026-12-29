@@ -6,6 +6,7 @@ import {
   covers,
   dayMarks,
   describeKeep,
+  describeKeepShort,
   credentialRows,
   destinationDraft,
   destinationInput,
@@ -116,9 +117,11 @@ describe("keep", () => {
     expect(presetOf({ daily: 7, weekly: 4, monthly: 6, yearly: 3 })).toBe("long");
     expect(presetOf({ daily: 1, weekly: 0, monthly: 0, yearly: 0 })).toBe("custom");
   });
-  it("says it in words", () => {
+  it("says it in words and in a short line", () => {
     expect(describeKeep(KEEP_PRESETS.standard.keep)).toBe("7 daily, 4 weekly, 6 monthly");
     expect(describeKeep({ daily: 0, weekly: 0, monthly: 0, yearly: 0 })).toBe("Every snapshot");
+    expect(describeKeepShort(KEEP_PRESETS.standard.keep)).toBe("7d, 4w, 6m");
+    expect(describeKeepShort({ daily: 0, weekly: 0, monthly: 0, yearly: 0 })).toBe("Every snapshot");
   });
 });
 

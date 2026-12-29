@@ -207,6 +207,17 @@ export function describeKeep(k: Keep): string {
   return parts.length ? parts.join(", ") : "Every snapshot";
 }
 
+/** A keep rule in one short line: "7d, 4w, 6m". */
+export function describeKeepShort(k: Keep): string {
+  const parts = [
+    k.daily ? `${k.daily}d` : "",
+    k.weekly ? `${k.weekly}w` : "",
+    k.monthly ? `${k.monthly}m` : "",
+    k.yearly ? `${k.yearly}y` : "",
+  ].filter(Boolean);
+  return parts.length ? parts.join(", ") : "Every snapshot";
+}
+
 // ---- state ----
 
 export interface State {
