@@ -41,6 +41,7 @@ const (
 	opRollback     = "rollback"
 	opRestore      = "restore"
 	opPreviousCopy = "previous_copy"
+	opResetAppData = "reset_app_data"
 )
 
 // errStartCancelled is a start's error when a stop ended its health wait.

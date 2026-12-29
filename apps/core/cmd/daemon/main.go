@@ -280,6 +280,7 @@ func run(configPath string) error {
 		return out
 	}
 	bk := backups.New(bkCfg, sd, r, st, stackBackups{stacksSvc}, notify, backups.NewHealthchecks(), logging.Logger("backups"))
+	stacksSvc.UseStackSnapshotter(bk)
 	stacksSvc.OnBackupFoldersAdded(bk.FoldersAdded)
 	bc := bcachefs.New(r)
 	stor := storage.New(bc, cfg, nil)

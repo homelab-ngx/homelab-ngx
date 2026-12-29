@@ -433,6 +433,8 @@ type Item struct {
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	Error      string     `json:"error,omitempty"`
 	Note       string     `json:"note,omitempty"`
+	// SnapshotID is the restic snapshot the item created, when it made one.
+	SnapshotID string `json:"snapshot_id,omitempty"`
 	// Preview is what a run would do to this folder; set by a preview only.
 	Preview *Preview `json:"preview,omitempty"`
 	// Summary is the refreshed per-server snapshot summary of a restic

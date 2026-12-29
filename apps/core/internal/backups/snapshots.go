@@ -733,13 +733,28 @@ func (s *Service) cleanupRunSnapshots(ctx context.Context, runID int64, hadSnaps
 func (s *Service) activeRunIDs(exclude int64) map[int64]bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	active := make(map[int64]bool, len(s.running))
+	active := make(map[int64]bool, len(s.running)+len(s.oneOffRuns))
 	for _, runID := range s.running {
 		if runID > 0 && runID != exclude {
 			active[runID] = true
 		}
 	}
+	for runID := range s.oneOffRuns {
+		if runID != exclude {
+			active[runID] = true
+		}
+	}
 	return active
+}
+
+// cleanupOneOffRunFiles removes a finished one-off snapshot's files; real backup
+// runs leave theirs to finish and adoption.
+func (s *Service) cleanupOneOffRunFiles(runID int64) {
+	if runID < oneOffSnapshotMinID {
+		return
+	}
+	_ = os.RemoveAll(s.snapshotRunDir(runID))
+	_ = os.Remove(s.snapshotStatePath(runID))
 }
 
 // sweepSnapshots deletes every leftover `*@run-*` snapshot on every mounted
@@ -764,15 +779,21 @@ func (s *Service) sweepSnapshots(ctx context.Context, excludeRunID int64) {
 			if active[e.runID] {
 				continue
 			}
+			if e.runID >= oneOffSnapshotMinID && s.snapshotUnitActive(ctx, e.runID) {
+				continue
+			}
 			if err := sn.DeleteSnapshot(ctx, e.path); err != nil {
 				if errors.Is(err, os.ErrNotExist) {
+					s.cleanupOneOffRunFiles(e.runID)
 					continue
 				}
 				if firstErr == "" {
 					firstErr = fmt.Sprintf("%s: %s", e.path, err)
 				}
 				s.log.Warn("leftover run snapshot could not be deleted", "array", mp, "path", e.path, "error", err)
+				continue
 			}
+			s.cleanupOneOffRunFiles(e.runID)
 		}
 		s.reportSnapshotLeft(ctx, arr, mp, firstErr)
 	}

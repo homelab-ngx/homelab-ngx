@@ -135,7 +135,10 @@ type Service struct {
 	// appData connects stacks to the host's configured app-data folder; nil
 	// means all stack state lives on host.StateDir (/var).
 	appData AppDataStorage
-	idMu    sync.Mutex // held while a stack id is looked up or given
+	// snapshotter takes a one-off backup snapshot of a stack; nil when no
+	// revision is wired (tests).
+	snapshotter StackSnapshotter
+	idMu        sync.Mutex // held while a stack id is looked up or given
 	// listChannels reads the nixpkgs channels offered; a seam for tests.
 	listChannels func(ctx context.Context) ([]string, error)
 	// channels is the last list read, at channelsAt; guarded by mu.
@@ -907,6 +910,9 @@ func (s *Service) viewWith(ctx context.Context, r store.Stack, rows []store.Stac
 	}
 	if running != r.FetchedRev {
 		v.Commits = commitsView(readInfo(r))
+	}
+	if r.Generation > 0 && manErr == nil {
+		v.ResetAppData = s.resetAppDataView(ctx, r, runningMan, v.Running)
 	}
 	return v, nil
 }

@@ -6,6 +6,7 @@
   import { bytes, cpu } from "#lib/format.ts";
   import { hostRouteLinks, type HostRoute } from "#lib/routes.ts";
   import {
+    operationWord,
     routeLinks,
     serviceVersion,
     servicesOf,
@@ -175,7 +176,7 @@
           >
             <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
               {#if s.operation && !s.operation.finished_at}
-                <Pill tone="running">{s.operation.kind[0]!.toUpperCase() + s.operation.kind.slice(1)}…</Pill>
+                <Pill tone="running">{operationWord[s.operation.kind]}…</Pill>
               {:else if s.invalid}
                 <Pill tone="bad">Invalid</Pill>
               {:else if !s.running && s.app_data?.state === "waiting"}

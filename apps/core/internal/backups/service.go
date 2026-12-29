@@ -255,6 +255,8 @@ type Service struct {
 	base                context.Context // set by Run; parent of every run's context
 	goingDown           bool
 	running             map[int64]int64              // backup id -> run id in flight
+	oneOffRuns          map[int64]bool               // run ids of one-off stack snapshots in flight
+	snapshotSeq         int64                        // last run id given to a one-off stack snapshot
 	startCancel         map[int64]context.CancelFunc // cancels prepare/snapshot before launch
 	runDone             map[int64]chan struct{}      // closed by release when a run goroutine finishes
 	runAfter            map[int64][]afterHook        // run id -> stack backup.after hooks to run on finish
@@ -304,6 +306,7 @@ func New(cfg Config, sd *systemd.Client, r cmdrunner.Runner, st *store.Store, st
 		cfg: cfg, sd: sd, r: r, st: st, q: st.Queries(), stacks: stacks, notify: notify, hc: hc, log: log,
 		base: context.Background(), running: map[int64]int64{}, startCancel: map[int64]context.CancelFunc{}, runDone: map[int64]chan struct{}{},
 		runAfter: map[int64][]afterHook{}, previewing: map[int64]bool{}, cancelled: map[int64]bool{},
+		oneOffRuns: map[int64]bool{}, snapshotSeq: time.Now().UnixNano(),
 		destLocks: map[int64]chan struct{}{}, checking: map[int64]bool{},
 		checkCancel: map[int64]context.CancelFunc{}, checkDone: map[int64]chan struct{}{}, checkStopped: map[int64]bool{},
 		restores: map[int64]*restoreOp{},

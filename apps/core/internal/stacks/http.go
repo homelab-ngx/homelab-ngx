@@ -53,6 +53,11 @@ type stopIn struct {
 	Body *StackStop `required:"false"`
 }
 
+type resetAppDataIn struct {
+	Name string                    `path:"name" doc:"The stack's name, as it was installed."`
+	Body *StackResetAppDataRequest `required:"false"`
+}
+
 type variableIn struct {
 	Name string `path:"name" doc:"The stack's name, as it was installed."`
 	Var  string `path:"var" doc:"The variable's name: 1-64 characters of A-Z, 0-9 and '_', starting with a letter."`
@@ -298,6 +303,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Stop a stack and remove its routes and network rules. Cancels a start that is waiting for health.", http.StatusAccepted),
 		func(ctx context.Context, in *stopIn) (*httpx.Response[Stack], error) {
 			return httpx.Reply(h.svc.Stop(ctx, in.Name))
+		})
+	httpx.Register(a, httpx.ScopeOperator, op("resetStackAppData", http.MethodPost, "/stacks/{name}/reset-app-data",
+		"Reset a stack's app data: take an optional backup snapshot, stop the stack, clear the contents of the manifest's data directories and start the stack again. Refused with busy while an operation runs, and with no_data_folders when the manifest declares none.", 0),
+		func(ctx context.Context, in *resetAppDataIn) (*httpx.Response[StackResetAppDataResult], error) {
+			takeBackup := in.Body != nil && in.Body.Backup
+			return httpx.Reply(h.svc.ResetAppData(ctx, in.Name, takeBackup))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("freezeStack", http.MethodPost, "/stacks/{name}/freeze",
 		"Freeze a running stack: its processes stop where they are and keep their memory, and its addresses stop answering until it is thawed. A reboot loses what they held. Refused with stack_not_running, and with busy while an operation runs.", 0),

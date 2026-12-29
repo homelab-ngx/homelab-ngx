@@ -91,62 +91,79 @@ func (s *Service) BackupStacks(ctx context.Context) ([]BackupStack, error) {
 	}
 	out := make([]BackupStack, 0, len(rows))
 	for _, r := range rows {
-		m, err := s.folderManifest(ctx, r)
+		bs, err := s.backupStackFor(ctx, r)
 		if err != nil {
 			s.log.Warn("stack manifest not readable for its backup folders", "stack", r.Name, "error", err)
 			continue
 		}
-		running := s.isRunning(ctx, r.Name)
-		var prepare, after, restored string
-		if m.Backup != nil {
-			prepare = m.Backup.Prepare
-			after = m.Backup.After
-			restored = m.Backup.Restored
-		}
-		bs := BackupStack{
-			Stack:    r.Name,
-			Running:  running,
-			Prepare:  prepare,
-			After:    after,
-			Restored: restored,
-			Folders:  []BackupFolder{},
-		}
-		dirs := m.BackupDirs()
-		if len(dirs) > 0 {
-			ev := viewEnabledRow(r, m)
-			vars, folders, verr := s.loadBinds(r.Name)
-			for _, d := range dirs {
-				f := BackupFolder{
-					Stack: r.Name, Running: running,
-					Prepare: prepare, After: after, Restored: restored,
-					Key: d.Key(), Label: d.Label,
-					Kind:          BackupFolderKindState,
-					Variable:      d.Variable,
-					ContainerPath: d.Path,
-					Excludes:      make([]BackupExclude, 0, len(d.Exclude)),
-				}
-				if d.Variable != "" {
-					f.Kind = BackupFolderKindPathVariable
-				}
-				for _, x := range d.Exclude {
-					f.Excludes = append(f.Excludes, BackupExclude(x))
-				}
-				if verr != nil && (d.Variable != "" || len(ev.effective.pathVars()) > 0) {
-					// Without the stored values a path's host directory is unknown.
-					f.Error = fmt.Sprintf("the stack's variables cannot be read: %v", verr)
-				} else if p, kind, varName, err := s.backupHostPath(r.Name, ev, vars, folders, d); err != nil {
-					f.Error = err.Error()
-				} else {
-					f.HostPath = p
-					f.Kind = kind
-					f.Variable = varName
-				}
-				bs.Folders = append(bs.Folders, f)
-			}
-		}
 		out = append(out, bs)
 	}
 	return out, nil
+}
+
+// backupStackFor is one stack's recommended folders, from the manifest of its
+// current generation (the approved one while nothing is built).
+func (s *Service) backupStackFor(ctx context.Context, r store.Stack) (BackupStack, error) {
+	m, err := s.folderManifest(ctx, r)
+	if err != nil {
+		return BackupStack{}, err
+	}
+	var prepare, after, restored string
+	if m.Backup != nil {
+		prepare = m.Backup.Prepare
+		after = m.Backup.After
+		restored = m.Backup.Restored
+	}
+	running := s.isRunning(ctx, r.Name)
+	return BackupStack{
+		Stack:    r.Name,
+		Running:  running,
+		Prepare:  prepare,
+		After:    after,
+		Restored: restored,
+		Folders:  s.backupFoldersFor(ctx, r, m, running, prepare, after, restored),
+	}, nil
+}
+
+// backupFoldersFor resolves the manifest's recommended folders of stack r to
+// host paths, carrying the hook units alongside each folder.
+func (s *Service) backupFoldersFor(ctx context.Context, r store.Stack, m Manifest, running bool, prepare, after, restored string) []BackupFolder {
+	bs := []BackupFolder{}
+	dirs := m.BackupDirs()
+	if len(dirs) == 0 {
+		return bs
+	}
+	ev := viewEnabledRow(r, m)
+	vars, folders, verr := s.loadBinds(r.Name)
+	for _, d := range dirs {
+		f := BackupFolder{
+			Stack: r.Name, Running: running,
+			Prepare: prepare, After: after, Restored: restored,
+			Key: d.Key(), Label: d.Label,
+			Kind:          BackupFolderKindState,
+			Variable:      d.Variable,
+			ContainerPath: d.Path,
+			Excludes:      make([]BackupExclude, 0, len(d.Exclude)),
+		}
+		if d.Variable != "" {
+			f.Kind = BackupFolderKindPathVariable
+		}
+		for _, x := range d.Exclude {
+			f.Excludes = append(f.Excludes, BackupExclude(x))
+		}
+		if verr != nil && (d.Variable != "" || len(ev.effective.pathVars()) > 0) {
+			// Without the stored values a path's host directory is unknown.
+			f.Error = fmt.Sprintf("the stack's variables cannot be read: %v", verr)
+		} else if p, kind, varName, err := s.backupHostPath(r.Name, ev, vars, folders, d); err != nil {
+			f.Error = err.Error()
+		} else {
+			f.HostPath = p
+			f.Kind = kind
+			f.Variable = varName
+		}
+		bs = append(bs, f)
+	}
+	return bs
 }
 
 // BackupFolders lists the folders every installed stack recommends, from the

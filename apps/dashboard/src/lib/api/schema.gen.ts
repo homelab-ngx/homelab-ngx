@@ -2803,6 +2803,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/stacks/{name}/reset-app-data": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Reset a stack's app data: take an optional backup snapshot, stop the stack, clear the contents of the manifest's data directories and start the stack again. Refused with busy while an operation runs, and with no_data_folders when the manifest declares none. */
+        post: operations["resetStackAppData"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/stacks/{name}/restart": {
         parameters: {
             query?: never;
@@ -7365,6 +7382,8 @@ export interface components {
              * @enum {string}
              */
             quiet_updates: "default" | "on" | "off";
+            /** @description What Reset App Data would clear on this installed stack and the backup destination a snapshot would use. */
+            reset_app_data?: components["schemas"]["StackResetAppData"];
             /** @description What the stack was booted with differs from what it would get now: a variable's value, a route address, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own. */
             restart_needed: boolean;
             /** @description The stack's container is up. */
@@ -8181,7 +8200,7 @@ export interface components {
              */
             job_id?: number;
             /** @enum {string} */
-            kind: "start" | "stop" | "restart" | "update" | "rollback" | "restore" | "previous_copy";
+            kind: "start" | "stop" | "restart" | "update" | "rollback" | "restore" | "previous_copy" | "reset_app_data";
             /** @description Client and CPU quota for a stack build. Absent before a build starts. */
             nix?: components["schemas"]["StackOperationNix"];
             /** @description What it is doing, or did last, in words. Read step for where it is. */
@@ -8252,6 +8271,32 @@ export interface components {
              * @description Disk space used by the previous copy, in bytes.
              */
             size_bytes: number;
+        };
+        StackResetAppData: {
+            /** @description The ready restic backup destination a snapshot is taken to; absent when none is configured. */
+            backup_destination?: string;
+            /** @description The manifest's declared data directories, resolved to their host paths. */
+            folders: components["schemas"]["StackResetFolder"][];
+        };
+        StackResetAppDataRequest: {
+            /** @description Take a backup snapshot of the stack's declared data directories first. */
+            backup?: boolean;
+        };
+        StackResetAppDataResult: {
+            /** @description Host directories whose contents were cleared. */
+            cleared_paths: string[];
+            /** @description The backup snapshot taken first, when one was requested. */
+            snapshot_id?: string;
+        };
+        StackResetFolder: {
+            /** @description Why the host directory could not be resolved; empty when it could. */
+            error?: string;
+            /** @description The folder's key within the stack: its declared path or path variable name. */
+            key: string;
+            /** @description The manifest's name for the folder. */
+            label: string;
+            /** @description The host directory holding the folder, when resolved. */
+            path?: string;
         };
         StackRestore: {
             /** @description Old host's age secret key (contents of keys.txt) used to re-seal each stack's variables.age to this host's key. */
@@ -21585,6 +21630,52 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Stack"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    resetStackAppData: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The stack's name, as it was installed. */
+                name: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StackResetAppDataRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StackResetAppDataResult"];
                 };
             };
             /** @description Error */

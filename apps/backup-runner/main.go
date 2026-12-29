@@ -597,6 +597,8 @@ type outcome struct {
 	bytes  int64
 	err    string
 	note   string
+	// snapshotID is the restic snapshot this item made, when it made one.
+	snapshotID string
 	// preview is what a run would do; a preview's folders only.
 	preview *runfile.Preview
 	// summary is the refreshed per-server snapshot summary of a restic destination.
@@ -691,6 +693,7 @@ func (r *runner) end(i int, out outcome) {
 	r.track.do(func(st *runfile.State) {
 		it := &st.Items[i]
 		it.Result, it.Files, it.Bytes, it.Error = out.result, out.files, out.bytes, out.err
+		it.SnapshotID = out.snapshotID
 		it.Preview = out.preview
 		it.Summary = out.summary
 		if out.note != "" {

@@ -11,6 +11,7 @@
   import { hostRouteLinks, type HostRoute } from "#lib/routes.ts";
   import {
     logId,
+    operationWord,
     routeLinks,
     serviceVersion,
     servicesOf,
@@ -269,7 +270,7 @@
               <td class="px-3 py-2">
                 <div class="flex flex-wrap items-center gap-2">
                   {#if s.operation && !s.operation.finished_at}
-                    <Pill tone="running">{s.operation.kind[0]!.toUpperCase() + s.operation.kind.slice(1)}…</Pill>
+                    <Pill tone="running">{operationWord[s.operation.kind]}…</Pill>
                   {:else if s.invalid}
                     <Pill tone="bad">Invalid</Pill>
                   {:else if !s.running && s.app_data?.state === "waiting"}

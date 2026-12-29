@@ -9,6 +9,7 @@
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RenameStack from "#lib/components/RenameStack.svelte";
+  import ResetAppDataDialog from "#lib/components/ResetAppDataDialog.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import StackIconTip from "#lib/components/StackIconTip.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
@@ -63,6 +64,7 @@
   let removeError = $state("");
   let removing = $state(false);
   let renaming = $state(false);
+  let resetting = $state(false);
 
   const refresh = () => markStale(client);
   const path = () => ({ params: { path: { name } } });
@@ -112,11 +114,39 @@
     },
   });
 
-  /** The header overflow menu: Freeze when running, Rename, and Remove last. */
+  /** Why Reset App Data is unavailable for s now. */
+  function resetBlocked(s: Stack): string {
+    if (working) return "The stack is busy.";
+    if (s.frozen) return "Thaw the stack first.";
+    if (s.app_data?.state !== "ready") return "The stack's app data is unavailable.";
+    return "";
+  }
+
+  function resetTitle(s: Stack): string | undefined {
+    const blocked = resetBlocked(s);
+    if (blocked) return blocked;
+    if (s.reset_app_data && s.reset_app_data.folders.length === 0) {
+      return "No data folders declared. Browse Stack Directories instead.";
+    }
+    return undefined;
+  }
+
+  /** The header overflow menu: Freeze when running, Rename, Reset App Data, and Remove last. */
   function menu(s: Stack) {
     return [
       ...(s.running && !s.frozen ? [{ label: "Freeze", disabled: working, onSelect: () => freeze.mutate() }] : []),
       { label: "Rename Stack", onSelect: () => (renaming = true) },
+      ...(s.generation > 0 && !s.invalid && s.reset_app_data
+        ? [
+            {
+              label: "Reset App Data",
+              danger: true,
+              disabled: working || s.frozen || s.app_data?.state !== "ready",
+              title: resetTitle(s),
+              onSelect: () => (resetting = true),
+            },
+          ]
+        : []),
       {
         label: "Remove Stack",
         danger: true,
@@ -296,4 +326,5 @@
   </Modal>
 
   {#if renaming}<RenameStack stack={s} onClose={() => (renaming = false)} />{/if}
+  {#if resetting}<ResetAppDataDialog stack={s} onClose={() => (resetting = false)} />{/if}
 {/if}

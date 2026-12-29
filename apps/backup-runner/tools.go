@@ -485,9 +485,10 @@ type resticLine struct {
 	BytesRestored int64 `json:"bytes_restored"`
 
 	// summary
-	FilesNew     int64 `json:"files_new"`
-	FilesChanged int64 `json:"files_changed"`
-	DataAdded    int64 `json:"data_added"`
+	FilesNew     int64  `json:"files_new"`
+	FilesChanged int64  `json:"files_changed"`
+	DataAdded    int64  `json:"data_added"`
+	SnapshotID   string `json:"snapshot_id"`
 
 	// error, exit_error
 	Message string `json:"message"`
@@ -692,7 +693,7 @@ func (t *resticTool) runBackup(ctx context.Context, dir, label string, args []st
 	code, last, err := t.run(ctx, dir, args, func(m resticLine) {
 		if m.MessageType == "summary" {
 			mu.Lock()
-			out.files, out.bytes = m.FilesNew+m.FilesChanged, m.DataAdded
+			out.files, out.bytes, out.snapshotID = m.FilesNew+m.FilesChanged, m.DataAdded, m.SnapshotID
 			mu.Unlock()
 			return
 		}

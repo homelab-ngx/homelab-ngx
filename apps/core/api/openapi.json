@@ -10484,6 +10484,10 @@
             ],
             "type": "string"
           },
+          "reset_app_data": {
+            "$ref": "#/components/schemas/StackResetAppData",
+            "description": "What Reset App Data would clear on this installed stack and the backup destination a snapshot would use."
+          },
           "restart_needed": {
             "description": "What the stack was booted with differs from what it would get now: a variable's value, a route address, a path, or the API token changed since. Services read them only when they start, so restarting the stack applies them; nothing restarts on its own.",
             "type": "boolean"
@@ -12691,7 +12695,8 @@
               "update",
               "rollback",
               "restore",
-              "previous_copy"
+              "previous_copy",
+              "reset_app_data"
             ],
             "type": "string"
           },
@@ -12855,6 +12860,82 @@
           "created_at",
           "size_bytes",
           "path"
+        ],
+        "type": "object"
+      },
+      "StackResetAppData": {
+        "additionalProperties": false,
+        "properties": {
+          "backup_destination": {
+            "description": "The ready restic backup destination a snapshot is taken to; absent when none is configured.",
+            "type": "string"
+          },
+          "folders": {
+            "description": "The manifest's declared data directories, resolved to their host paths.",
+            "items": {
+              "$ref": "#/components/schemas/StackResetFolder"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "folders"
+        ],
+        "type": "object"
+      },
+      "StackResetAppDataRequest": {
+        "additionalProperties": false,
+        "properties": {
+          "backup": {
+            "description": "Take a backup snapshot of the stack's declared data directories first.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "StackResetAppDataResult": {
+        "additionalProperties": false,
+        "properties": {
+          "cleared_paths": {
+            "description": "Host directories whose contents were cleared.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "snapshot_id": {
+            "description": "The backup snapshot taken first, when one was requested.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "cleared_paths"
+        ],
+        "type": "object"
+      },
+      "StackResetFolder": {
+        "additionalProperties": false,
+        "properties": {
+          "error": {
+            "description": "Why the host directory could not be resolved; empty when it could.",
+            "type": "string"
+          },
+          "key": {
+            "description": "The folder's key within the stack: its declared path or path variable name.",
+            "type": "string"
+          },
+          "label": {
+            "description": "The manifest's name for the folder.",
+            "type": "string"
+          },
+          "path": {
+            "description": "The host directory holding the folder, when resolved.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "key",
+          "label"
         ],
         "type": "object"
       },
@@ -37646,6 +37727,86 @@
           }
         },
         "summary": "Swap the stack's active state directory with its previous copy (\u003cname\u003e.old), stopping and restarting the stack if it is running.",
+        "tags": [
+          "stacks"
+        ]
+      }
+    },
+    "/stacks/{name}/reset-app-data": {
+      "post": {
+        "operationId": "resetStackAppData",
+        "parameters": [
+          {
+            "description": "The stack's name, as it was installed.",
+            "in": "path",
+            "name": "name",
+            "required": true,
+            "schema": {
+              "description": "The stack's name, as it was installed.",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackResetAppDataRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StackResetAppDataResult"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "default": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "description": "RFC 9457 problem details. `code` is the machine-readable reason; extension members may follow.",
+                  "properties": {
+                    "code": {
+                      "type": "string"
+                    },
+                    "detail": {
+                      "type": "string"
+                    },
+                    "instance": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "format": "int32",
+                      "type": "integer"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "type": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "type",
+                    "title",
+                    "status"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Error"
+          }
+        },
+        "summary": "Reset a stack's app data: take an optional backup snapshot, stop the stack, clear the contents of the manifest's data directories and start the stack again. Refused with busy while an operation runs, and with no_data_folders when the manifest declares none.",
         "tags": [
           "stacks"
         ]

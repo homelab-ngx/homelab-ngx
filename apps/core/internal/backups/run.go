@@ -79,12 +79,18 @@ func (s *Service) buildPlan(ctx context.Context, b store.Backup) (*plan, error) 
 	if err != nil {
 		return nil, err
 	}
-	if len(targets) == 0 {
-		return nil, fmt.Errorf("%w: %s has no destination", ErrNotReady, b.Name)
-	}
 	sources, err := s.q.ListBackupSourcesOf(ctx, b.ID)
 	if err != nil {
 		return nil, err
+	}
+	return s.buildPlanFor(ctx, b, targets, sources)
+}
+
+// buildPlanFor is buildPlan for a caller with the backup's targets and sources
+// already in hand, such as a one-off stack snapshot.
+func (s *Service) buildPlanFor(ctx context.Context, b store.Backup, targets []store.BackupTarget, sources []store.BackupSource) (*plan, error) {
+	if len(targets) == 0 {
+		return nil, fmt.Errorf("%w: %s has no destination", ErrNotReady, b.Name)
 	}
 	if len(sources) == 0 {
 		return nil, fmt.Errorf("%w: %s has nothing to back up", ErrNotReady, b.Name)
@@ -1034,7 +1040,20 @@ func (s *Service) adoptRunning(ctx context.Context) {
 	}
 	for _, e := range ents {
 		if !live[e.Name()] {
+			if id, ok := snapshotRunIDFromName(e.Name()); ok && s.snapshotUnitActive(ctx, id) {
+				continue
+			}
 			_ = os.RemoveAll(filepath.Join(s.cfg.RunDir, e.Name()))
+		}
+	}
+	if ents, err := os.ReadDir(s.cfg.StateDir); err == nil {
+		for _, e := range ents {
+			if !strings.HasSuffix(e.Name(), ".json") {
+				continue
+			}
+			if id, ok := snapshotRunIDFromName(e.Name()); ok && !s.snapshotUnitActive(ctx, id) {
+				_ = os.Remove(filepath.Join(s.cfg.StateDir, e.Name()))
+			}
 		}
 	}
 }

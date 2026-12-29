@@ -30,6 +30,20 @@ export const stepWord: Record<StackStep, string> = {
   health: "Health Check",
 };
 
+type OperationKind = Schema<"StackOperation">["kind"];
+
+/** The word for an operation's busy pill. */
+export const operationWord: Record<OperationKind, string> = {
+  start: "Starting",
+  stop: "Stopping",
+  restart: "Restarting",
+  update: "Updating",
+  rollback: "Rolling Back",
+  restore: "Restoring",
+  previous_copy: "Previous Copy",
+  reset_app_data: "Resetting App Data",
+};
+
 /**
  * An operation's steps in words, and which one it is on: the index of the
  * step running or failed, or their count once it has ended well.

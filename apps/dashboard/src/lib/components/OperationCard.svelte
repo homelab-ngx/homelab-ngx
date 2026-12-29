@@ -35,6 +35,7 @@
           rollback: "Rolling Back",
           restore: "Restoring",
           previous_copy: "Updating Previous Copy of",
+          reset_app_data: "Resetting App Data of",
         }
       : {
           start: installing ? "Install of" : "Start of",
@@ -44,6 +45,7 @@
           rollback: "Rollback of",
           restore: "Restore of",
           previous_copy: "Previous Copy Change on",
+          reset_app_data: "App Data Reset of",
         })[op.kind] +
       ` ${stackTitle(stack)}` +
       (op.kind === "update" && stack.approved ? ` to ${shortRev(stack.approved.rev)}` : ""),
@@ -109,7 +111,7 @@
   <div class="flex flex-wrap items-center justify-between gap-2">
     <h3 class="font-semibold">{title}</h3>
     {#if running}
-      <span class="text-xs text-muted tabular-nums" aria-live="off">{op.step ? stepWord[op.step] : "Starting"} · {duration(op.started_at, op.finished_at, now)}</span>
+      <span class="text-xs text-muted tabular-nums" aria-live="off">{op.step ? stepWord[op.step] : op.kind === "reset_app_data" ? op.phase : "Starting"} · {duration(op.started_at, op.finished_at, now)}</span>
     {:else if op.error}
       <Pill tone="bad">Failed</Pill>
     {:else}

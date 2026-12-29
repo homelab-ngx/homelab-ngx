@@ -30,6 +30,9 @@ type Stack struct {
 	// PreviousCopy The old state directory (<name>.old) kept after a backup restore, until removed.
 	PreviousCopy *StackPreviousCopy `json:"previous_copy,omitempty" doc:"The old state directory kept beside the stack's state after a backup restore, until removed or swapped back."`
 
+	// ResetAppData What Reset App Data would clear and where its snapshot goes.
+	ResetAppData *StackResetAppData `json:"reset_app_data,omitempty" doc:"What Reset App Data would clear on this installed stack and the backup destination a snapshot would use."`
+
 	// Autostart The stack starts after the host boots.
 	Autostart bool `json:"autostart" doc:"The stack starts after the host boots. Off, it stays stopped until it is started. A new stack has it off until its first approval turns it on, and a stack with no approved commit never starts at boot. A restart of the daemon alone changes nothing."`
 
@@ -863,7 +866,7 @@ type StackOperation struct {
 	// FinishedAt Absent while it runs.
 	FinishedAt *time.Time         `json:"finished_at,omitempty" doc:"Absent while it runs."`
 	JobId      *int64             `json:"job_id,omitempty" doc:"Durable job identifier when tracked in Jobs."`
-	Kind       StackOperationKind `json:"kind" enum:"start,stop,restart,update,rollback,restore,previous_copy"`
+	Kind       StackOperationKind `json:"kind" enum:"start,stop,restart,update,rollback,restore,previous_copy,reset_app_data"`
 
 	// Nix What builds the stack. Absent when the operation has built nothing.
 	Nix *StackOperationNix `json:"nix,omitempty" doc:"Client and CPU quota for a stack build. Absent before a build starts."`
@@ -957,6 +960,34 @@ type StackAppData struct {
 	MountPath string            `json:"mount_path,omitempty" doc:"Mount path of the array holding the stack's state, or waited on."`
 }
 
+// StackResetAppData reports what Reset App Data clears on a stack and where a
+// backup snapshot would be taken.
+type StackResetAppData struct {
+	// Folders The manifest's declared data directories, resolved to the host.
+	Folders []StackResetFolder `json:"folders" doc:"The manifest's declared data directories, resolved to their host paths."`
+	// BackupDestination The ready restic destination a snapshot uses; empty when none is configured.
+	BackupDestination string `json:"backup_destination,omitempty" doc:"The ready restic backup destination a snapshot is taken to; absent when none is configured."`
+}
+
+// StackResetFolder is one manifest data directory resolved for Reset App Data.
+type StackResetFolder struct {
+	Key   string `json:"key" doc:"The folder's key within the stack: its declared path or path variable name."`
+	Label string `json:"label" doc:"The manifest's name for the folder."`
+	Path  string `json:"path,omitempty" doc:"The host directory holding the folder, when resolved."`
+	Error string `json:"error,omitempty" doc:"Why the host directory could not be resolved; empty when it could."`
+}
+
+// StackResetAppDataRequest is the body of resetStackAppData.
+type StackResetAppDataRequest struct {
+	Backup bool `json:"backup,omitempty" doc:"Take a backup snapshot of the stack's declared data directories first."`
+}
+
+// StackResetAppDataResult is what resetStackAppData cleared.
+type StackResetAppDataResult struct {
+	ClearedPaths []string `json:"cleared_paths" doc:"Host directories whose contents were cleared."`
+	SnapshotId   string   `json:"snapshot_id,omitempty" doc:"The backup snapshot taken first, when one was requested."`
+}
+
 // StackPreviousCopy describes the previous state copy (<name>.old) kept beside
 // a stack's state directory after a backup restore until removed or swapped back.
 type StackPreviousCopy struct {
@@ -989,6 +1020,7 @@ type StackOperationKind string
 // Values of StackOperationKind.
 const (
 	StackOperationKindPreviousCopy StackOperationKind = "previous_copy"
+	StackOperationKindResetAppData StackOperationKind = "reset_app_data"
 	StackOperationKindRestart      StackOperationKind = "restart"
 	StackOperationKindRestore      StackOperationKind = "restore"
 	StackOperationKindRollback     StackOperationKind = "rollback"

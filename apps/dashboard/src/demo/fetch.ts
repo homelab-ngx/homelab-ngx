@@ -1207,6 +1207,19 @@ const posts: Acts<"post"> = {
     status: 202,
     body: restart(h, c.path.name!),
   }),
+  "/stacks/{name}/reset-app-data": (h, c) => {
+    const s = stackOf(h, c.path.name!);
+    const folders = s.reset_app_data?.folders ?? [];
+    if (!folders.length) {
+      throw new DemoProblem(409, "no_data_folders", `stack "${s.name}" declares no data folders; use Browse Stack Directories to manage its files`);
+    }
+    const cleared = folders.flatMap((f) => (f.path ? [f.path] : []));
+    const snapshot = c.body.backup && s.reset_app_data?.backup_destination ? "abcdef1234567890" : "";
+    return {
+      status: 200,
+      body: { cleared_paths: cleared, ...(snapshot ? { snapshot_id: snapshot } : {}) },
+    };
+  },
   "/stacks/{name}/freeze": (h, c) => ({
     status: 200,
     body: freezeThaw(h, c.path.name!, true),

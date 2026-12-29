@@ -132,6 +132,13 @@ const baseStack = (overrides: Partial<Stack> = {}): Stack =>
     variables_ready: true,
     usage: { cpu_percent: 4.2, memory_bytes: 2_400_000_000 },
     app_data: { state: "ready", path: "/cache/photos", on_system: false, array: "Cache" },
+    reset_app_data: {
+      folders: [
+        { key: "/var/lib/photos", label: "Photos", path: "/cache/photos/root/var/lib/photos" },
+        { key: "/var/backup/photos", label: "Backups", path: "/cache/photos/root/var/backup/photos" },
+      ],
+      backup_destination: "Offsite",
+    },
     ...overrides,
   }) as unknown as Stack;
 
@@ -417,7 +424,7 @@ describe("Stack detail (Version A)", () => {
     // Open header overflow menu
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Photos" }), { key: "Enter" });
     const menuItems = await screen.findAllByRole("menuitem");
-    expect(menuItems.map((m) => m.textContent?.trim())).toEqual(["Freeze", "Rename Stack", "Remove Stack"]);
+    expect(menuItems.map((m) => m.textContent?.trim())).toEqual(["Freeze", "Rename Stack", "Reset App Data", "Remove Stack"]);
 
     await fireEvent.click(menuItems[0]!);
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/stacks/{name}/freeze", { params: { path: { name: "photos" } } }));

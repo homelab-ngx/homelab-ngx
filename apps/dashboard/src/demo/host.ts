@@ -493,6 +493,13 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
     rev: rev(s.name),
     url: `https://git.home.example/stacks/${s.name}`,
   };
+  const resetFolders = (s.manifest.backup?.folders ?? []).map((f, idx) => {
+    const key = f.variable ?? f.path ?? `folder-${idx}`;
+    let path = "";
+    if (f.path) path = `/cache/appdata/${s.name}/root${f.path}`;
+    else if (f.variable) path = s.variables?.find((v) => v.name === f.variable)?.value ?? "";
+    return { key, label: f.label, ...(path ? { path } : {}) };
+  });
   return {
     name: s.name,
     label: s.label,
@@ -502,6 +509,7 @@ function seedStack(s: StackSeed, i: number, now: number): Stack {
       array: "App data",
       mount_path: "/cache",
     },
+    reset_app_data: { folders: resetFolders, backup_destination: "Offsite" },
     // Replaced in newHost by a value read from the stack and its services.
     health: { state: "stopped", active: 0, total: 0, failed: [] },
     address: `10.88.${i + 1}.2`,
