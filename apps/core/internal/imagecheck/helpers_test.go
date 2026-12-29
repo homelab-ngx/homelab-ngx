@@ -4311,8 +4311,9 @@ func (s *S) ietsStacks(since string) {
 	if c := find(u, "changes", "name", "hello"); sAt(c, "kind") != "added" || sAt(c, "to") == "" {
 		s.die("the update that adds hello lists %s", compact(at(u, "changes")))
 	}
-	// systemd logs the command of each scope in nix-eval.slice.
-	started := s.out(`journalctl -q -o cat _PID=1 --since=@` + since + ` | grep -E '^Started run-.*\.scope - \[systemd-run\] '`)
+	// systemd logs the command of each scope in nix-eval.slice. Newer systemd
+	// names the scope unit, older ones only [systemd-run].
+	started := s.out(`journalctl -q -o cat _PID=1 --since=@` + since + ` | grep -E '^Started (run-.*\.scope - )?\[systemd-run\] '`)
 	if direct := regexp.MustCompile(`(?m)^.*\[systemd-run\] \S*/nix(-[a-z-]+)? .*$`).FindString(started); direct != "" {
 		s.die("the daemon ran Nix itself: %s", direct)
 	}
