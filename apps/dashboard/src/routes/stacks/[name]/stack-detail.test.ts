@@ -347,11 +347,13 @@ describe("Stack detail (Version A)", () => {
     expect(within(logsHeader).getByText("Definition and app")).toBeTruthy();
   });
 
-  it("names each app in the update band and sets its row apart from the others", () => {
+  it("lists the apps first in the update band, by name, and sets their rows apart from the others", () => {
     setup(
       baseStack({
-        update_state: "commits_available",
-        update_reasons: ["app"],
+        update_state: "needs_approval",
+        update_reasons: ["definition", "app"],
+        new_grants: [{ key: "port:9696/tcp", kind: "port", subject: "9696/tcp", fields: [] }],
+        new_services: [{ unit: "prowlarr.service" }] as Stack["new_services"],
         app_updates: [
           { package: "config.services.prowlarr.package", from: "2.0.5", to: "2.1.0" },
           { package: "config.services.sabnzbd.package", from: "4.5.3", to: "4.5.5" },
@@ -361,11 +363,21 @@ describe("Stack detail (Version A)", () => {
       }),
       { showOverview: true },
     );
-    const band = screen.getByRole("heading", { level: 2, name: "App Update" }).closest("section")!;
+    const band = screen.getByRole("heading", { level: 2, name: "Definition and App Update" }).closest("section")!;
     expect(band.textContent).not.toContain("config.services");
-    expect(within(band).getAllByText("sabnzbd")).toHaveLength(2);
+    expect([...band.querySelectorAll("dt")].map((dt) => dt.textContent)).toEqual([
+      "prowlarr",
+      "sabnzbd",
+      "sabnzbd",
+      "Definition",
+      "Access",
+      "New Grants",
+      "New Services",
+      "Packages",
+      "Channel",
+    ]);
 
-    const app = within(band).getByText("prowlarr");
+    const app = band.querySelector("dt")!;
     expect(app.classList.contains("label")).toBe(true);
     expect(app.nextElementSibling?.textContent).toBe("2.0.5 → 2.1.0");
     const channel = within(band).getByText("Channel");

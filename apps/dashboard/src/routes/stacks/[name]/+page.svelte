@@ -216,6 +216,10 @@
           <div class="min-w-48 flex-1">
             <h2 id="update-h" class="text-base md:text-lg font-semibold tracking-tight text-fg">{BANNER_HEADING[banner.kind]}</h2>
             <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs tabular-nums">
+              {#each banner.apps as a (a.package)}
+                <dt class="label self-baseline font-semibold text-fg">{a.name}</dt>
+                <dd class="min-w-0 font-semibold text-fg">{a.from} → {a.to}</dd>
+              {/each}
               {#if banner.definition}
                 {@const def = banner.definition}
                 <dt class="label self-baseline">Definition</dt>
@@ -235,10 +239,6 @@
                   {s.new_services.map((svc) => serviceDisplayName(svc, s.name)).join(", ")}
                 </dd>
               {/if}
-              {#each banner.apps as a (a.package)}
-                <dt class="label self-baseline font-semibold text-fg">{a.name}</dt>
-                <dd class="min-w-0 font-semibold text-fg">{a.from} → {a.to}</dd>
-              {/each}
               {#if banner.packages}
                 {@const pkg = banner.packages}
                 <dt class="label self-baseline">Packages</dt>
