@@ -41,7 +41,7 @@ type OwnNixpkgs struct {
 	path []string
 }
 
-// flakeLock is the lock of a flake as nix flake metadata prints it.
+// flakeLock is the lock of a flake as nix flake lock writes it.
 type flakeLock struct {
 	Root  string `json:"root"`
 	Nodes map[string]struct {
@@ -139,38 +139,30 @@ func (l flakeLock) stackRev() string {
 	return l.Nodes[l.node(l.Nodes[l.Root].Inputs["stack"])].Locked.Rev
 }
 
-// wrapperLock locks the wrapper flake written for a stack's last build,
-// without writing the lock.
-func (s *Service) wrapperLock(ctx context.Context, name, sshKey string) (flakeLock, error) {
-	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
-	defer cancel()
-	res, err := s.r.Run(ctx, cmdrunner.Cmd{
-		Module: "stacks", Name: "nix", Env: s.nixEnvFor(sshKey),
-		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"flake", "metadata", "--json", "--no-write-lock-file", "--", "path:" + filepath.Join(s.host.BuildsDir, name)},
-	})
+// wrapperLock reads the exact inputs used by the build.
+func wrapperLock(dir string) (flakeLock, error) {
+	raw, err := os.ReadFile(filepath.Join(dir, lockFile))
 	if err != nil {
 		return flakeLock{}, err
 	}
-	var meta struct {
-		Locks flakeLock `json:"locks"`
-	}
-	if err := json.Unmarshal([]byte(res.Stdout), &meta); err != nil {
+	var l flakeLock
+	if err := json.Unmarshal(raw, &l); err != nil {
 		return flakeLock{}, err
 	}
-	return meta.Locks, nil
+	return l, nil
 }
 
 // recordOwnNixpkgs stores, with a generation just built, the inputs that
 // bring a nixpkgs of their own. A lock that cannot be read leaves it
 // unknown: the build stands either way.
 func (s *Service) recordOwnNixpkgs(ctx context.Context, g store.StackGeneration, sshKey string) {
-	l, err := s.wrapperLock(ctx, g.Stack, sshKey)
+	dir := filepath.Join(s.host.BuildsDir, g.Stack)
+	l, err := wrapperLock(dir)
 	if err != nil {
 		s.log.Warn("stack inputs not read for their nixpkgs", "stack", g.Stack, "error", err)
 		return
 	}
-	s.storeOwnNixpkgs(ctx, g, sshKey, l)
+	s.storeOwnNixpkgs(ctx, g, dir, sshKey, l)
 }
 
 // releaseRE is a NixOS release number.
@@ -245,7 +237,7 @@ type flakeArchive struct {
 
 // readVersions fills in the NixOS release of each nixpkgs from its source
 // in the store, which the build fetched. One that cannot be read stays "".
-func (s *Service) readVersions(ctx context.Context, name, sshKey string, own []OwnNixpkgs) {
+func (s *Service) readVersions(ctx context.Context, dir, sshKey string, own []OwnNixpkgs) {
 	if len(own) == 0 {
 		return
 	}
@@ -254,7 +246,7 @@ func (s *Service) readVersions(ctx context.Context, name, sshKey string, own []O
 	res, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "nix", Env: s.nixEnvFor(sshKey),
 		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"flake", "archive", "--json", "--no-write-lock-file", "--", "path:" + filepath.Join(s.host.BuildsDir, name)},
+			"flake", "archive", "--json", "--", "path:" + dir},
 	})
 	var root flakeArchive
 	if err != nil || json.Unmarshal([]byte(res.Stdout), &root) != nil {
@@ -274,16 +266,28 @@ func (s *Service) readVersions(ctx context.Context, name, sshKey string, own []O
 	}
 }
 
-func (s *Service) storeOwnNixpkgs(ctx context.Context, g store.StackGeneration, sshKey string, l flakeLock) {
+func (s *Service) storeOwnNixpkgs(ctx context.Context, g store.StackGeneration, dir, sshKey string, l flakeLock) {
 	own := l.ownNixpkgs(g.NixpkgsRev)
-	s.readVersions(ctx, g.Stack, sshKey, own)
+	s.readVersions(ctx, dir, sshKey, own)
 	for i := range own {
 		own[i].Release = s.releaseOf(ctx, own[i].Rev, own[i].Version)
 	}
 	raw, _ := json.Marshal(own)
-	if err := s.st.Queries().SetStackGenerationOwnNixpkgs(ctx, store.SetStackGenerationOwnNixpkgsParams{
-		Stack: g.Stack, ID: g.ID, OwnNixpkgs: string(raw),
-	}); err != nil {
+	// A concurrent build can reuse a generation ID while backfill fetches
+	// inputs. Check both commits in the same transaction as the write.
+	err := s.st.Tx(ctx, func(q *store.Queries) error {
+		current, err := q.GetStackGeneration(ctx, store.GetStackGenerationParams{Stack: g.Stack, ID: g.ID})
+		if err != nil {
+			return err
+		}
+		if current.Rev != g.Rev || current.NixpkgsRev != g.NixpkgsRev {
+			return fmt.Errorf("generation %d now uses different inputs", g.ID)
+		}
+		return q.SetStackGenerationOwnNixpkgs(ctx, store.SetStackGenerationOwnNixpkgsParams{
+			Stack: g.Stack, ID: g.ID, OwnNixpkgs: string(raw),
+		})
+	})
+	if err != nil {
 		s.log.Warn("stack inputs' nixpkgs not stored", "stack", g.Stack, "error", err)
 		return
 	}
@@ -312,12 +316,40 @@ func (s *Service) backfillOwnNixpkgs(ctx context.Context) {
 		if err != nil || g.OwnNixpkgs != "" || g.NixpkgsRev == "" {
 			continue
 		}
-		l, err := s.wrapperLock(ctx, r.Name, r.SshKey)
-		if err != nil || l.stackRev() != g.Rev || l.Nodes[l.node(l.Nodes[l.Root].Inputs["nixpkgs"])].Locked.Rev != g.NixpkgsRev {
-			continue
-		}
-		s.storeOwnNixpkgs(ctx, g, r.SshKey, l)
+		s.backfillGeneration(ctx, g, r.SshKey)
 	}
+}
+
+// Startup recovery can start a build while backfill runs. Lock a copy so
+// older wrappers without flake.lock can be inspected without writing to
+// the build directory. Keep any existing pins when copying a newer wrapper.
+func (s *Service) backfillGeneration(ctx context.Context, g store.StackGeneration, sshKey string) {
+	ctx, cancel := context.WithTimeout(ctx, appEvalTimeout)
+	defer cancel()
+	src := filepath.Join(s.host.BuildsDir, g.Stack)
+	flake, err := os.ReadFile(filepath.Join(src, FlakeFile))
+	if err != nil {
+		return
+	}
+	files := map[string]string{FlakeFile: string(flake), BaseModuleFile: BaseModule}
+	if lock, err := os.ReadFile(filepath.Join(src, lockFile)); err == nil {
+		files[lockFile] = string(lock)
+	} else if !os.IsNotExist(err) {
+		return
+	}
+	dir, err := os.MkdirTemp("", "homelab-stack-inputs-")
+	if err != nil {
+		return
+	}
+	defer os.RemoveAll(dir)
+	if err := writeLockedFlake(ctx, s.r, dir, files, s.nixEnvFor(sshKey)); err != nil {
+		return
+	}
+	l, err := wrapperLock(dir)
+	if err != nil || l.stackRev() != g.Rev || l.Nodes[l.node(l.Nodes[l.Root].Inputs["nixpkgs"])].Locked.Rev != g.NixpkgsRev {
+		return
+	}
+	s.storeOwnNixpkgs(ctx, g, dir, sshKey, l)
 }
 
 // ownNixpkgsView is a generation's stored list for the API; nil when there

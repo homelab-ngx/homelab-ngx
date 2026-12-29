@@ -476,11 +476,12 @@ func TestEvalStackVersionsReadsTheStacksOwnSystem(t *testing.T) {
 		t.Errorf("versions = %v", got)
 	}
 	calls := f.CallsMatching("nix")
-	if len(calls) != 1 {
+	dir := filepath.Join(svc.host.BuildsDir, ".versions", "immich")
+	wantLock := []string{"--extra-experimental-features", "nix-command flakes", "flake", "lock", "path:" + dir}
+	if len(calls) != 2 || !slices.Equal(calls[0].Args, wantLock) || slices.Contains(calls[1].Args, "--no-write-lock-file") {
 		t.Fatalf("calls = %+v", calls)
 	}
-	args := strings.Join(calls[0].Args, " ")
-	dir := filepath.Join(svc.host.BuildsDir, ".versions", "immich")
+	args := strings.Join(calls[1].Args, " ")
 	for _, want := range []string{" eval --json ", "allow-import-from-derivation false", "path:" + dir + "#nixosConfigurations.stack",
 		`fromConfig = builtins.head names == "config"`, `[ "immich" "config.services.immich.package" ]`} {
 		if !strings.Contains(args, want) {

@@ -88,7 +88,8 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 	if b.Gate != nil {
 		defer b.Gate.hold()()
 	}
-	f, err := prefetchWithEnv(ctx, b.Runner, b.Ref, nixEnv(b.GitHubTokenFiles), nil)
+	env := nixEnv(b.GitHubTokenFiles)
+	f, err := prefetchWithEnv(ctx, b.Runner, b.Ref, env, nil)
 	if err != nil {
 		return "", fmt.Errorf("copying the files: %w", err)
 	}
@@ -146,18 +147,18 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 		Name: name, NixpkgsRev: rev, TimeZone: b.TimeZone, Host: host,
 		Ref: storeRef(f.StorePath, f.Hash, stackDir),
 	}
-	if err := w.Write(dir); err != nil {
-		return "", err
-	}
 	if b.OnStart != nil {
 		b.OnStart(name, spec, rev)
+	}
+	if err := w.Write(ctx, b.Runner, dir, env); err != nil {
+		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
 	res, err := b.Runner.Run(ctx, cmdrunner.Cmd{
-		Module: "stacks", Name: "nix",
+		Module: "stacks", Name: "nix", Env: env,
 		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"build", "--no-link", "--print-out-paths", "--print-build-logs", "--no-write-lock-file",
+			"build", "--no-link", "--print-out-paths", "--print-build-logs",
 			"--", "path:" + dir + "#" + WrapperSystem},
 		OnLine: func(stream, line string) {
 			if b.OnLine != nil && stream != "stdout" {

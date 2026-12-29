@@ -468,15 +468,11 @@ func (s *Service) nixBuildBase(ctx context.Context, rev string) ([]string, error
 		return nil, err
 	}
 	dir := filepath.Join(s.host.BuildsDir, ".base")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	env := nixEnv(s.host.GitHubTokenFiles)
+	files := map[string]string{FlakeFile: flake, BaseModuleFile: BaseModule}
+	if err := writeLockedFlake(ctx, s.r, dir, files, env); err != nil {
 		return nil, err
 	}
-	for name, content := range map[string]string{"flake.nix": flake, BaseModuleFile: BaseModule} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
-			return nil, err
-		}
-	}
-	env := nixEnv(s.host.GitHubTokenFiles)
 	run := func(timeout time.Duration, name string, args ...string) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, timeout)
 		defer cancel()
@@ -485,7 +481,7 @@ func (s *Service) nixBuildBase(ctx context.Context, rev string) ([]string, error
 	}
 	// The link keeps the system until its roots are written (prepareBase).
 	out, err := run(buildTimeout, "nix", "--extra-experimental-features", "nix-command flakes",
-		"build", "--out-link", s.baseLink(), "--print-out-paths", "--no-write-lock-file", "--", "path:"+dir+"#"+BaseSystem)
+		"build", "--out-link", s.baseLink(), "--print-out-paths", "--", "path:"+dir+"#"+BaseSystem)
 	if err != nil {
 		return nil, fmt.Errorf("building: %w", err)
 	}

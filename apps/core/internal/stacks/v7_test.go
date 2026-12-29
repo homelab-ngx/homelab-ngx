@@ -46,6 +46,11 @@ func newV7Runtime(t *testing.T) (*Service, *fakeSource, *fakeHost) {
 func TestV7BuildsTheModuleOnTheBase(t *testing.T) {
 	t.Parallel()
 	svc, _, h := newV7Runtime(t)
+	token := filepath.Join(t.TempDir(), "token")
+	if err := os.WriteFile(token, []byte("test-token"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	svc.host.GitHubTokenFiles = []string{token}
 	unstable := fakeNixpkgs("nixos-unstable")
 	s := finished(t, svc, svc.Start)
 
@@ -55,8 +60,12 @@ func TestV7BuildsTheModuleOnTheBase(t *testing.T) {
 	}
 	args := builds[0].Args
 	dir := filepath.Join(svc.host.BuildsDir, "immich")
-	if args[len(args)-1] != "path:"+dir+"#"+WrapperSystem || !slices.Contains(args, "--no-write-lock-file") {
+	if args[len(args)-1] != "path:"+dir+"#"+WrapperSystem || slices.Contains(args, "--no-write-lock-file") {
 		t.Errorf("built %v", args)
+	}
+	locks := h.CallsMatching("nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock", "path:"+dir)
+	if len(locks) != 1 || !slices.Contains(locks[0].Env, "NIX_CONFIG=access-tokens = github.com=test-token") || !slices.Equal(locks[0].Env, builds[0].Env) {
+		t.Errorf("lock calls = %+v", locks)
 	}
 	flake, err := os.ReadFile(filepath.Join(dir, "flake.nix"))
 	if err != nil {

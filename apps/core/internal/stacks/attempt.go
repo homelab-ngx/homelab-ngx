@@ -214,7 +214,7 @@ func (s *Service) logf(o *operation, format string, a ...any) {
 // When the memory profile lends the build tmpfs (scratch.go) the build's
 // scratch goes there. A build that runs out of room in it, or is killed,
 // is built once more in Nix's own build directory on disk.
-func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fragment string, extra ...string) (string, error) {
+func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fragment string) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
 	ref, err := s.buildRef(ctx, url)
@@ -228,13 +228,13 @@ func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fr
 	} else if why != "" {
 		s.logf(o, "build scratch on disk: %s", why)
 	}
-	out, err := s.runBuild(ctx, o, sshKey, ref+fragment, dir, extra)
+	out, err := s.runBuild(ctx, o, sshKey, ref+fragment, dir)
 	if dir == "" || err == nil || ctx.Err() != nil || !scratchFailed(err) {
 		return out, err
 	}
 	release()
 	s.logf(o, "the build failed in RAM (%v); building again on disk", err)
-	return s.runBuild(ctx, o, sshKey, ref+fragment, "", extra)
+	return s.runBuild(ctx, o, sshKey, ref+fragment, "")
 }
 
 // errScratchFull is a build that ran out of room or was killed: one the
@@ -276,13 +276,13 @@ func killed(err error) bool {
 
 // runBuild runs one nix build of target, with its scratch in buildDir
 // when that is not "".
-func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, buildDir string, extra []string) (string, error) {
+func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, buildDir string) (string, error) {
 	args := []string{"--extra-experimental-features", "nix-command flakes",
 		"build", "--no-link", "--print-out-paths", "--print-build-logs", "--log-format", "internal-json"}
 	if buildDir != "" {
 		args = append(args, "--option", "build-dir", buildDir)
 	}
-	args = append(append(args, extra...), "--", target)
+	args = append(args, "--", target)
 	nix := &nixLog{}
 	s.mu.Lock()
 	o.nix = nix

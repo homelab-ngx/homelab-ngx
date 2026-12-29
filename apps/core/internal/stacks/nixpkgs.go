@@ -158,10 +158,10 @@ func (s *Service) buildWrapped(ctx context.Context, o *operation, r store.Stack,
 	}
 	dir := filepath.Join(s.host.BuildsDir, r.Name)
 	w := Wrapper{Name: r.Name, Ref: ref, NixpkgsRev: nixpkgsRev, TimeZone: s.timeZone(), Host: host}
-	if err := w.Write(dir); err != nil {
+	if err := w.Write(ctx, s.r, dir, s.nixEnvFor(r.SshKey)); err != nil {
 		return "", "", fmt.Errorf("building: %w", err)
 	}
-	system, err = s.buildLogged(ctx, o, r.SshKey, "path:"+dir, "#"+WrapperSystem, "--no-write-lock-file")
+	system, err = s.buildLogged(ctx, o, r.SshKey, "path:"+dir, "#"+WrapperSystem)
 	if err != nil {
 		return "", ids, err
 	}

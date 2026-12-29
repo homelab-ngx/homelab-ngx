@@ -180,15 +180,16 @@ func (s *Service) evalStackVersions(ctx context.Context, r store.Stack, url, nix
 	}
 	dir := filepath.Join(s.host.BuildsDir, ".versions", r.Name)
 	w := Wrapper{Name: r.Name, Ref: ref, NixpkgsRev: nixpkgsRev, TimeZone: s.timeZone(), Host: host}
-	if err := w.Write(dir); err != nil {
+	env := s.nixEnvFor(r.SshKey)
+	if err := w.Write(ctx, s.r, dir, env); err != nil {
 		return nil, err
 	}
 	res, err := s.r.Run(ctx, cmdrunner.Cmd{
 		Module: "stacks", Name: "nix",
 		Args: []string{"--extra-experimental-features", "nix-command flakes",
-			"eval", "--json", "--no-write-lock-file", "--option", "allow-import-from-derivation", "false",
+			"eval", "--json", "--option", "allow-import-from-derivation", "false",
 			"--apply", versionsExpr(pkgs), "--", "path:" + dir + "#nixosConfigurations.stack"},
-		Env: s.nixEnvFor(r.SshKey),
+		Env: env,
 	})
 	if err != nil {
 		return nil, err

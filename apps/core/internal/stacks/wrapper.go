@@ -1,7 +1,9 @@
 package stacks
 
 import (
+	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -9,6 +11,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"homelab-ngx.com/core/internal/cmdrunner"
 )
 
 // BaseModule is the NixOS module every version 7 stack is built on.
@@ -153,12 +157,23 @@ func (w Wrapper) Files() (map[string]string, error) {
 	return map[string]string{"flake.nix": flake, BaseModuleFile: BaseModule}, nil
 }
 
-// Write puts the wrapper flake in dir, replacing what was there.
-func (w Wrapper) Write(dir string) error {
+// Write puts the wrapper and its lock in dir.
+func (w Wrapper) Write(ctx context.Context, r cmdrunner.Runner, dir string, env []string) error {
 	files, err := w.Files()
 	if err != nil {
 		return err
 	}
+	return writeLockedFlake(ctx, r, dir, files, env)
+}
+
+// lockFile is a flake's lock, beside its FlakeFile.
+const lockFile = "flake.lock"
+
+// writeLockedFlake writes files and their lock in dir.
+// Lock before the first build or evaluation. Reused directories may still
+// have the previous stack or nixpkgs revision in flake.lock. Let the client
+// reconcile the inputs and their follows edges with the new flake.nix.
+func writeLockedFlake(ctx context.Context, r cmdrunner.Runner, dir string, files map[string]string, env []string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
@@ -166,6 +181,30 @@ func (w Wrapper) Write(dir string) error {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o644); err != nil {
 			return err
 		}
+	}
+	// nix refuses a lock cut short by a crash or a full disk, and every later
+	// build with it.
+	lock := filepath.Join(dir, lockFile)
+	if raw, err := os.ReadFile(lock); err == nil && !json.Valid(raw) {
+		if err := os.Remove(lock); err != nil {
+			return err
+		}
+	}
+	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
+	defer cancel()
+	_, err := r.Run(ctx, cmdrunner.Cmd{
+		Module: "stacks", Name: "nix", Env: env,
+		Args: []string{"--extra-experimental-features", "nix-command flakes",
+			"flake", "lock", "path:" + dir},
+	})
+	// All of stderr but not the command: git and ssh say why a fetch failed
+	// before nix's own error.
+	var ce *cmdrunner.Error
+	if errors.As(err, &ce) && ce.Result.ExitCode > 0 {
+		return fmt.Errorf("locking flake inputs: %s", strings.TrimSpace(ce.Result.Stderr))
+	}
+	if err != nil {
+		return fmt.Errorf("locking flake inputs: %w", err)
 	}
 	return nil
 }
