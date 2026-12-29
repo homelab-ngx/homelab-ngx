@@ -1,7 +1,9 @@
 package stacks
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"os/exec"
 	"slices"
 	"strings"
@@ -45,6 +47,15 @@ func TestIetsBuildKeepsNoRootOfItsOwn(t *testing.T) {
 	}
 }
 
+func captureIetsLogs(t *testing.T) *bytes.Buffer {
+	t.Helper()
+	prev := slog.Default()
+	var buf bytes.Buffer
+	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return &buf
+}
+
 func TestIetsErrorsLeaveOutTheFallbackLine(t *testing.T) {
 	t.Parallel()
 	f := cmdrunnertest.NewFake()
@@ -52,6 +63,61 @@ func TestIetsErrorsLeaveOutTheFallbackLine(t *testing.T) {
 	_, err := runIets(context.Background(), f, ietsNix("flake", "prefetch"))
 	if err == nil || strings.Contains(err.Error(), "falling back") || !strings.Contains(err.Error(), "error: unable to download") {
 		t.Errorf("error = %v", err)
+	}
+}
+
+func TestIetsFailureLogsTheFallback(t *testing.T) {
+	buf := captureIetsLogs(t)
+	f := cmdrunnertest.NewFake()
+	f.On("iets", "nix").Fail("iets: falling back to nix: subcommand 'flake'\nerror: unable to download")
+	_, err := runIets(context.Background(), f, ietsNix("flake", "prefetch"))
+	if err == nil || !strings.Contains(err.Error(), "error: unable to download") {
+		t.Fatalf("error = %v", err)
+	}
+	logged := buf.String()
+	for _, want := range []string{`"level":"WARN"`, `iets fell back to Nix: nix flake prefetch`, `"reason":"subcommand 'flake'"`} {
+		if !strings.Contains(logged, want) {
+			t.Errorf("log does not contain %q: %s", want, logged)
+		}
+	}
+}
+
+func TestIetsSuccessLogsTheFallbackWithoutFailing(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		result cmdrunner.Result
+	}{
+		{"stderr", cmdrunner.Result{Stdout: `{"storePath":"/nix/store/x"}`,
+			Stderr: "iets: falling back to nix: subcommand 'flake'\nwarning: something else\n"}},
+		{"stdout", cmdrunner.Result{Stdout: "iets: falling back to nix: subcommand 'flake'\n{\"storePath\":\"/nix/store/x\"}\n"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			buf := captureIetsLogs(t)
+			f := cmdrunnertest.NewFake()
+			f.On("iets", "nix").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+				return tc.result, nil
+			})
+			res, err := runIets(context.Background(), f, ietsNix("flake", "prefetch", "--json"))
+			if err != nil {
+				t.Fatalf("successful fallback became an error: %v", err)
+			}
+			if strings.Contains(res.Stderr, "falling back") || strings.Contains(res.Stdout, "falling back") {
+				t.Errorf("result still has the fallback line: %+v", res)
+			}
+			if !strings.Contains(res.Stdout, `"storePath":"/nix/store/x"`) {
+				t.Errorf("result stdout = %q", res.Stdout)
+			}
+			if tc.name == "stderr" && !strings.Contains(res.Stderr, "warning: something else") {
+				t.Errorf("result stderr = %q", res.Stderr)
+			}
+			logged := buf.String()
+			if !strings.Contains(logged, `"level":"WARN"`) || !strings.Contains(logged, `iets fell back to Nix: nix flake prefetch`) {
+				t.Errorf("fallback not logged: %s", logged)
+			}
+			if strings.Count(logged, "iets fell back to Nix:") != 1 {
+				t.Errorf("fallback logged more than once: %s", logged)
+			}
+		})
 	}
 }
 
