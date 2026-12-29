@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # build.sh [--core] [VERSION]: the image (mkosi, Arch) and the core extension
-# (Nix) into image/out, named for systemd-sysupdate:
+# (core-extension.sh) into image/out, named for systemd-sysupdate:
 #   homelab_VERSION.raw                     the whole disk (installer, VM; not
 #                                           for an update, see below)
 #   homelab_VERSION.efi                     the UKI
@@ -58,8 +58,7 @@ if [ "$core_only" -eq 1 ]; then
   echo "core $version"
   mkdir -p "$out/core"
   rm -f "$out"/homelab_"$version".* "$out/core/homelab-core_$version.raw"
-  ext=$(nix --extra-experimental-features 'nix-command flakes' build --max-jobs "${HOMELAB_BUILD_JOBS:-auto}" \
-    --no-link --print-out-paths "$root#core-extension")
+  ext=$("$here/core-extension.sh")
   install -m644 "$ext/homelab-core.raw" "$out/core/homelab-core_$version.raw"
   (cd "$out/core" && LC_ALL=C sha256sum homelab-core_"$version".raw > SHA256SUMS)
   ls -l "$out/core"
@@ -147,11 +146,8 @@ $sudo mkdir -p "$mkcache/images" "$mkcache/packages"
 
 # The core extension first: the disk image is also the installer stick, and
 # its /var starts with the core (where sysupdate keeps it) and the marker
-# that starts the daemon in installer mode. HOMELAB_BUILD_JOBS limits Nix's
-# parallel builds: the host building its own update (the daemon sets 1) may
-# have little memory to spare.
-ext=$(nix --extra-experimental-features 'nix-command flakes' build --max-jobs "${HOMELAB_BUILD_JOBS:-auto}" \
-  --no-link --print-out-paths "$root#core-extension")
+# that starts the daemon in installer mode.
+ext=$("$here/core-extension.sh")
 install -m644 "$ext/homelab-core.raw" "$out/core/homelab-core_$version.raw"
 tree=$out/var-tree
 $sudo rm -rf "$tree"

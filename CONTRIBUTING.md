@@ -57,6 +57,11 @@ x86_64 Linux and on Apple silicon Macs; the image builds only on Linux.
 Live Extension installs it as `/usr/bin/iets`, one static binary. For what it
 does not do itself, it runs the Nix from the OS Image.
 
+It also builds the Live Extension: `make core`, `make image` and a host that
+builds its own update all run `image/core-extension.sh`, which runs
+`iets build`. The dev shells, `make nix-check` and the workflows' own commands
+still use Nix.
+
 `flake.lock` holds the commit, under `nodes.iets.locked.rev`. To move it:
 
 1. Run `nix flake update iets`. It takes the newest commit on the fork's

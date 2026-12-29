@@ -216,7 +216,7 @@ core_host_guard = @if [ -z "$(ON_HOST)" ] && [ ! -e $(build_machine_marker) ] &&
 
 core:
 	$(core_host_guard)
-	image/build.sh --core $(VERSION)
+	nix develop .#iets -c image/build.sh --core $(VERSION)
 
 image:
 	$(core_host_guard)

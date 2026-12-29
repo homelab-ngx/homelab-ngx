@@ -29,6 +29,8 @@ in
   image = pkgs.mkShell {
     name = "homelab-image";
     packages = with pkgs; [
+      # image/build.sh builds the core extension with it.
+      iets
       zstd
       qemu_kvm
       socat
@@ -50,7 +52,7 @@ in
     '';
   };
 
-  # `make update-hashes` runs in it. Linux only.
+  # `make update-hashes` and `make core` run in it. Linux only.
   iets = pkgs.mkShell {
     name = "homelab-iets";
     packages = [ iets ];
