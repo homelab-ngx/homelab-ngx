@@ -855,7 +855,7 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
       callback_urls: [],
     },
     time: { clock: "24h", ntp: [] },
-    time_sync: { synced: true, server: "0.arch.pool.ntp.org" },
+    time_sync: { synced: true, server: "0.arch.pool.ntp.org", last_sync: iso(h.now() - 12 * MIN), can_sync: true },
     console: { keyboard: "se" },
   }),
   "/host-settings/keyboard-layouts": () => ({
@@ -1111,6 +1111,23 @@ const gets: { [P in GetPath]: (h: Host, c: Ctx) => JsonOf<P> } = {
 
 /** The changes the demo acts out. Everything else is `not_in_demo`. */
 const posts: Acts<"post"> = {
+  "/host-settings/time/sync": (h, c) => {
+    const settings = gets["/host-settings"](h, c) as Schema<"HostSettings">;
+    return {
+      status: 200,
+      body: {
+        ...settings,
+        time_sync: {
+          ...settings.time_sync,
+          synced: true,
+          syncing: false,
+          failed: false,
+          can_sync: true,
+          last_sync: iso(h.now()),
+        },
+      },
+    };
+  },
   "/jobs/{id}/cancel": (h, c) => {
     const id = Number(c.path.id);
     const job = getDemoJob(h, id);

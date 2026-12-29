@@ -1199,6 +1199,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/host-settings/time/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync the host's clock from its time servers now.
+         * @description Restarts systemd-timesyncd and returns; the answer's time_sync shows syncing until the sync finishes. `400 invalid_setting` when time sync is unavailable, `409 managed_by_nixos` on a NixOS host, `409 sync_in_progress` while a sync is waiting.
+         */
+        post: operations["syncHostTime"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/host-settings/tunnel": {
         parameters: {
             query?: never;
@@ -8779,10 +8799,21 @@ export interface components {
             ntp?: string[];
         };
         TimeSync: {
+            /** @description The host's time service can be asked to sync now. */
+            can_sync?: boolean;
+            /** @description The last Sync Now request did not sync in time. */
+            failed?: boolean;
+            /**
+             * Format: date-time
+             * @description When the clock last synced from a time server.
+             */
+            last_sync?: string;
             /** @description The server it was set from. */
             server?: string;
             /** @description The clock was set from a time server. */
             synced: boolean;
+            /** @description A Sync Now request is waiting for a time server. */
+            syncing?: boolean;
         };
         Tunnel: {
             /** @description The tunnel's credentials file is stored; it is never shown. */
@@ -15045,6 +15076,102 @@ export interface operations {
             };
             /** @description Internal Server Error */
             500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    syncHostTime: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HostSettings"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Internal Server Error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": {
+                        code?: string;
+                        detail?: string;
+                        instance?: string;
+                        /** Format: int32 */
+                        status: number;
+                        title: string;
+                        type: string;
+                    } & {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Bad Gateway */
+            502: {
                 headers: {
                     [name: string]: unknown;
                 };

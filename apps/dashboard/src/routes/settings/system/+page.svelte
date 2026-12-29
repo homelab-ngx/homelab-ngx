@@ -19,7 +19,11 @@
 
   const client = useQueryClient();
 
-  const host = createQuery(() => ({ queryKey: hostKeys.settings, queryFn: fetchHostSettings }));
+  const host = createQuery(() => ({
+    queryKey: hostKeys.settings,
+    queryFn: fetchHostSettings,
+    refetchInterval: (q: { state: { data?: HostSettings } }) => (q.state.data?.time_sync?.syncing ? poll.live : false),
+  }));
   const h = $derived(host.data);
   const readOnly = $derived(h?.managed === "nixos");
   function onHostSaved(next: HostSettings) {

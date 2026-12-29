@@ -37,6 +37,8 @@ var (
 	// ErrUpstream is a tool (tailscale, cloudflared) or an outside service
 	// failing.
 	ErrUpstream = errors.New("upstream failed")
+	// ErrBusy is a time sync that is already waiting for its time server.
+	ErrBusy = errors.New("a time sync is already in progress")
 )
 
 func invalid(format string, a ...any) error {
@@ -132,6 +134,14 @@ type Service struct {
 	addrs       func() []string
 	inferEvery  time.Duration
 	signinReady func(context.Context) bool
+
+	// syncMarker is where systemd-timesyncd records the last successful sync,
+	// and syncTimeout how long a Sync Now request waits for a new one;
+	// variables for tests. syncMu guards the current request.
+	syncMarker  string
+	syncTimeout time.Duration
+	syncMu      sync.Mutex
+	syncAttempt *syncAttempt
 }
 
 // SetRunner gives the service the runner its logins use.
@@ -151,7 +161,7 @@ func (s *Service) SetRouteChecker(rc RouteChecker) { s.routeCheck = rc }
 // managed is ManagedNixOS shows nix and refuses changes; apply may be nil
 // there.
 func New(st *store.Store, keyFile string, managed Managed, nix *config.Nix, apply Applier, log *slog.Logger) *Service {
-	return &Service{st: st, keyFile: keyFile, managed: managed, nix: nix, apply: apply, log: log, now: time.Now, tzdir: "/usr/share/zoneinfo", xkbRules: xkbRules, kbdMap: kbdModelMap, ddns: newDDNSLoop(), tunnelProbe: newTunnelProbeLoop(), addrs: wiredAddrs, inferEvery: 5 * time.Second}
+	return &Service{st: st, keyFile: keyFile, managed: managed, nix: nix, apply: apply, log: log, now: time.Now, tzdir: "/usr/share/zoneinfo", xkbRules: xkbRules, kbdMap: kbdModelMap, ddns: newDDNSLoop(), tunnelProbe: newTunnelProbeLoop(), addrs: wiredAddrs, inferEvery: 5 * time.Second, syncMarker: syncMarkerPath, syncTimeout: 60 * time.Second}
 }
 
 // Detect tells an image host from a NixOS one by its os-release.
@@ -471,7 +481,7 @@ func nonNil[T any](s []T) []T {
 func (s *Service) Get(ctx context.Context) (HostSettings, error) {
 	if s.managed == ManagedNixOS {
 		st := s.fromNix()
-		st.TimeSync = readTimeSync(ctx, s.run)
+		st.TimeSync = s.timeSync(ctx)
 		return st, nil
 	}
 	snap, err := s.snapshot(ctx)
@@ -483,7 +493,7 @@ func (s *Service) Get(ctx context.Context) (HostSettings, error) {
 	s.mu.Unlock()
 	snap.DDNS.Status = s.ddnsStatus()
 	snap.Applied.Errors = nonNil(snap.Applied.Errors)
-	snap.TimeSync = readTimeSync(ctx, s.run)
+	snap.TimeSync = s.timeSync(ctx)
 	return snap.HostSettings, nil
 }
 

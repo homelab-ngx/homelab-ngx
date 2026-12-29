@@ -93,10 +93,15 @@ type Time struct {
 	NTP   []string `required:"false" json:"ntp" doc:"Up to four time servers (names or addresses) the host sets its clock from. Empty keeps the image's: Arch's pool."`
 }
 
-// TimeSync is whether the host's clock is set from a time server.
+// TimeSync is whether the host's clock is set from a time server, and the
+// state of a Sync Now request.
 type TimeSync struct {
-	Synced bool   `json:"synced" doc:"The clock was set from a time server."`
-	Server string `json:"server,omitempty" doc:"The server it was set from."`
+	Synced   bool       `json:"synced" doc:"The clock was set from a time server."`
+	Server   string     `json:"server,omitempty" doc:"The server it was set from."`
+	LastSync *time.Time `json:"last_sync,omitempty" doc:"When the clock last synced from a time server."`
+	Syncing  bool       `json:"syncing,omitempty" doc:"A Sync Now request is waiting for a time server."`
+	Failed   bool       `json:"failed,omitempty" doc:"The last Sync Now request did not sync in time."`
+	CanSync  bool       `json:"can_sync,omitempty" doc:"The host's time service can be asked to sync now."`
 }
 
 // Console is the host's own screen and keyboard.

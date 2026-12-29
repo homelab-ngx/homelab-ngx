@@ -3,10 +3,12 @@ package hostcfg
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"net/netip"
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 )
@@ -22,9 +24,14 @@ const (
 	kbdModelMap = "/usr/share/systemd/kbd-model-map"
 
 	timesyncdFile = "etc/systemd/timesyncd.conf.d/10-homelab.conf"
-	kmsconFile    = "etc/kmscon/kmscon.conf"
-	vconsoleFile  = "etc/vconsole.conf"
-	consoleUnit   = "kmsconvt@tty1.service"
+	// timesyncdUnit is the image's time service; systemd-timesyncd is enabled
+	// in the image's preset.
+	timesyncdUnit = "systemd-timesyncd.service"
+	// syncMarkerPath is touched on each successful systemd-timesyncd sync.
+	syncMarkerPath = "/run/systemd/timesync/synchronized"
+	kmsconFile     = "etc/kmscon/kmscon.conf"
+	vconsoleFile   = "etc/vconsole.conf"
+	consoleUnit    = "kmsconvt@tty1.service"
 )
 
 // kmsconBase and vconsoleBase are the image's etc/kmscon/kmscon.conf and
@@ -190,12 +197,48 @@ func kbdKeymap(path, layout string) string {
 	return ""
 }
 
-// readTimeSync asks timedated and timesyncd whether the clock is synced
-// and from where.
-func readTimeSync(ctx context.Context, r cmdrunner.Runner) TimeSync {
+// syncAttempt is one Sync Now request: before is the marker's time when it
+// started, and deadline when it is too late to call it synced.
+type syncAttempt struct {
+	before   *time.Time
+	deadline time.Time
+	done     bool
+	ok       bool
+}
+
+// timeSync reads the host's sync state and folds in a Sync Now request.
+func (s *Service) timeSync(ctx context.Context) TimeSync {
+	t, marker := readTimeSync(ctx, s.run, s.syncMarker)
+	t.CanSync = t.CanSync && s.managed == ManagedImage && s.run != nil
+	s.syncMu.Lock()
+	defer s.syncMu.Unlock()
+	if a := s.syncAttempt; a != nil {
+		if markerChanged(a.before, marker) {
+			a.done, a.ok = true, true
+		} else if !a.done && !s.now().Before(a.deadline) {
+			a.done, a.ok = true, false
+		}
+		if a.done && a.ok {
+			t.Syncing, t.Failed = false, false
+		} else if a.done {
+			t.Syncing, t.Failed = false, true
+		} else {
+			t.Syncing, t.Failed = true, false
+		}
+	}
+	return t
+}
+
+// readTimeSync asks timedated and timesyncd whether the clock is synced,
+// from where, and when its last successful sync was.
+func readTimeSync(ctx context.Context, r cmdrunner.Runner, markerPath string) (TimeSync, *time.Time) {
 	var t TimeSync
+	marker := fileTime(markerPath)
+	if marker != nil {
+		t.LastSync = marker
+	}
 	if r == nil {
-		return t
+		return t, marker
 	}
 	show := func(args ...string) string {
 		res, err := r.Run(ctx, cmdrunner.Cmd{Module: "hostcfg", Name: "timedatectl", Args: append(args, "--value")})
@@ -204,9 +247,75 @@ func readTimeSync(ctx context.Context, r cmdrunner.Runner) TimeSync {
 		}
 		return strings.TrimSpace(res.Stdout)
 	}
+	t.CanSync = show("show", "--property=NTP") == "yes"
 	t.Synced = show("show", "--property=NTPSynchronized") == "yes"
 	if t.Synced {
 		t.Server = show("show-timesync", "--property=ServerName")
 	}
-	return t
+	return t, marker
+}
+
+// fileTime is the modification time of path, or nil when it is not there.
+func fileTime(path string) *time.Time {
+	if path == "" {
+		return nil
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil
+	}
+	t := fi.ModTime()
+	return &t
+}
+
+// markerChanged reports whether the sync marker has a new time since before.
+func markerChanged(before, now *time.Time) bool {
+	if now == nil {
+		return false
+	}
+	if before == nil {
+		return true
+	}
+	return !now.Equal(*before)
+}
+
+// SyncTime asks the host's time service to sync the clock now and returns
+// the settings with the Sync Now request in progress.
+func (s *Service) SyncTime(ctx context.Context) (HostSettings, error) {
+	if s.managed == ManagedNixOS {
+		return HostSettings{}, ErrManaged
+	}
+	if s.run == nil {
+		return HostSettings{}, fmt.Errorf("%w: no command runner", ErrUpstream)
+	}
+	now := s.now()
+	s.syncMu.Lock()
+	if a := s.syncAttempt; a != nil && !a.done && now.Before(a.deadline) {
+		s.syncMu.Unlock()
+		return HostSettings{}, ErrBusy
+	}
+	s.syncMu.Unlock()
+	ts, _ := readTimeSync(ctx, s.run, s.syncMarker)
+	if !ts.CanSync {
+		return HostSettings{}, invalid("time sync is unavailable")
+	}
+	s.syncMu.Lock()
+	if a := s.syncAttempt; a != nil && !a.done && now.Before(a.deadline) {
+		s.syncMu.Unlock()
+		return HostSettings{}, ErrBusy
+	}
+	a := &syncAttempt{before: fileTime(s.syncMarker), deadline: now.Add(s.syncTimeout)}
+	s.syncAttempt = a
+	s.syncMu.Unlock()
+	s.log.Info("time sync requested", "unit", timesyncdUnit)
+	if _, err := s.run.Run(ctx, cmdrunner.Cmd{Module: "hostcfg", Name: "systemctl", Args: []string{"restart", timesyncdUnit}}); err != nil {
+		s.syncMu.Lock()
+		if s.syncAttempt == a {
+			s.syncAttempt = nil
+		}
+		s.syncMu.Unlock()
+		s.log.Warn("time sync failed", "unit", timesyncdUnit, "error", err)
+		return HostSettings{}, fmt.Errorf("%w: restarting %s: %s", ErrUpstream, timesyncdUnit, commandError(err))
+	}
+	return s.Get(ctx)
 }

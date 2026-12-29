@@ -648,16 +648,94 @@ func TestGeneralReload(t *testing.T) {
 }
 
 func TestReadTimeSync(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "synchronized")
+	at := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(marker, at, at); err != nil {
+		t.Fatal(err)
+	}
 	f := cmdrunnertest.NewFake()
-	f.On("timedatectl", "show", "--property=NTPSynchronized").Reply("yes\n")
-	f.On("timedatectl", "show-timesync").Reply("0.arch.pool.ntp.org\n")
-	if got := readTimeSync(context.Background(), f); got != (TimeSync{true, "0.arch.pool.ntp.org"}) {
-		t.Errorf("synced: %+v", got)
+	f.On("timedatectl", "show", "--property=NTP", "--value").Reply("yes\n")
+	f.On("timedatectl", "show", "--property=NTPSynchronized", "--value").Reply("yes\n")
+	f.On("timedatectl", "show-timesync", "--property=ServerName", "--value").Reply("0.arch.pool.ntp.org\n")
+	got, m := readTimeSync(context.Background(), f, marker)
+	if !got.CanSync || !got.Synced || got.Server != "0.arch.pool.ntp.org" || got.LastSync == nil || !got.LastSync.Equal(at) || m == nil || !m.Equal(at) {
+		t.Errorf("synced: %+v marker %v", got, m)
 	}
 	f = cmdrunnertest.NewFake()
 	f.On("timedatectl").Reply("no\n")
-	if got := readTimeSync(context.Background(), f); got != (TimeSync{}) {
+	if got, _ := readTimeSync(context.Background(), f, filepath.Join(t.TempDir(), "missing")); got != (TimeSync{}) {
 		t.Errorf("not synced: %+v", got)
+	}
+}
+
+func TestSyncTime(t *testing.T) {
+	s, _, _ := newService(t)
+	ctx := context.Background()
+	marker := filepath.Join(t.TempDir(), "synchronized")
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	if err := os.WriteFile(marker, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(marker, old, old); err != nil {
+		t.Fatal(err)
+	}
+	s.syncMarker = marker
+	f := cmdrunnertest.NewFake()
+	f.On("timedatectl", "show", "--property=NTP", "--value").Reply("yes\n")
+	f.On("timedatectl", "show", "--property=NTPSynchronized", "--value").Reply("no\n").Reply("no\n").Reply("yes\n")
+	f.On("timedatectl", "show-timesync", "--property=ServerName", "--value").Reply("0.arch.pool.ntp.org\n")
+	f.On("systemctl", "restart", timesyncdUnit).Reply("")
+	s.run = f
+
+	st, err := s.SyncTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.TimeSync.Syncing || st.TimeSync.Synced || st.TimeSync.Failed || !st.TimeSync.CanSync {
+		t.Fatalf("sync started: %+v", st.TimeSync)
+	}
+	if len(f.CallsMatching("systemctl", "restart", timesyncdUnit)) != 1 {
+		t.Fatalf("systemctl calls: %+v", f.Calls())
+	}
+	if _, err := s.SyncTime(ctx); !errors.Is(err, ErrBusy) {
+		t.Fatalf("second SyncTime = %v, want ErrBusy", err)
+	}
+	fresh := time.Now().Truncate(time.Second)
+	if err := os.Chtimes(marker, fresh, fresh); err != nil {
+		t.Fatal(err)
+	}
+	st, err = s.Get(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.TimeSync.Syncing || !st.TimeSync.Synced || st.TimeSync.Failed || st.TimeSync.Server != "0.arch.pool.ntp.org" || st.TimeSync.LastSync == nil || !st.TimeSync.LastSync.Equal(fresh) {
+		t.Fatalf("sync finished: %+v", st.TimeSync)
+	}
+}
+
+func TestSyncTimeFailedAndNixOS(t *testing.T) {
+	s, _, _ := newService(t)
+	ctx := context.Background()
+	s.syncMarker = filepath.Join(t.TempDir(), "synchronized")
+	s.syncTimeout = -time.Second
+	f := cmdrunnertest.NewFake()
+	f.On("timedatectl", "show", "--property=NTP", "--value").Reply("yes\n")
+	f.On("timedatectl", "show", "--property=NTPSynchronized", "--value").Reply("no\n")
+	f.On("systemctl", "restart", timesyncdUnit).Reply("")
+	s.run = f
+	st, err := s.SyncTime(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.TimeSync.Failed || st.TimeSync.Syncing || st.TimeSync.Synced {
+		t.Fatalf("sync failed: %+v", st.TimeSync)
+	}
+	nix := New(nil, "", ManagedNixOS, &config.Nix{}, nil, s.log)
+	if _, err := nix.SyncTime(ctx); !errors.Is(err, ErrManaged) {
+		t.Fatalf("nixos SyncTime = %v, want ErrManaged", err)
 	}
 }
 

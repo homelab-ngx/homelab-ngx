@@ -52,6 +52,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 	}
 	httpx.Register(a, httpx.ScopeOperator, put("setHostBasics", "host", "Set the host name and time zone."), h.setHost)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostTime", "time", "Set the clock's format and its time servers."), h.setTime)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "syncHostTime", Method: http.MethodPost, Path: "/host-settings/time/sync", Tags: tags,
+		Summary:     "Sync the host's clock from its time servers now.",
+		Description: "Restarts systemd-timesyncd and returns; the answer's time_sync shows syncing until the sync finishes. `400 invalid_setting` when time sync is unavailable, `409 managed_by_nixos` on a NixOS host, `409 sync_in_progress` while a sync is waiting.",
+		Errors:      []int{http.StatusBadRequest, http.StatusConflict, http.StatusBadGateway},
+	}, h.syncTime)
 	httpx.Register(a, httpx.ScopeOperator, put("setHostConsole", "console", "Set the console's keyboard layout. The console restarts with it."), h.setConsole)
 	httpx.Register(a, httpx.ScopeRead, huma.Operation{
 		OperationID: "getKeyboardLayouts", Method: http.MethodGet, Path: "/host-settings/keyboard-layouts", Tags: tags,
@@ -213,6 +219,8 @@ func problem(err error) error {
 		return httpx.BadRequest("invalid_setting", "%s", strings.TrimPrefix(err.Error(), ErrInvalid.Error()+": "))
 	case errors.Is(err, ErrManaged):
 		return httpx.Conflict("managed_by_nixos", "%s", err)
+	case errors.Is(err, ErrBusy):
+		return httpx.Conflict("sync_in_progress", "%s", err)
 	case errors.Is(err, ErrUpstream):
 		return httpx.BadGateway("upstream_failed", "%s", strings.TrimPrefix(err.Error(), ErrUpstream.Error()+": "))
 	}
@@ -264,6 +272,9 @@ func (h *HTTP) setHost(ctx context.Context, in *hostIn) (*httpx.Response[HostSet
 }
 func (h *HTTP) setTime(ctx context.Context, in *timeIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetTime(ctx, in.Body))
+}
+func (h *HTTP) syncTime(ctx context.Context, _ *struct{}) (*httpx.Response[HostSettings], error) {
+	return out(h.s.SyncTime(ctx))
 }
 func (h *HTTP) setConsole(ctx context.Context, in *consoleIn) (*httpx.Response[HostSettings], error) {
 	return out(h.s.SetConsole(ctx, in.Body))
