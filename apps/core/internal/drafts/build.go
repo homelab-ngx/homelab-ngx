@@ -10,8 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -105,21 +105,11 @@ func (s *Service) parseNix(ctx context.Context, path, text string) (string, erro
 	}
 	ctx, cancel := context.WithTimeout(ctx, parseTimeout)
 	defer cancel()
-	res, err := s.r.Run(ctx, cmdrunner.Cmd{
-		Module: "drafts", Name: "iets",
-		// Not "-": iets reads that as a list of files to parse.
-		Args:  []string{"parse", "--check", "--log-format", "internal-json", "/dev/stdin"},
-		Stdin: strings.NewReader(text), ExpectExit: []int{1}, MemoryMax: parseMemory,
-	})
-	if err == nil && res.ExitCode == 0 {
+	rec, err := (iets.Client{Runner: s.r}).Parse(ctx, text, parseMemory)
+	if err == nil && rec.Code == "" {
 		return "", nil
 	}
-	// systemd-run exits 1 as well when it cannot start the scope; only
-	// iets's own record is about the file.
-	code, msg := "", ""
-	if res.ExitCode == 1 {
-		code, msg = parseError(res.Stderr, text)
-	}
+	code, msg := rec.Code, diagnosticMessage(rec, text)
 	switch {
 	case code == "parse" || code == "undefined-var":
 		return msg, nil
@@ -140,37 +130,16 @@ func (s *Service) parseNix(ctx context.Context, path, text string) (string, erro
 // The dashboard's Install goes on past it.
 const checkFailed = "draft_check_failed"
 
-// parseError is the error iets reported: its code (parse, undefined-var or
-// io) and its message. A syntax error or undefined variable is shown with its
-// line and column, the offending source line and a caret under the column:
-//
-//	line 2, column 7: syntax error, unexpected ';'
-//	    x = ;
-//	        ^
-//
-// Both are "" when stderr has no such record.
-func parseError(stderr, text string) (code, msg string) {
-	for l := range strings.SplitSeq(stderr, "\n") {
-		var rec struct {
-			Code   string `json:"code"`
-			Msg    string `json:"raw_msg"`
-			Line   int    `json:"line"`
-			Column int    `json:"column"`
+// diagnosticMessage shows the offending source line and a caret at the byte column.
+func diagnosticMessage(rec iets.Diagnostic, text string) string {
+	msg, _, _ := strings.Cut(strings.TrimSpace(ansiRE.ReplaceAllString(rec.Message, "")), "\n")
+	if rec.Line > 0 {
+		msg = fmt.Sprintf("line %d, column %d: %s", rec.Line, rec.Column, msg)
+		if src, caret, ok := sourceContext(text, rec.Line, rec.Column); ok {
+			msg += "\n" + src + "\n" + caret
 		}
-		b, ok := strings.CutPrefix(l, "@nix ")
-		if !ok || json.Unmarshal([]byte(b), &rec) != nil || rec.Code == "" || rec.Msg == "" {
-			continue
-		}
-		msg, _, _ = strings.Cut(strings.TrimSpace(ansiRE.ReplaceAllString(rec.Msg, "")), "\n")
-		if rec.Line > 0 {
-			msg = fmt.Sprintf("line %d, column %d: %s", rec.Line, rec.Column, msg)
-			if src, caret, ok := sourceContext(text, rec.Line, rec.Column); ok {
-				msg += "\n" + src + "\n" + caret
-			}
-		}
-		return rec.Code, msg
 	}
-	return "", ""
+	return msg
 }
 
 const (

@@ -23,11 +23,11 @@
     "iets": {
       "flake": false,
       "locked": {
-        "lastModified": 1798546431,
-        "narHash": "sha256-ebZgkP4A2jFxICav9VjYxaf2V8A5EegC/JDepbVtG0A=",
+        "lastModified": 1798669706,
+        "narHash": "sha256-DZqoTbRRy3XfJh2R3sg9hnkAM+E8VD2rZVx15twT2tY=",
         "owner": "homelab-ngx",
         "repo": "iets",
-        "rev": "db6950be3619ba4a14c3e592a69a11107bafde43",
+        "rev": "1df5951d170c5f4a4878fa5ee48273785d903000",
         "type": "github"
       },
       "original": {
