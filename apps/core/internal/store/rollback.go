@@ -109,7 +109,7 @@ func beforeUp(ctx context.Context, sdb *sql.DB, path string, s *schema, have int
 		}
 	}
 	if have < s.newest {
-		if err := ensureBeforeMigrating(ctx, sdb, path, have); err != nil {
+		if err := ensureBeforeMigrating(ctx, sdb, path, have, s.newest); err != nil {
 			return 0, err
 		}
 	}
@@ -122,24 +122,35 @@ func beforeUp(ctx context.Context, sdb *sql.DB, path string, s *schema, have int
 }
 
 // ensureBeforeMigrating keeps one copy from before an update starts. A
-// migration that failed part way left metaSnapshot at the version the first
-// copy was made from: the next start keeps that copy instead of one from the
-// part-migrated database, which an older daemon could not open.
-func ensureBeforeMigrating(ctx context.Context, sdb *sql.DB, path string, have int64) error {
+// migration that failed part way left metaSnapshot as "<from>:<target>": the
+// next start keeps that copy instead of one from the part-migrated database,
+// which an older daemon could not open. A marker whose target this database
+// has reached is from an interrupted finish and is ignored.
+func ensureBeforeMigrating(ctx context.Context, sdb *sql.DB, path string, have, target int64) error {
 	v, err := readMeta(ctx, sdb, metaSnapshot)
 	if err != nil {
 		return err
 	}
-	if from, err := strconv.ParseInt(v, 10, 64); err == nil && from > 0 && from <= have {
+	if from, until, ok := parseSnapshotMarker(v); ok && from > 0 && from <= have && have < until {
 		p := filepath.Join(filepath.Dir(path), rollbackDir, fmt.Sprintf("%s%d%s", beforePrefix, from, copySuffix))
-		if _, err := os.Stat(p); err == nil {
+		if ok, _ := snapshotOpens(ctx, p, have); ok {
 			return nil
 		}
 	}
 	if err := copyBeforeMigrating(ctx, sdb, path, have); err != nil {
 		return err
 	}
-	return writeMeta(ctx, sdb, metaSnapshot, strconv.FormatInt(have, 10))
+	return writeMeta(ctx, sdb, metaSnapshot, strconv.FormatInt(have, 10)+":"+strconv.FormatInt(target, 10))
+}
+
+func parseSnapshotMarker(v string) (from, target int64, ok bool) {
+	a, b, found := strings.Cut(v, ":")
+	if !found {
+		return 0, 0, false
+	}
+	from, err1 := strconv.ParseInt(a, 10, 64)
+	target, err2 := strconv.ParseInt(b, 10, 64)
+	return from, target, err1 == nil && err2 == nil
 }
 
 // takeBack undoes a rollback that did not last: the older daemon was up for

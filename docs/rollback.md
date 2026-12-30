@@ -20,10 +20,10 @@ A daemon that finds a database in a newer format does one of these:
 | Yes | Restores the latest copy its version can open | Database restored after a rollback |
 | No | Starts on the newer database | Database is newer than the Live Extension |
 
-The daemon never uses the newer database as it is, even when its tables would
-still fit. The second case also applies when the restore fails, for example
-because the disk is full. The daemon starts, because the host starts no stacks
-without it.
+The daemon does not keep the newer database just because its tables would
+still fit: it restores a copy whenever one exists and can be opened. The
+second case also applies when the restore fails, for example because the disk
+is full. The daemon starts, because the host starts no stacks without it.
 
 Before a restore, the daemon keeps the newer database as
 `kept-schema<version>-<time>.db` in the same directory. It keeps the three
