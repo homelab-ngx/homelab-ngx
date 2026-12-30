@@ -13,16 +13,17 @@ Before the daemon changes the format, it copies the database to
 disk is full, the daemon does not change the database and does not start. The
 host then puts the previous Live Extension back.
 
-A daemon that finds a newer database does one of these:
+A daemon that finds a database in a newer format does one of these:
 
-| Database | Action | Notification |
+| Earlier copy available | Action | Notification |
 | --- | --- | --- |
-| Readable by this version | Uses it as it is | None; the daemon logs a warning |
-| Not readable, earlier copy available | Restores the copy | Database restored after a rollback |
-| Not readable, no copy restored | Starts on the newer database | Database is newer than the Live Extension |
+| Yes | Restores the latest copy its version can open | Database restored after a rollback |
+| No | Starts on the newer database | Database is newer than the Live Extension |
 
-The last case also applies when the restore fails, for example because the disk
-is full. The daemon starts, because the host starts no stacks without it.
+The daemon never uses the newer database as it is, even when its tables would
+still fit. The second case also applies when the restore fails, for example
+because the disk is full. The daemon starts, because the host starts no stacks
+without it.
 
 Before a restore, the daemon keeps the newer database as
 `kept-schema<version>-<time>.db` in the same directory. It keeps the three
@@ -34,15 +35,15 @@ version takes back the database it had.
 
 ## What a restore loses
 
-The restored database is from the moment before the update. Changes made after
-that moment are not active. These can include settings, stacks you installed or
+The restored database is the copy from before the update. Every change made
+after that moment is lost. These can include settings, stacks you installed or
 approved, routes, the dashboard password and SSH keys. The notification shows
-the time.
+the time of the copy.
 
-After a failed update, that is the few minutes the new version ran. The host
-can also put the previous Live Extension back at a later boot. The copy can
-then be days or weeks old. Review your settings and stacks before you
-continue.
+After a failed update, the changes lost are those from the few minutes the new
+version ran. The host can also put the previous Live Extension back at a later
+boot. The copy can then be days or weeks old, and every change since it is
+lost. Review your settings and stacks before you continue.
 
 A restore does not touch the data of your stacks, your Pools or your backups.
 
@@ -59,7 +60,7 @@ them. An unfinished stack install or update from that moment is dropped.
 
 ## Get the newer database back
 
-A version that cannot read the newer database restores the earlier copy again.
+A Live Extension older than the database restores the earlier copy again.
 First update to a Live Extension that is at least as new as the one that failed.
 Then replace the database:
 

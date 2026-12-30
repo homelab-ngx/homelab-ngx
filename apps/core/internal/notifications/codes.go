@@ -69,7 +69,7 @@ const (
 	CodeBootCheckFailed        Code = "boot_check_failed"         // check: what the boot check found
 	CodeCoreFellBack           Code = "core_fell_back"            // from, to
 	CodeDatabaseRestored       Code = "database_restored"         // restored_to (RFC 3339), copy: a rollback put back the database from before the update
-	CodeDatabaseNewer          Code = "database_newer"            // copy, error (why no earlier copy was restored): a rollback left a database the daemon cannot fully read
+	CodeDatabaseNewer          Code = "database_newer"            // copy, error (why no earlier copy was restored): a rollback left a newer database
 	CodeUnitRestarting         Code = "unit_restarting"           // unit, starts (in the last hour)
 	CodeCheckFailed            Code = "check_failed"              // check, detail: a doctor check
 	CodeTunnelRouteNotMigrated Code = "tunnel_route_not_migrated" // hostname, target: legacy tunnel route matched no host route
