@@ -292,10 +292,10 @@ func prefetchNixpkgs(ctx context.Context, r cmdrunner.Runner, rev string) (strin
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
 	meta, err := (iets.Client{Runner: r}).Prefetch(ctx, iets.Fetch{Ref: "github:NixOS/nixpkgs/" + rev})
-	if err != nil {
+	if err != nil && !errors.Is(err, iets.ErrPrefetchOutput) {
 		return "", time.Time{}, fmt.Errorf("reading nixpkgs %s: %w", short(rev), err)
 	}
-	if !strings.HasPrefix(meta.StorePath, "/nix/store/") || meta.Locked.LastModified == 0 {
+	if err != nil || !strings.HasPrefix(meta.StorePath, "/nix/store/") || meta.Locked.LastModified == 0 {
 		return "", time.Time{}, fmt.Errorf("reading nixpkgs %s: unreadable nix output", short(rev))
 	}
 	return meta.StorePath, time.Unix(meta.Locked.LastModified, 0), nil

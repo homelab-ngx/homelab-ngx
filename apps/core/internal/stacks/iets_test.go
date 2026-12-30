@@ -168,3 +168,16 @@ func TestIetsCommandsAreWrittenToTheCommandLog(t *testing.T) {
 		}
 	}
 }
+
+func TestIetsUnreadableNixpkgs(t *testing.T) {
+	t.Parallel()
+	rev := strings.Repeat("a", 40)
+	for _, out := range []string{"{", `{"locked":{"lastModified":"today"}}`, `{}`} {
+		f := cmdrunnertest.NewFake()
+		f.On("iets", "nix").Reply(out)
+		_, _, err := prefetchNixpkgs(t.Context(), f, rev)
+		if err == nil || err.Error() != "reading nixpkgs aaaaaaaaaaaa: unreadable nix output" {
+			t.Errorf("prefetch %q: %v", out, err)
+		}
+	}
+}

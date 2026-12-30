@@ -31,6 +31,8 @@ type Fetch struct {
 	Refresh     bool
 }
 
+var ErrPrefetchOutput = errors.New("unreadable output")
+
 // Prefetch uses classic mode so the path exists in the host's store.
 func (c Client) Prefetch(ctx context.Context, f Fetch) (Prefetched, error) {
 	flags := []string{"--json"}
@@ -43,7 +45,7 @@ func (c Client) Prefetch(ctx context.Context, f Fetch) (Prefetched, error) {
 	}
 	var out Prefetched
 	if err := json.Unmarshal([]byte(res.Stdout), &out); err != nil {
-		return Prefetched{}, fmt.Errorf("unreadable output: %w", err)
+		return Prefetched{}, fmt.Errorf("%w: %w", ErrPrefetchOutput, err)
 	}
 	return out, nil
 }

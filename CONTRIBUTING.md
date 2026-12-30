@@ -68,8 +68,8 @@ still use Nix.
    `main`.
 2. Check that `flake.lock` changed only under `iets`.
 3. Run `nix build .#iets`, then `./result/bin/iets eval --expr '1 + 1'`.
-4. Run `PATH="$PWD/result/bin:$PATH" make daemon-test PKG=./internal/stacks`.
-   Without iets on `PATH`, these tests use Nix.
+4. Run `PATH="$PWD/result/bin:$PATH" make daemon-test PKG="./internal/iets ./internal/nixbuild ./internal/stacks"`.
+   Without iets on `PATH`, the wrapper tests use Nix and the fallback test skips.
 5. Run `nix build .#core-extension`. The build stops when the binary is not
    static, or does not run from the extension's `/usr/bin`.
 6. Commit `flake.lock`, and name the new commit in the message.
