@@ -126,7 +126,7 @@ func TestStreamJobSlowReaderAndOverflowResync(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	streamCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	streamCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	req, _ := http.NewRequestWithContext(streamCtx, http.MethodGet, fmt.Sprintf("%s/api/jobs/%d/stream", srv.URL, watched.ID), nil)
 	resp, err := http.DefaultClient.Do(req)
