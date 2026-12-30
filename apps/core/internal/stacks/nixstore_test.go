@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/nixbuild"
 )
 
 func TestAStackKeepsTheGenerationItRunsAndTwoBefore(t *testing.T) {
@@ -58,7 +59,9 @@ func TestRemovingAStackCollectsAndMeasuresTheStore(t *testing.T) {
 	svc.host.StoreDir, svc.host.StoreFile = dir, filepath.Join(dir, "state", "nix-store.json")
 	var free atomic.Uint64
 	free.Store(10 << 30)
-	svc.statfs = func(string) (uint64, uint64, error) { return 100 << 30, free.Load(), nil }
+	cfg := svc.storeConfig()
+	cfg.Statfs = func(string) (uint64, uint64, error) { return 100 << 30, free.Load(), nil }
+	svc.nixStore = nixbuild.NewStore(cfg)
 	h.On("nix-collect-garbage").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
 		free.Store(13 << 30)
 		return ok("")
@@ -79,46 +82,8 @@ func TestRemovingAStackCollectsAndMeasuresTheStore(t *testing.T) {
 		t.Fatalf("store = %+v", st)
 	}
 	// The next daemon knows it too.
-	svc.storeMu.Lock()
-	svc.storeRec = nil
-	svc.storeMu.Unlock()
-	if again := svc.NixStore(context.Background()); again.UsedBytes != 12345 || again.CollectedAt == nil {
+	if again := nixbuild.NewStore(cfg).NixStore(context.Background()); again.UsedBytes != 12345 || again.CollectedAt == nil {
 		t.Errorf("after a restart: %+v", again)
-	}
-}
-
-func TestACollectionWaitsForBuildsAndBuildsForIt(t *testing.T) {
-	t.Parallel()
-	g := NewStoreGate(time.Millisecond)
-	started, finish := make(chan struct{}), make(chan struct{})
-	var runs atomic.Int32
-	collect := func() {
-		runs.Add(1)
-		started <- struct{}{}
-		<-finish
-	}
-	release := g.hold()
-	g.request(collect)
-	g.request(collect)
-	select {
-	case <-started:
-		t.Fatal("collected while a build ran")
-	case <-time.After(50 * time.Millisecond):
-	}
-	release()
-	<-started
-	held := make(chan struct{})
-	go func() { defer g.hold()(); close(held) }()
-	select {
-	case <-held:
-		t.Fatal("a build started during the collection")
-	case <-time.After(50 * time.Millisecond):
-	}
-	finish <- struct{}{}
-	<-held
-	time.Sleep(50 * time.Millisecond)
-	if n := runs.Load(); n != 1 || g.busy() {
-		t.Errorf("runs = %d, busy = %v; two requests before the run are one run", n, g.busy())
 	}
 }
 
@@ -143,7 +108,8 @@ func TestMeasureStoreRecordsSystemDiskParts(t *testing.T) {
 	svc.host.StoreDataDir = dataDir
 	svc.host.StateDir = stateDir
 	svc.host.StoreFile = filepath.Join(root, "nix-store.json")
-	svc.statfs = func(string) (uint64, uint64, error) { return 200 << 30, 60 << 30, nil }
+	cfg := svc.storeConfig()
+	cfg.Statfs = func(string) (uint64, uint64, error) { return 200 << 30, 60 << 30, nil }
 
 	sizes := map[string]int64{
 		storeDir:    28 << 30,
@@ -159,7 +125,8 @@ func TestMeasureStoreRecordsSystemDiskParts(t *testing.T) {
 		return ok(fmt.Sprintf("%d\t%s\n", sizes[p], p))
 	})
 
-	svc.measureStore(context.Background())
+	svc.nixStore = nixbuild.NewStore(cfg)
+	svc.nixStore.MeasureStore(context.Background())
 	st := svc.NixStore(context.Background())
 	if st.OwnPartition {
 		t.Fatalf("OwnPartition = true, want false")
@@ -179,10 +146,7 @@ func TestMeasureStoreRecordsSystemDiskParts(t *testing.T) {
 	}
 
 	// Reload from disk.
-	svc.storeMu.Lock()
-	svc.storeRec = nil
-	svc.storeMu.Unlock()
-	if again := svc.NixStore(context.Background()); fmt.Sprint(again.Parts) != fmt.Sprint(want) {
+	if again := nixbuild.NewStore(cfg).NixStore(context.Background()); fmt.Sprint(again.Parts) != fmt.Sprint(want) {
 		t.Fatalf("after restart Parts = %+v, want %+v", again.Parts, want)
 	}
 }

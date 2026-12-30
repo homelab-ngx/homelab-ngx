@@ -22,7 +22,7 @@ func TestLockFailureStopsStackAndBaseBuilds(t *testing.T) {
 	if up := attempts(t, svc)[0]; up.Result != "build_failed" || !strings.Contains(up.Reason, "Permission denied (publickey).\nerror: cannot fetch input") || strings.Contains(up.Reason, "exited with code") || strings.Contains(up.Reason, "@iets") {
 		t.Errorf("attempt = %+v", up)
 	}
-	if _, err := svc.nixBuildBase(context.Background(), fakeNixpkgs("nixos-unstable")); err == nil || !strings.Contains(err.Error(), "cannot fetch input") {
+	if _, err := svc.nixStore.BuildBase(context.Background(), fakeNixpkgs("nixos-unstable")); err == nil || !strings.Contains(err.Error(), "cannot fetch input") {
 		t.Errorf("base lock failure = %v", err)
 	}
 	if builds := buildsOf(h); len(builds) != 0 {

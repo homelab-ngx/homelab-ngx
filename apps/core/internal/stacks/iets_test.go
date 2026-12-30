@@ -56,7 +56,7 @@ func TestBaseKeepsItsBuildTools(t *testing.T) {
 		} else {
 			deriver.Fail("error: the store has no deriver for '" + system + "'")
 		}
-		keep, err := svc.nixBuildBase(context.Background(), fakeNixpkgs("nixos-unstable"))
+		keep, err := svc.nixStore.BuildBase(context.Background(), fakeNixpkgs("nixos-unstable"))
 		if err != nil || !slices.Equal(keep, want) {
 			t.Errorf("deriver known %v: kept %v, %v; want %v", known, keep, err, want)
 		}

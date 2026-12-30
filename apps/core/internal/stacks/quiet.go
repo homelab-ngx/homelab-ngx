@@ -210,7 +210,7 @@ func (s *Service) quietEligible(ctx context.Context, r store.Stack, setting stri
 		return false
 	}
 	// The base of the commit is built first: the update is quick then.
-	if s.baseWaiting(r.NixpkgsRev) {
+	if s.nixStore.BaseWaiting(r.NixpkgsRev) {
 		return false
 	}
 	if s.variablesGate(r) != nil || s.disabledGate(r) != nil || !s.isRunning(ctx, r.Name) || s.frozen(ctx, r.Name) {

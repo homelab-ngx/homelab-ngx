@@ -89,7 +89,7 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 	// No collection of the store's garbage while the copy of the files and
 	// the build are all that name their paths.
 	if b.Gate != nil {
-		defer b.Gate.hold()()
+		defer b.Gate.Hold()()
 	}
 	if b.OnLine != nil {
 		ctx = withCommandLog(ctx, b.OnLine)

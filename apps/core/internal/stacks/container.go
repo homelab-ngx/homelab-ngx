@@ -174,7 +174,7 @@ func DefaultHost(r cmdrunner.Runner, cacheDir string) Host {
 		VarsDir:  "/run/homelab-stack-vars", AgeKeyFile: DefaultAgeKeyFile,
 		NetworkDir: "/run/systemd/network", ProcSys: "/proc/sys", UnitsDir: "/run/homelab-stack-units",
 		StackRelay: "/usr/bin/homelab-stack-relay", SystemdBus: true,
-		StoreGate: NewStoreGate(defaultCollectDelay),
+		StoreGate: NewStoreGate(0),
 	}
 }
 

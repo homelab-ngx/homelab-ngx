@@ -43,7 +43,7 @@ var goDirectCalls = []directCall{
 	{"apps/core/internal/iets/client.go", "nixName", "nix", "the first argument of iets and the program in its fallback event"},
 	{"apps/core/internal/stacks/container.go", "runProfile", "nix-env", "profiles: iets has no nix-env"},
 	{"apps/core/internal/stacks/nixstore.go", "prune", "nix-env", "profiles: iets has no nix-env"},
-	{"apps/core/internal/stacks/nixstore.go", "collect", "nix-collect-garbage", "iets has no garbage collector"},
+	{"apps/core/internal/nixbuild/nixstore.go", "collect", "nix-collect-garbage", "iets has no garbage collector"},
 }
 
 var scriptDirectCalls = []directCall{

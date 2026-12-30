@@ -898,7 +898,7 @@ func (s *Service) buildApproved(ctx context.Context, o *operation, r store.Stack
 	ctx = s.logCommandsTo(ctx, o)
 	// Until the profile names the build, only this keeps a collection of
 	// the store's garbage away from it.
-	defer s.gate.hold()()
+	defer s.gate.Hold()()
 	nixpkgsRev, err := s.nixpkgsFor(ctx, r, m)
 	if err != nil {
 		s.setResult(o, resultBuildFailed)

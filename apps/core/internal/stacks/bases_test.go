@@ -10,11 +10,15 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"homelab-ngx.com/core/internal/nixbuild"
 )
 
 // fakeBases stands in for nix: a build keeps a system and a tool per
 // commit, and a source is a store path named after its commit.
 type fakeBases struct {
+	cfg    nixbuild.StoreConfig
+	free   uint64
 	mu     sync.Mutex
 	builds []string
 	gate   chan struct{} // when set, a build waits on it
@@ -33,8 +37,14 @@ func withBases(t *testing.T, svc *Service, free uint64) *fakeBases {
 	t.Helper()
 	f := &fakeBases{}
 	svc.host.BasesDir = filepath.Join(t.TempDir(), "gcroots")
-	svc.statfs = func(string) (uint64, uint64, error) { return 100 << 30, free, nil }
-	svc.buildBase = func(_ context.Context, rev string) ([]string, error) {
+	f.cfg = svc.storeConfig()
+	f.free = free
+	f.cfg.Statfs = func(string) (uint64, uint64, error) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		return 100 << 30, f.free, nil
+	}
+	f.cfg.BuildBase = func(_ context.Context, rev string) ([]string, error) {
 		f.mu.Lock()
 		f.builds = append(f.builds, rev)
 		gate, fail := f.gate, f.fail
@@ -47,6 +57,7 @@ func withBases(t *testing.T, svc *Service, free uint64) *fakeBases {
 		}
 		return []string{"/nix/store/" + rev[:7] + "-nixos-system", "/nix/store/" + rev[:7] + "-bash"}, nil
 	}
+	svc.nixStore = nixbuild.NewStore(f.cfg)
 	svc.host.NixpkgsRootsDir = filepath.Join(t.TempDir(), "nixpkgs")
 	svc.nixpkgsSource = func(_ context.Context, rev string) (string, error) {
 		return "/nix/store/" + rev[:7] + "-source", nil
@@ -62,9 +73,7 @@ func waitBase(t *testing.T, svc *Service, rev string, state StackBaseState) Stac
 		last = svc.Bases()
 		for _, b := range last {
 			if b.Rev == rev && b.State == state {
-				svc.basesMu.Lock()
-				running := svc.basesRunning
-				svc.basesMu.Unlock()
+				running := svc.nixStore.BasesRunning()
 				if !running {
 					return b
 				}
@@ -158,9 +167,7 @@ func TestAMovedChannelGetsItsBaseBuiltAndKeptUntilTheStackMoves(t *testing.T) {
 func waitBasesIdle(t *testing.T, svc *Service) {
 	t.Helper()
 	for range 500 {
-		svc.basesMu.Lock()
-		running := svc.basesRunning
-		svc.basesMu.Unlock()
+		running := svc.nixStore.BasesRunning()
 		if !running {
 			return
 		}
@@ -199,7 +206,7 @@ func TestANewerCommitSupersedesTheBase(t *testing.T) {
 func TestABaseWaitsForRoomOnTheDisk(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := newV7Runtime(t)
-	f := withBases(t, svc, storeFloor+baseRoom-1)
+	f := withBases(t, svc, (12<<30)-1)
 	ctx := context.Background()
 	finished(t, svc, svc.Start)
 	moved := strings.Repeat("b", 40)
@@ -212,16 +219,18 @@ func TestABaseWaitsForRoomOnTheDisk(t *testing.T) {
 		t.Fatalf("built %v on a full disk", b)
 	}
 	// With room, the next check builds it.
-	svc.statfs = func(string) (uint64, uint64, error) { return 100 << 30, 50 << 30, nil }
+	f.mu.Lock()
+	f.free = 50 << 30
+	f.mu.Unlock()
 	if _, err := svc.CheckUpdates(ctx); err != nil {
 		t.Fatal(err)
 	}
 	waitBase(t, svc, moved, BaseReady)
 
 	// Under the floor, every base's roots go before the collection.
-	svc.dropBases()
+	svc.nixStore.DropBases()
 	for _, r := range roots(t, svc) {
-		if strings.HasPrefix(r, basePrefix) {
+		if strings.HasPrefix(r, "base-") {
 			t.Errorf("kept under the floor: %s", r)
 		}
 	}
@@ -248,12 +257,7 @@ func TestAFailedBaseIsTriedAgainAndKnownAfterARestart(t *testing.T) {
 		t.Errorf("base = %+v", b)
 	}
 	// The next daemon reads it.
-	svc.basesMu.Lock()
-	svc.bases = nil
-	svc.basesMu.Unlock()
-	svc.storeMu.Lock()
-	svc.storeRec = nil
-	svc.storeMu.Unlock()
+	svc.nixStore = nixbuild.NewStore(f.cfg)
 	if bs := svc.Bases(); len(bs) != 1 || bs[0].State != BaseFailed {
 		t.Fatalf("after a restart: %+v", bs)
 	}
@@ -325,7 +329,7 @@ func TestAReadyBaseWhoseRootsAreGoneIsBuiltAgain(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitBase(t, svc, moved, BaseReady)
-	if err := os.RemoveAll(filepath.Join(svc.host.BasesDir, basePrefix+moved)); err != nil {
+	if err := os.RemoveAll(filepath.Join(svc.host.BasesDir, "base-"+moved)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.CheckUpdates(ctx); err != nil {

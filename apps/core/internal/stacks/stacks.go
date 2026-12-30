@@ -24,6 +24,7 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/nixbuild"
 	"homelab-ngx.com/core/internal/services"
 	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/store"
@@ -145,21 +146,7 @@ type Service struct {
 	channels   []string
 	channelsAt time.Time
 
-	// statfs reads a file system's size and free space; a seam for tests.
-	statfs func(path string) (total, free uint64, err error)
-	// storeRec is what is known of the Nix store's size and its last
-	// collection (nixstore.go); guarded by storeMu.
-	storeMu  sync.Mutex
-	storeRec *storeRecord
-	// bases are the prepared stack bases by nixpkgs commit (bases.go), nil
-	// until read from the store record; guarded by basesMu, as is
-	// basesRunning, set while runBases builds.
-	basesMu      sync.Mutex
-	bases        map[string]StackBase
-	basesRunning bool
-	// buildBase builds the stack base at a nixpkgs commit and returns the
-	// paths to keep; a seam for tests, which have no nix.
-	buildBase func(ctx context.Context, rev string) ([]string, error)
+	nixStore *nixbuild.Store
 	// diskRecs is each stack's last measurement of its services' disk use
 	// (disk.go); guarded by diskMu. diskWalk is held while a root is walked,
 	// so two measurements never read the disk at once.
@@ -228,7 +215,7 @@ func New(st *store.Store, j *jobs.Service, src Source, host Host, notifier Notif
 		st: st, jobs: j, src: src, host: host, r: host.Runner, notifier: notifier, log: log, now: time.Now,
 		probe: httpProbe, healthTimeout: 5 * time.Minute, healthEvery: 3 * time.Second, monitorEvery: time.Minute,
 		ops: map[string]*operation{}, ctx: context.Background(), shellSlots: make(chan struct{}, shellSessions),
-		statDir: isDir, timeZone: HostTimeZone, statOwner: statOwner, statfs: diskRoom, bootID: readBootID,
+		statDir: isDir, timeZone: HostTimeZone, statOwner: statOwner, bootID: readBootID,
 		relay: host.Relay, tunnel: host.Tunnel, announcer: host.Announcer, gate: gate, ownerOf: ownerOf,
 	}
 	s.chown = chownPath(host.Runner)
@@ -242,7 +229,7 @@ func New(st *store.Store, j *jobs.Service, src Source, host Host, notifier Notif
 	s.compareNixpkgs = githubCompare(host.GitHubTokenFiles)
 	s.listChannels = func(ctx context.Context) ([]string, error) { return ListChannels(ctx, s.r) }
 	s.evalAppVersions = s.evalStackVersions
-	s.buildBase = s.nixBuildBase
+	s.nixStore = nixbuild.NewStore(s.storeConfig())
 	s.imageVersion = func(ctx context.Context, ref string) (string, error) {
 		return registryImageVersion(ctx, nil, ref)
 	}
@@ -566,7 +553,7 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	})
 	if err == nil {
 		// Its profile is gone: its systems are garbage now.
-		s.collectSoon()
+		s.nixStore.CollectSoon()
 	}
 	if err != nil {
 		return err
