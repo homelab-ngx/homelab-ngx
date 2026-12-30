@@ -23,6 +23,7 @@ import (
 	"homelab-ngx.com/core/internal/config"
 	"homelab-ngx.com/core/internal/configstore"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/storage/bcachefs"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
@@ -92,7 +93,7 @@ func newHarness(t *testing.T) *harness {
 	bc.StubZero(func(path string, _ int) error {
 		return fmt.Errorf("unexpected wipe of %s in test", path)
 	})
-	svc := New(bc, cfg,
+	svc := New(bc, cfg, jobstest.Start(t, st),
 		slog.New(slog.NewTextHandler(testWriter{t}, nil)))
 	svc.discoverTimeout, svc.retryInterval = 40*time.Millisecond, 5*time.Millisecond
 	svc.mkdir = func(string) error { return nil }
@@ -775,7 +776,6 @@ func TestHTTPProblems(t *testing.T) {
 		status                   int
 		code                     string
 	}{
-		{"no job queue", "DELETE", "/api/storage/subvolume?path=/var/mnt/pool/x", "", http.StatusInternalServerError, "storage_failed"},
 		{"unknown pool", "PATCH", "/api/storage/pools/nope", `{"auto_mount":true}`, http.StatusNotFound, "unknown_pool"},
 		{"command failure carries its message", "POST", "/api/storage/mount", `{"uuid":"` + poolUUID + `"}`, http.StatusInternalServerError, "storage_failed"},
 		{"missing body", "POST", "/api/storage/mount", "", http.StatusBadRequest, "bad_request"},

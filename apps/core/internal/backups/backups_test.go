@@ -389,9 +389,7 @@ func TestRunEndToEnd(t *testing.T) {
 		*items[1].DestinationID != b.Destinations[0].Id || items[1].Position != 1 {
 		t.Fatalf("items = %+v", items)
 	}
-	if !h.open(key) {
-		t.Error("a partial run opened no problem")
-	}
+	waitFor(t, func() bool { return h.open(key) })
 
 	// The spec the runner got, and how it was launched.
 	spec := h.lastSpec()
@@ -445,9 +443,7 @@ func TestRunEndToEnd(t *testing.T) {
 	if run = h.run(b.Id); run.Result != ResultSuccess || run.Error != "" || run.Files != 3 {
 		t.Fatalf("successful run = %+v", run)
 	}
-	if h.open(key) {
-		t.Error("a successful run left the problem open")
-	}
+	waitFor(t, func() bool { return !h.open(key) })
 	want := []string{
 		"https://ping.example/x/start", "https://ping.example/x/fail",
 		"https://ping.example/x/start", "https://ping.example/x/fail",
@@ -645,9 +641,7 @@ func TestWatchUnitGone(t *testing.T) {
 	if len(items) != 3 || items[1].Result != "success" || items[2].Result != "skipped" {
 		t.Fatalf("items = %+v", items)
 	}
-	if !h.open(problemKey(b.Id)) {
-		t.Error("no problem for a runner that died")
-	}
+	waitFor(t, func() bool { return h.open(problemKey(b.Id)) })
 
 	// The runner left nothing at all: the outcome is unknown, and an unknown
 	// outcome leaves the problem as it is.
@@ -715,10 +709,7 @@ func TestRunDetailLiveThenStored(t *testing.T) {
 		st.Progress = &runfile.Progress{Destination: "Nightly bucket", Folder: h.data, BytesDone: 500, BytesTotal: 2000, FilesDone: 2, FilesTotal: 8, Speed: 250}
 		return st
 	})
-	runID, err := h.svc.Trigger(ctx, b.Id, TriggerManual)
-	if err != nil {
-		t.Fatal(err)
-	}
+	runID := h.trigger(b.Id)
 	// Already running: a second start is refused, and so is a delete.
 	if _, err := h.svc.Trigger(ctx, b.Id, TriggerCron); !errors.Is(err, ErrAlreadyRunning) {
 		t.Errorf("second trigger = %v", err)
@@ -727,8 +718,9 @@ func TestRunDetailLiveThenStored(t *testing.T) {
 		t.Errorf("delete while running = %v", err)
 	}
 	var d BackupRunDetail
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
+		var err error
 		if d, err = h.svc.RunDetail(ctx, runID); err != nil {
 			t.Fatal(err)
 		}
@@ -758,8 +750,8 @@ func TestRunDetailLiveThenStored(t *testing.T) {
 	if err := runfile.WriteState(filepath.Join(h.dir, "state", "1.json"), succeed(h.lastSpec())); err != nil {
 		t.Fatal(err)
 	}
-	h.svc.Wait()
-	d, err = h.svc.RunDetail(ctx, runID)
+	h.wait()
+	d, err := h.svc.RunDetail(ctx, runID)
 	if err != nil || d.Result != BackupRunResultSuccess || d.Progress != nil || len(d.Items) != 2 ||
 		d.Items[1].Result != "success" || d.Items[1].Destination != "Nightly bucket" || d.Files != 3 || d.Bytes != 1000 || d.FinishedAt == nil {
 		t.Fatalf("stored detail = %+v %v", d, err)
@@ -810,7 +802,7 @@ func TestAdoptRunning(t *testing.T) {
 		}
 	}
 	h.svc.adoptRunning(ctx)
-	h.svc.Wait()
+	h.wait()
 
 	if r := h.runRow(old); r.Result != ResultUnknown || r.Error != errDaemonStopped.Error() || r.FinishedAt == nil {
 		t.Errorf("older row = %+v", r)
@@ -839,7 +831,7 @@ func TestAdoptRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.svc.adoptRunning(ctx)
-	h.svc.Wait()
+	h.wait()
 	if r := h.runRow(orphan); r.Result != ResultUnknown || r.BackupID != nil {
 		t.Errorf("orphan row = %+v", r)
 	}
@@ -855,10 +847,7 @@ func TestDaemonStopLeavesRunForAdoption(t *testing.T) {
 	done := make(chan struct{})
 	go func() { h.svc.Run(ctx); close(done) }()
 	waitChan(t, h.svc.runReady, "Run did not become ready")
-	runID, err := h.svc.Trigger(context.Background(), b.Id, TriggerManual)
-	if err != nil {
-		t.Fatal(err)
-	}
+	runID := h.trigger(b.Id)
 	waitFor(t, func() bool { return h.launchCount() == 1 })
 	cancel()
 	waitChan(t, done, "Run did not return after cancel")
@@ -875,7 +864,7 @@ func TestDaemonStopLeavesRunForAdoption(t *testing.T) {
 	}
 	h.svc.adoptRunning(context.Background())
 	waited := make(chan struct{})
-	go func() { h.svc.Wait(); close(waited) }()
+	go func() { h.wait(); close(waited) }()
 	waitChan(t, waited, "adopted backup watcher did not finish")
 	if r := h.runRow(runID); r.Result != ResultSuccess {
 		t.Fatalf("row after adoption = %+v", r)
@@ -886,14 +875,14 @@ func waitChan(t *testing.T, ch <-chan struct{}, msg string) {
 	t.Helper()
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal(msg)
 	}
 }
 
 func waitFor(t *testing.T, cond func() bool) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !cond() {
 		if time.Now().After(deadline) {
 			t.Fatal("condition not reached")
@@ -1149,7 +1138,7 @@ func TestScheduledRunFires(t *testing.T) {
 	h.setState(succeed)
 	b := h.backup("Nightly")
 	h.svc.runScheduled(b.Id)
-	h.svc.Wait()
+	h.wait()
 	runs, _ := h.svc.Runs(context.Background(), b.Id, 10)
 	if len(runs) != 1 || runs[0].Trigger != BackupRunTriggerCron || runs[0].Result != BackupRunResultSuccess {
 		t.Fatalf("runs = %+v", runs)

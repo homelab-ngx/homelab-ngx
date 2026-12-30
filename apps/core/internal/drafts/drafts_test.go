@@ -16,6 +16,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store/storetest"
@@ -79,7 +80,7 @@ func newService(t *testing.T) (*Service, *fakeStacks) {
 	t.Helper()
 	st, _ := storetest.Open(t)
 	fs := &fakeStacks{}
-	s := New(filepath.Join(t.TempDir(), "drafts"), parseRunner{t: t}, st, fs, stacks.GPU{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := New(filepath.Join(t.TempDir(), "drafts"), parseRunner{t: t}, st, jobstest.Start(t, st), fs, stacks.GPU{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return s, fs
 }
 

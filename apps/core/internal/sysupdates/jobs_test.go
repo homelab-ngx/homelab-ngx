@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,33 +23,38 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
+
+// clock is a time a test moves while a job reads it.
+type clock struct{ t atomic.Pointer[time.Time] }
+
+func newClock(t time.Time) *clock { c := &clock{}; c.set(t); return c }
+
+func (c *clock) get() time.Time  { return *c.t.Load() }
+func (c *clock) set(t time.Time) { c.t.Store(&t) }
+
+// newQueue is a running queue on a store of its own.
+func newQueue(t *testing.T) *jobs.Service {
+	t.Helper()
+	st, _ := storetest.Open(t)
+	return jobstest.Start(t, st)
+}
 
 func newSysupdatesJobsModule(t *testing.T, f *cmdrunnertest.Fake) (*Module, *jobs.Service, func()) {
 	t.Helper()
 	st, _ := storetest.Open(t)
 	dir := t.TempDir()
-	m := New(f, dir)
+	j := jobstest.New(t, st)
+	j.SetBootID("boot-1")
+	m := New(f, dir, j)
 	m.SetImage(true)
 	m.SetDeploy(DeployConfig{Source: "github:homelab-ngx/homelab-ngx", Socket: "/run/homelab.sock", Exe: "/usr/bin/homelab-daemon"})
 	m.deployPollEvery = 5 * time.Millisecond
 
-	j := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	j.SetBootID("boot-1")
-	m.UseJobs(j)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = j.Run(ctx)
-	}()
-	stop := func() {
-		cancel()
-		<-done
-	}
-	t.Cleanup(stop)
+	jobstest.Run(t, j)
+	stop := func() { jobstest.Stop(j) }
 	return m, j, stop
 }
 
@@ -417,7 +423,7 @@ func TestJobsHostUpdateDaemonRestartAdoptionAndReboot(t *testing.T) {
 			return res, &cmdrunner.Error{Result: res, Err: errors.New("inactive")}
 		})
 
-		m := New(f, dir)
+		m := New(f, dir, jobstest.New(t, st))
 		m.SetImage(true)
 		m.deployPollEvery = 5 * time.Millisecond
 
@@ -444,7 +450,7 @@ func TestJobsHostUpdateDaemonRestartAdoptionAndReboot(t *testing.T) {
 		// Daemon restarts on same boot: adopts surviving deploy unit without calling systemd-run.
 		j2 := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		j2.SetBootID("boot-1")
-		m.UseJobs(j2)
+		m.useJobs(j2)
 
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
@@ -477,7 +483,7 @@ func TestJobsHostUpdateDaemonRestartAdoptionAndReboot(t *testing.T) {
 
 		f := cmdrunnertest.NewFake()
 		f.On("systemctl", "is-active", deployUnit).FailCode(3, "inactive\n")
-		m := New(f, dir)
+		m := New(f, dir, jobstest.New(t, st))
 		m.SetImage(true)
 
 		writeDeployRecord(t, deployFilePath(m), CoreDeploy{
@@ -501,7 +507,7 @@ func TestJobsHostUpdateDaemonRestartAdoptionAndReboot(t *testing.T) {
 
 		j2 := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		j2.SetBootID("boot-new")
-		m.UseJobs(j2)
+		m.useJobs(j2)
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() { defer close(done); _ = j2.Run(runCtx) }()
@@ -665,7 +671,7 @@ func TestVersionStatesSeparateAndDeferredActivation(t *testing.T) {
 func TestOpenAPIDocumentsDeferredExtensionActivation(t *testing.T) {
 	mux := http.NewServeMux()
 	api := humago.New(mux, huma.DefaultConfig("test", "1.0.0"))
-	m := New(cmdrunnertest.NewFake(), t.TempDir())
+	m := New(cmdrunnertest.NewFake(), t.TempDir(), newQueue(t))
 	NewHTTP(m).Register(httpx.APIs{Operator: api})
 
 	spec := api.OpenAPI()

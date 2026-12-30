@@ -21,7 +21,6 @@ import (
 	"golang.org/x/sync/singleflight"
 	"homelab-ngx.com/core/internal/config"
 	"homelab-ngx.com/core/internal/jobs"
-	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/storage/bcachefs"
 )
 
@@ -187,7 +186,6 @@ type Service struct {
 	// Pool changes (pools.go, operation.go).
 	poolMu     sync.Mutex // one create, add, remove or delete at a time
 	users      Users      // who uses a pool's folders; may be nil
-	notify     Notifier   // tells the operator when disk removal finishes or fails; may be nil
 	bg         context.Context
 	opMu       sync.Mutex
 	ops        map[string]*poolOp // by pool uuid
@@ -197,13 +195,13 @@ type Service struct {
 	jobs       *jobs.Service
 }
 
-// New wires a Service.
-func New(bc *bcachefs.Client, cfg *config.Manager, log *slog.Logger) *Service {
+// New wires a Service. Disk removals and subvolume deletions run as jobs in j.
+func New(bc *bcachefs.Client, cfg *config.Manager, j *jobs.Service, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{
-		bc: bc, cfg: cfg, log: log,
+	s := &Service{
+		bc: bc, jobs: j, cfg: cfg, log: log,
 		health: map[string]DiskHealth{}, sizes: map[string]folderSize{}, trees: map[string]folderTree{},
 		now: time.Now, ttl: statusTTL, onBcachefs: bc.OnBcachefs,
 		mkdir:     func(path string) error { return os.MkdirAll(path, 0o755) },
@@ -227,15 +225,9 @@ func New(bc *bcachefs.Client, cfg *config.Manager, log *slog.Logger) *Service {
 		settingsChanged: make(chan struct{}, 1),
 		findSystemPart:  bc.FindSystemPartition,
 	}
+	s.registerJobHandlers()
+	return s
 }
-
-// Notifier receives storage operation events (*notifications.Notifier).
-type Notifier interface {
-	Send(ctx context.Context, m notifications.Message) (string, error)
-}
-
-// UseNotifier sets the notification sink for storage operations.
-func (s *Service) UseNotifier(n Notifier) { s.notify = n }
 
 // UseStore keeps measured folder sizes in m across restarts.
 func (s *Service) UseStore(m MetaStore) { s.meta = m }

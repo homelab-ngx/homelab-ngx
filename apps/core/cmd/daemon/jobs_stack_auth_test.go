@@ -83,7 +83,8 @@ func TestJobsStackAuthorizationAndResponseRedactionThroughRealListener(t *testin
 	stateDir := filepath.Join(dir, "state")
 
 	src := &stubStackSource{}
-	stacksSvc := stacks.New(st, src, stacks.Host{
+	jobsSvc := jobs.New(st, nil)
+	stacksSvc := stacks.New(st, jobsSvc, src, stacks.Host{
 		Runner:       cmdrunnertest.NewFake(),
 		Domain:       "example.com",
 		StateDir:     stateDir,
@@ -120,7 +121,6 @@ func TestJobsStackAuthorizationAndResponseRedactionThroughRealListener(t *testin
 	revokableURL := "github:test/revokable"
 	revToken, revAddr := installStack("revokable", revokableURL, "rev33333", stacks.APIRead, stacks.APIControl)
 
-	jobsSvc := jobs.New(st, nil)
 	jobsSvc.SetStackScopeChecker(stacksSvc.HasAPIScope)
 
 	var revokableRuns atomic.Int32

@@ -11,6 +11,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/power"
 )
@@ -129,12 +130,16 @@ func TestNewFailedUnitsAreListedAndDoNotUndoTheUpdate(t *testing.T) {
 func TestStartRefusesWhileAnUpdateRuns(t *testing.T) {
 	t.Parallel()
 	f := cmdrunnertest.NewFake()
-	m := New(f, t.TempDir())
+	m := New(f, t.TempDir(), newQueue(t))
 	m.SetImage(true)
 	m.SetDeploy(DeployConfig{Exe: "/bin/daemon", Socket: "/s"})
 	f.On("systemctl", "is-active", deployUnit).Reply("active\n")
-	if _, err := m.StartImage(context.Background(), KindCoreUpdate, ""); !errors.Is(err, ErrDeployRunning) {
-		t.Fatalf("running: %v", err)
+	d, err := m.StartImage(context.Background(), KindCoreUpdate, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j := waitSysupdateJobTerminal(t, m.jobs, *d.JobId); j.State != jobs.StateFailed || j.OutcomeCode != "deploy_running" {
+		t.Fatalf("job = %+v", j)
 	}
 	if len(f.CallsMatching("systemd-run")) != 0 {
 		t.Fatal("a refused update must not start a unit")
@@ -146,10 +151,10 @@ func TestStartStartsTheUnitAndInterruptedIsClosed(t *testing.T) {
 	f := cmdrunnertest.NewFake()
 	f.On("systemctl", "is-active", deployUnit).FailCode(3, "inactive\n")
 	f.On("systemd-run").Reply("")
-	m := New(f, t.TempDir())
+	m := New(f, t.TempDir(), newQueue(t))
 	m.SetImage(true)
-	now := time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC)
-	m.now = func() time.Time { return now }
+	now := newClock(time.Date(2026, 11, 16, 12, 0, 0, 0, time.UTC))
+	m.now = now.get
 	m.SetDeploy(DeployConfig{Source: "github:o/r", Exe: "/bin/daemon", Socket: "/s"})
 	d, err := m.StartImage(context.Background(), KindCoreUpdate, "")
 	if err != nil || d.Result != DeployRunning {
@@ -165,7 +170,7 @@ func TestStartStartsTheUnitAndInterruptedIsClosed(t *testing.T) {
 		t.Fatalf("got %+v", got[0])
 	}
 	// The unit is gone and wrote no result: interrupted.
-	now = now.Add(time.Minute)
+	now.set(now.get().Add(time.Minute))
 	if got := m.Deploys(context.Background()); got[0].Result != DeployInterrupted || got[0].FinishedAt == nil {
 		t.Fatalf("got %+v", got[0])
 	}
@@ -179,7 +184,7 @@ func TestStartCapsABuildsMemory(t *testing.T) {
 		f := cmdrunnertest.NewFake()
 		f.On("systemctl", "is-active", deployUnit).FailCode(3, "inactive\n")
 		f.On("systemd-run").Reply("")
-		m := New(f, t.TempDir())
+		m := New(f, t.TempDir(), newQueue(t))
 		m.SetImage(true)
 		m.SetDeploy(DeployConfig{Source: "github:o/r", Exe: "/bin/daemon", Socket: "/s"})
 		if _, err := m.StartImage(context.Background(), kind, ""); err != nil {
@@ -210,7 +215,7 @@ func (f *fakePower) Request(_ context.Context, a power.PowerAction, force, _ boo
 func TestRebootGoesThroughPower(t *testing.T) {
 	t.Parallel()
 	f := cmdrunnertest.NewFake()
-	m := New(f, t.TempDir())
+	m := New(f, t.TempDir(), newQueue(t))
 	p := &fakePower{}
 	m.SetPower(p)
 	if err := m.reboot(context.Background()); err != nil || len(p.asked) != 1 || p.asked[0] != power.Reboot {
@@ -296,42 +301,6 @@ func TestDeployNotificationMessages(t *testing.T) {
 		if msg.Severity != tc.wantSev || msg.Event != tc.wantEvent || msg.Title != tc.wantTitle || msg.Path != deployUpdatesPath {
 			t.Errorf("%s: got %+v", tc.name, msg)
 		}
-	}
-}
-
-func TestStartBuildAndFinishedDeploysDeduplicate(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 11, 28, 12, 0, 0, 0, time.UTC)
-	f := cmdrunnertest.NewFake()
-	f.On("systemctl", "is-active", deployUnit).FailCode(3, "inactive\n")
-	f.On("systemd-run").Reply("")
-	dir := t.TempDir()
-	m := New(f, dir)
-	m.SetImage(true)
-	m.now = func() time.Time { return now }
-	m.SetDeploy(DeployConfig{Source: "github:o/r", Exe: "/bin/daemon", Socket: "/s"})
-	n := &fakeNotifier{}
-	m.SetNotifier(n)
-
-	d, err := m.StartImage(context.Background(), KindBuild, "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(n.sent) != 1 || n.sent[0].Event != "host.rebuild" || n.sent[0].Severity != notifications.Info {
-		t.Fatalf("start build sent = %+v", n.sent)
-	}
-
-	// Pre-existing old deploy is skipped on bootstrap, recent finished deploy is emitted once.
-	oldFin := now.Add(-2 * time.Hour)
-	recentFin := now.Add(-2 * time.Minute)
-	st := m.deploys()
-	_ = st.put(CoreDeploy{Id: 10, Kind: KindCoreUpdate, Version: "0.8.0", Result: DeployHealthy, Phase: "Updated", FinishedAt: &oldFin})
-	_ = st.put(CoreDeploy{Id: d.Id, Kind: KindBuild, Version: "0.9.0", Result: DeployHealthy, Phase: "Built 0.9.0", FinishedAt: &recentFin})
-
-	m.notifyFinishedDeploys(context.Background())
-	m.notifyFinishedDeploys(context.Background())
-	if len(n.sent) != 2 || n.sent[1].Title != "OS Image 0.9.0 built" {
-		t.Fatalf("finished deploy sent = %+v", n.sent)
 	}
 }
 

@@ -16,6 +16,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/services"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store"
@@ -886,7 +887,7 @@ func TestCLIRealDaemonApproveServicesAndGrants(t *testing.T) {
 		]
 	}`)
 	src := &fakeStackSource{rev: "11111112222222", manifest: manifest}
-	svc := stacks.New(st, src, stacks.Host{
+	svc := stacks.New(st, jobstest.Start(t, st), src, stacks.Host{
 		Runner:   inactiveRunner{},
 		StateDir: filepath.Join(dir, "state"),
 		UnitsDir: filepath.Join(dir, "units"),

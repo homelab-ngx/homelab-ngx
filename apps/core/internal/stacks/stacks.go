@@ -210,8 +210,8 @@ type Service struct {
 	compareCommits func(ctx context.Context, r store.Stack, installedRev, backupRev string, backupTakenAt time.Time) (CommitOrder, error)
 }
 
-// New wires the service. notifier may be nil.
-func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Logger) *Service {
+// New wires the service and registers its actions with j. notifier may be nil.
+func New(st *store.Store, j *jobs.Service, src Source, host Host, notifier Notifier, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -225,7 +225,7 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 		ownerOf = fileOwner
 	}
 	s := &Service{
-		st: st, src: src, host: host, r: host.Runner, notifier: notifier, log: log, now: time.Now,
+		st: st, jobs: j, src: src, host: host, r: host.Runner, notifier: notifier, log: log, now: time.Now,
 		probe: httpProbe, healthTimeout: 5 * time.Minute, healthEvery: 3 * time.Second, monitorEvery: time.Minute,
 		ops: map[string]*operation{}, ctx: context.Background(), shellSlots: make(chan struct{}, shellSessions),
 		statDir: isDir, timeZone: HostTimeZone, statOwner: statOwner, statfs: diskRoom, bootID: readBootID,
@@ -258,6 +258,7 @@ func New(st *store.Store, src Source, host Host, notifier Notifier, log *slog.Lo
 	if host.MirrorsDir != "" {
 		s.history = gitHistory{r: host.Runner, dir: host.MirrorsDir, tokenFiles: host.GitHubTokenFiles, keys: s.sshKeys, ownerOf: s.owner}
 	}
+	s.registerJobHandlers()
 	return s
 }
 

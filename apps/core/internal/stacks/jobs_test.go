@@ -3,8 +3,6 @@ package stacks
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -14,28 +12,14 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/store"
 )
 
 func newJobsRuntime(t *testing.T) (*Service, *jobs.Service, *fakeSource, *fakeHost, func()) {
 	t.Helper()
 	svc, fs, h := newRuntime(t)
-	j := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	j.SetStackScopeChecker(svc.HasAPIScope)
-	svc.UseJobs(j)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = j.Run(ctx)
-	}()
-	stop := func() {
-		cancel()
-		<-done
-	}
-	t.Cleanup(stop)
-	return svc, j, fs, h, stop
+	return svc, svc.jobs, fs, h, func() { jobstest.Stop(svc.jobs) }
 }
 
 type ctxRunner struct {
@@ -78,6 +62,18 @@ func waitForJobTerminal(t *testing.T, j *jobs.Service, id int64) jobs.Job {
 	got, _ := j.Get(context.Background(), id)
 	t.Fatalf("job %d did not finish in time; state=%s step=%s wait=%+v", id, got.State, got.Step, got.Wait)
 	return got
+}
+
+// updateJob returns the newest stack.update job once it has ended.
+func updateJob(t *testing.T, svc *Service) jobs.Job {
+	t.Helper()
+	for _, j := range waitForJobCount(t, svc.jobs, 1) {
+		if j.Action == JobActionUpdate {
+			return waitForJobTerminal(t, svc.jobs, j.ID)
+		}
+	}
+	t.Fatal("there is no update job")
+	return jobs.Job{}
 }
 
 func waitForJobCount(t *testing.T, j *jobs.Service, want int) []jobs.Job {
@@ -185,13 +181,7 @@ func TestJobsQuietUpdateInitiatorSchedule(t *testing.T) {
 	t.Parallel()
 	svc, _, _, fv := newV13Runtime(t)
 	ctx := context.Background()
-	j := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	j.SetStackScopeChecker(svc.HasAPIScope)
-	svc.UseJobs(j)
-	runCtx, cancel := context.WithCancel(ctx)
-	doneJ := make(chan struct{})
-	go func() { defer close(doneJ); _ = j.Run(runCtx) }()
-	t.Cleanup(func() { cancel(); <-doneJ })
+	j := svc.jobs
 
 	moved := strings.Repeat("b", 40)
 	moveNixpkgs(svc, moved)
@@ -313,8 +303,8 @@ func TestJobsRetryLegacyStackLogLink(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	svc, _, _ := newRuntime(t)
-	j := jobs.New(svc.st, slog.Default())
-	svc.UseJobs(j)
+	j := jobstest.New(t, svc.st)
+	svc.useJobs(j)
 	old, err := j.Create(ctx, jobs.CreateRequest{
 		Feature:   "stacks",
 		Action:    JobActionInstall,
@@ -536,9 +526,9 @@ func TestJobsDaemonRestartAndRebootRecovery(t *testing.T) {
 		t.Parallel()
 		svc, fs, _ := newRuntime(t)
 		ctx := context.Background()
-		j1 := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		j1 := jobstest.New(t, svc.st)
 		j1.SetBootID("boot-1")
-		svc.UseJobs(j1)
+		svc.useJobs(j1)
 
 		// Install gen 1 first.
 		ctx1, cancel1 := context.WithCancel(ctx)
@@ -578,11 +568,11 @@ func TestJobsDaemonRestartAndRebootRecovery(t *testing.T) {
 		}
 
 		// Daemon restarts: StartWanted marks the unfinished build interrupted, then Jobs reconciles.
-		j2 := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		j2 := jobstest.New(t, svc.st)
 		j2.SetBootID("boot-1")
 		j2.RequireFeatureReady("stacks")
 		svc.SetRecoveryReady(func() { j2.MarkFeatureReady("stacks") })
-		svc.UseJobs(j2)
+		svc.useJobs(j2)
 
 		svc.StartWanted(ctx)
 		ctx2, cancel2 := context.WithCancel(ctx)
@@ -600,9 +590,9 @@ func TestJobsDaemonRestartAndRebootRecovery(t *testing.T) {
 		t.Parallel()
 		svc, fs, h := newRuntime(t)
 		ctx := context.Background()
-		j1 := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		j1 := jobstest.New(t, svc.st)
 		j1.SetBootID("boot-1")
-		svc.UseJobs(j1)
+		svc.useJobs(j1)
 
 		// Install gen 1 first.
 		ctx1, cancel1 := context.WithCancel(ctx)
@@ -662,11 +652,11 @@ func TestJobsDaemonRestartAndRebootRecovery(t *testing.T) {
 		}
 
 		// Restart: StartWanted resumes health check on gen 2 and succeeds; Jobs finishes the job as completed.
-		j2 := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		j2 := jobstest.New(t, svc.st)
 		j2.SetBootID("boot-1")
 		j2.RequireFeatureReady("stacks")
 		svc.SetRecoveryReady(func() { j2.MarkFeatureReady("stacks") })
-		svc.UseJobs(j2)
+		svc.useJobs(j2)
 
 		svc.StartWanted(ctx)
 		ctx2, cancel2 := context.WithCancel(ctx)
@@ -684,9 +674,9 @@ func TestJobsDaemonRestartAndRebootRecovery(t *testing.T) {
 		t.Parallel()
 		svc, _, _ := newRuntime(t)
 		ctx := context.Background()
-		j1 := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		j1 := jobstest.New(t, svc.st)
 		j1.SetBootID("boot-old")
-		svc.UseJobs(j1)
+		svc.useJobs(j1)
 
 		attID, err := svc.st.Queries().InsertStackUpdate(ctx, store.InsertStackUpdateParams{
 			Stack: "immich", Kind: opUpdate, Rev: "bbbbbbb2",
@@ -709,9 +699,9 @@ func TestJobsDaemonRestartAndRebootRecovery(t *testing.T) {
 		}
 
 		// Host boots into a new boot ID.
-		j2 := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		j2 := jobstest.New(t, svc.st)
 		j2.SetBootID("boot-new")
-		svc.UseJobs(j2)
+		svc.useJobs(j2)
 
 		runCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})

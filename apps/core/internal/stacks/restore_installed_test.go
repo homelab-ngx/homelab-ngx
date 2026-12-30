@@ -16,21 +16,6 @@ import (
 	"homelab-ngx.com/core/internal/store"
 )
 
-func waitOp(t *testing.T, svc *Service, name string) {
-	t.Helper()
-	svc.mu.Lock()
-	o := svc.ops[name]
-	svc.mu.Unlock()
-	if o == nil {
-		return
-	}
-	select {
-	case <-o.done:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("timed out waiting for op on %s", name)
-	}
-}
-
 const restoreTestManifest = `{
   "version": "1.4",
   "name": "app",
@@ -62,7 +47,7 @@ func installRunningStack(t *testing.T, svc *Service, src *fakeSource, host *fake
 	if _, err := svc.Start(ctx, name); err != nil {
 		t.Fatalf("Start(%s): %v", name, err)
 	}
-	waitOp(t, svc, name)
+	waitIdle(t, svc, name)
 	s, err := svc.Get(ctx, name)
 	if err != nil {
 		t.Fatalf("Get(%s): %v", name, err)
@@ -422,7 +407,7 @@ func TestInstalledRestoreNewerCommitGuardGitAndFallback(t *testing.T) {
 	if _, err := svc.Start(ctx, "app"); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	waitOp(t, svc, "app")
+	waitIdle(t, svc, "app")
 	_ = host
 
 	// 1. Backup from newer commit B onto installed A: refused without RestoreVersion.
@@ -559,7 +544,7 @@ func TestPreviousCopySwapAndRemove(t *testing.T) {
 	if err != nil {
 		t.Fatalf("SwapPreviousCopy: %v", err)
 	}
-	waitOp(t, svc, "app")
+	waitIdle(t, svc, "app")
 	if b, err := os.ReadFile(filepath.Join(stateDir, "root", "var", "lib", "app", "v.txt")); err != nil || string(b) != "v1" {
 		t.Fatalf("after swap active = %q (err %v), want v1", string(b), err)
 	}

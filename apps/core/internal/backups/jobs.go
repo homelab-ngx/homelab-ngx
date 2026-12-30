@@ -25,26 +25,6 @@ const (
 	JobActionRestoreSettings = "restore.settings"
 )
 
-// UseJobs connects backups and restores to the durable Jobs queue and registers
-// their action handlers. Destination probes, tests, browsing, and restore
-// planning stay out of Jobs.
-func (s *Service) UseJobs(j *jobs.Service) {
-	s.mu.Lock()
-	s.jobs = j
-	s.mu.Unlock()
-	if j == nil {
-		return
-	}
-	s.registerJobHandlers(j)
-}
-
-func (s *Service) jobsService() *jobs.Service {
-	s.mu.Lock()
-	j := s.jobs
-	s.mu.Unlock()
-	return j
-}
-
 type pendingRestorePlan struct {
 	op       *restoreOp
 	destRow  store.BackupDestination
@@ -61,9 +41,11 @@ type settingsRestoreOutcome struct {
 	err error
 }
 
-func (s *Service) registerJobHandlers(j *jobs.Service) {
+// registerJobHandlers registers the backup and restore actions. Destination
+// probes, tests, browsing, and restore planning stay out of Jobs.
+func (s *Service) registerJobHandlers() {
 	// ── backup.run ────────────────────────────────────────────────────────
-	j.RegisterAction(JobActionRun, jobs.ActionHandler{
+	s.jobs.RegisterAction(JobActionRun, jobs.ActionHandler{
 		Feature:                 "backups",
 		RequiredScope:           httpx.ScopeOperator,
 		ReconcilePolicy:         jobs.ReconcileReconnect,
@@ -116,7 +98,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 	})
 
 	// ── backup.preview ────────────────────────────────────────────────────
-	j.RegisterAction(JobActionPreview, jobs.ActionHandler{
+	s.jobs.RegisterAction(JobActionPreview, jobs.ActionHandler{
 		Feature:                 "backups",
 		RequiredScope:           httpx.ScopeOperator,
 		ReconcilePolicy:         jobs.ReconcileReconnect,
@@ -163,7 +145,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 	})
 
 	// ── backup.check ──────────────────────────────────────────────────────
-	j.RegisterAction(JobActionCheck, jobs.ActionHandler{
+	s.jobs.RegisterAction(JobActionCheck, jobs.ActionHandler{
 		Feature:                 "backups",
 		RequiredScope:           httpx.ScopeOperator,
 		ReconcilePolicy:         jobs.ReconcileReconnect,
@@ -223,7 +205,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 	// ── restore.stacks ────────────────────────────────────────────────────
 	// Never replayed after restart or reboot; Retryable is false so manual
 	// review of per-stack outcomes is always required before starting a new restore.
-	j.RegisterAction(JobActionRestoreStacks, jobs.ActionHandler{
+	s.jobs.RegisterAction(JobActionRestoreStacks, jobs.ActionHandler{
 		Feature:                 "restore",
 		RequiredScope:           httpx.ScopeOperator,
 		ReconcilePolicy:         jobs.ReconcileInterrupt,
@@ -301,7 +283,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 
 	// ── restore.settings ──────────────────────────────────────────────────
 	// Never replayed after restart or reboot; manual review required before retry.
-	j.RegisterAction(JobActionRestoreSettings, jobs.ActionHandler{
+	s.jobs.RegisterAction(JobActionRestoreSettings, jobs.ActionHandler{
 		Feature:                 "restore",
 		RequiredScope:           httpx.ScopeOperator,
 		ReconcilePolicy:         jobs.ReconcileInterrupt,
@@ -458,14 +440,8 @@ func (s *Service) destinationSecretValues(ctx context.Context, destIDs []int64) 
 }
 
 // TriggerWithJob starts or queues a backup run and returns both its backup_runs
-// ID (0 if still queued behind a busy destination) and durable job ID (nil when
-// Jobs is not wired).
+// ID (0 if still queued behind a busy destination) and durable job ID.
 func (s *Service) TriggerWithJob(ctx context.Context, id int64, trigger string) (int64, *int64, error) {
-	j := s.jobsService()
-	if j == nil {
-		runID, err := s.Trigger(ctx, id, trigger)
-		return runID, nil, err
-	}
 	b, err := s.backupRow(ctx, id)
 	if err != nil {
 		return 0, nil, err
@@ -480,7 +456,7 @@ func (s *Service) TriggerWithJob(ctx context.Context, id int64, trigger string) 
 		init = jobs.JobInitiator{Kind: jobs.InitiatorOperator}
 	}
 
-	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature:   "backups",
 		Action:    JobActionRun,
 		Target:    jobs.JobTarget{Kind: "backup", ID: strconv.FormatInt(id, 10), Label: b.Name},
@@ -502,12 +478,12 @@ func (s *Service) TriggerWithJob(ctx context.Context, id int64, trigger string) 
 		}
 		return 0, nil, unwrapBackupValidationError(err)
 	}
-	runID := s.waitBackupRunID(ctx, j, job.ID)
+	runID := s.waitBackupRunID(ctx, job.ID)
 	jid := job.ID
 	return runID, &jid, nil
 }
 
-func (s *Service) waitBackupRunID(ctx context.Context, j *jobs.Service, jobID int64) int64 {
+func (s *Service) waitBackupRunID(ctx context.Context, jobID int64) int64 {
 	parseID := func(jb jobs.Job) int64 {
 		if jb.Links.FeatureRecordKind == "backup_run" && jb.Links.FeatureRecordID != "" {
 			if n, err := strconv.ParseInt(jb.Links.FeatureRecordID, 10, 64); err == nil && n > 0 {
@@ -516,7 +492,7 @@ func (s *Service) waitBackupRunID(ctx context.Context, j *jobs.Service, jobID in
 		}
 		return 0
 	}
-	cur, ch, cancel, err := j.SubscribeJob(ctx, jobID)
+	cur, ch, cancel, err := s.jobs.SubscribeJob(ctx, jobID)
 	if err != nil {
 		return 0
 	}
@@ -776,8 +752,7 @@ func (s *Service) enqueuePreviewJob(ctx context.Context, id int64) error {
 	if _, err := s.previewPlan(ctx, b); err != nil {
 		return err
 	}
-	j := s.jobsService()
-	_, err = j.Enqueue(ctx, jobs.EnqueueRequest{
+	_, err = s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature: "backups",
 		Action:  JobActionPreview,
 		Target:  jobs.JobTarget{Kind: "backup", ID: strconv.FormatInt(id, 10), Label: b.Name},
@@ -965,8 +940,7 @@ func (s *Service) enqueueCheckDestinationJob(ctx context.Context, id int64, sche
 	if scheduled {
 		init = jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "repository-check"}
 	}
-	j := s.jobsService()
-	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature:   "backups",
 		Action:    JobActionCheck,
 		Target:    jobs.JobTarget{Kind: "destination", ID: strconv.FormatInt(id, 10), Label: row.Name},
@@ -1140,7 +1114,6 @@ func (s *Service) reconcileCheckDestinationJob(ctx context.Context, job jobs.Job
 // ── Restore jobs ──────────────────────────────────────────────────────────
 
 func (s *Service) enqueueRestoreStacksJob(ctx context.Context, op *restoreOp, destRow store.BackupDestination, prepared []preparedRestoreStack) (BackupRestoreOperation, error) {
-	j := s.jobsService()
 	stackNames := make([]string, len(prepared))
 	items := make([]jobs.ItemSpec, len(prepared))
 	for i, ps := range prepared {
@@ -1164,7 +1137,7 @@ func (s *Service) enqueueRestoreStacksJob(ctx context.Context, op *restoreOp, de
 	}
 	s.mu.Unlock()
 
-	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature: "restore",
 		Action:  JobActionRestoreStacks,
 		Target:  jobs.JobTarget{Kind: "destination", ID: strconv.FormatInt(destRow.ID, 10), Label: destRow.Name},
@@ -1197,7 +1170,7 @@ func (s *Service) enqueueRestoreStacksJob(ctx context.Context, op *restoreOp, de
 	op.view.JobId = &jid
 	snap := cloneRestoreOp(op.view)
 	s.mu.Unlock()
-	s.watchPendingJob(j, jid, func(jb jobs.Job) {
+	s.watchPendingJob(jid, func(jb jobs.Job) {
 		s.finishPendingRestore(op, jb)
 	})
 	return snap, nil
@@ -1206,14 +1179,14 @@ func (s *Service) enqueueRestoreStacksJob(ctx context.Context, op *restoreOp, de
 // watchPendingJob subscribes to jobID until it starts running or finishes.
 // If the job finishes before its Run handler starts (canceled while queued or
 // failed pre-start validation), onTerminal cleans up the pending state.
-func (s *Service) watchPendingJob(j *jobs.Service, jobID int64, onTerminal func(jobs.Job)) {
+func (s *Service) watchPendingJob(jobID int64, onTerminal func(jobs.Job)) {
 	s.mu.Lock()
 	base := s.base
 	s.mu.Unlock()
 	if base == nil {
 		base = context.Background()
 	}
-	cur, ch, cancel, err := j.SubscribeJob(base, jobID)
+	cur, ch, cancel, err := s.jobs.SubscribeJob(base, jobID)
 	if err != nil {
 		return
 	}
@@ -1426,7 +1399,7 @@ func (s *Service) reconcileRestoreStacksJob(ctx context.Context, job jobs.Job, p
 
 	// Preserve completed/failed/canceled/skipped per-stack outcomes; mark any
 	// running or queued items as interrupted so the operator can review them.
-	if len(job.Items) > 0 && s.jobsService() != nil {
+	if len(job.Items) > 0 {
 		now := s.now().UTC()
 		updated := make([]jobs.ItemSpec, 0, len(job.Items))
 		changed := false
@@ -1453,7 +1426,7 @@ func (s *Service) reconcileRestoreStacksJob(ctx context.Context, job jobs.Job, p
 			updated = append(updated, spec)
 		}
 		if changed {
-			_, _ = s.jobsService().UpsertItems(ctx, job.ID, updated)
+			_, _ = s.jobs.UpsertItems(ctx, job.ID, updated)
 		}
 	}
 
@@ -1465,7 +1438,6 @@ func (s *Service) reconcileRestoreStacksJob(ctx context.Context, job jobs.Job, p
 }
 
 func (s *Service) enqueueRestoreSettingsJob(ctx context.Context, destID int64, row store.BackupDestination, req ServerSettingsRestoreRequest) (ServerSettingsRestore, error) {
-	j := s.jobsService()
 	secStrs := make([]string, len(req.Sections))
 	items := make([]jobs.ItemSpec, len(req.Sections))
 	for i, k := range req.Sections {
@@ -1488,7 +1460,7 @@ func (s *Service) enqueueRestoreSettingsJob(ctx context.Context, destID int64, r
 	s.pendingSettings[pid] = &pendingSettingsRestore{req: req, done: done}
 	s.mu.Unlock()
 
-	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature: "restore",
 		Action:  JobActionRestoreSettings,
 		Target:  jobs.JobTarget{Kind: "destination", ID: strconv.FormatInt(destID, 10), Label: row.Name},
@@ -1509,7 +1481,7 @@ func (s *Service) enqueueRestoreSettingsJob(ctx context.Context, destID int64, r
 		s.mu.Unlock()
 		return ServerSettingsRestore{}, unwrapBackupValidationError(err)
 	}
-	s.watchPendingJob(j, job.ID, func(jb jobs.Job) {
+	s.watchPendingJob(job.ID, func(jb jobs.Job) {
 		s.finishPendingSettingsRestore(pid, jb)
 	})
 

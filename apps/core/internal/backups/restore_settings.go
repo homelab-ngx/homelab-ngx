@@ -148,10 +148,7 @@ func (s *Service) RestoreServerSettings(ctx context.Context, destID int64, req S
 	if row.Kind != string(KindRestic) {
 		return ServerSettingsRestore{}, invalid("invalid_destination", "only a restic destination can be restored")
 	}
-	if s.jobsService() != nil {
-		return s.enqueueRestoreSettingsJob(ctx, destID, row, req)
-	}
-	return s.restoreServerSettingsDirect(ctx, destID, req)
+	return s.enqueueRestoreSettingsJob(ctx, destID, row, req)
 }
 
 func (s *Service) restoreServerSettingsDirect(ctx context.Context, destID int64, req ServerSettingsRestoreRequest) (ServerSettingsRestore, error) {

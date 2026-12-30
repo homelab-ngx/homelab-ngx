@@ -78,17 +78,22 @@ func TestHTTPBackups(t *testing.T) {
 	}
 
 	var started BackupRunStarted
-	if code, m := call(t, h, "POST", one+"/run", "", &started); code != 202 || started.RunId == 0 {
+	if code, m := call(t, h, "POST", one+"/run", "", &started); code != 202 || started.JobId == nil {
 		t.Fatalf("run = %d %v", code, m)
 	}
-	h.svc.Wait()
+	h.wait()
+	// The answer leaves the run out when the queue is slow to start it.
+	runID := h.runOfJob(*started.JobId)
+	if started.RunId != 0 && started.RunId != runID {
+		t.Fatalf("run = %d, want %d", started.RunId, runID)
+	}
 	var detail BackupRunDetail
-	if code, _ := call(t, h, "GET", fmt.Sprintf("/api/backup-runs/%d", started.RunId), "", &detail); code != 200 ||
+	if code, _ := call(t, h, "GET", fmt.Sprintf("/api/backup-runs/%d", runID), "", &detail); code != 200 ||
 		detail.Result != BackupRunResultSuccess || len(detail.Items) != 2 || detail.Items[1].Kind != runfile.ItemFolder {
 		t.Fatalf("run detail = %d %+v", code, detail)
 	}
 	var runs []BackupRun
-	if code, _ := call(t, h, "GET", one+"/runs?limit=5", "", &runs); code != 200 || len(runs) != 1 || runs[0].Id != started.RunId {
+	if code, _ := call(t, h, "GET", one+"/runs?limit=5", "", &runs); code != 200 || len(runs) != 1 || runs[0].Id != runID {
 		t.Errorf("runs = %d %+v", code, runs)
 	}
 	expect("GET", one+"/runs?limit=0", "", 422, "")

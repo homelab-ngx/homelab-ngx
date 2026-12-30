@@ -236,16 +236,11 @@ func (m *Module) autoInstall(ctx context.Context) {
 	if staged == "" || staged == st.AutoTried {
 		return
 	}
-	var startErr error
-	if m.jobsService() != nil {
-		kind := KindInstall
-		if len(img.Available) == 0 && len(img.Core.Available) > 0 {
-			kind = KindCoreUpdate
-		}
-		_, startErr = m.enqueueDeployJob(ctx, kind, reboot, "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "auto-install"})
-	} else {
-		_, startErr = m.start(ctx, KindInstall, "--reboot", reboot)
+	kind := KindInstall
+	if len(img.Available) == 0 && len(img.Core.Available) > 0 {
+		kind = KindCoreUpdate
 	}
+	_, startErr := m.enqueueDeployJob(ctx, kind, reboot, "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "auto-install"})
 	if startErr != nil {
 		if !errors.Is(startErr, ErrDeployRunning) {
 			log.Warn("could not start the install", "version", staged, "error", startErr)

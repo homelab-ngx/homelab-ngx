@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,8 @@ import (
 	"filippo.io/age"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
+	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
@@ -403,7 +406,7 @@ func newHarness(t *testing.T) *harness {
 		ServerName: func(context.Context) string { return "testbox" },
 		PoolMounts: func() []string { return []string{"/pool"} },
 	}
-	h.svc = New(cfg, systemd.New(h.fake, systemd.WithPollInterval(time.Millisecond)), h.fake, st, h.stacks, nil, h.hc,
+	h.svc = New(cfg, systemd.New(h.fake, systemd.WithPollInterval(time.Millisecond)), h.fake, st, jobstest.Start(t, st), h.stacks, nil, h.hc,
 		slog.New(slog.NewTextHandler(testWriter{t}, nil)))
 	h.svc.pollEvery, h.svc.retryEvery = time.Millisecond, time.Millisecond
 	h.svc.now = h.clock
@@ -575,6 +578,7 @@ func (h *harness) withNotifier() func() []string {
 	h.t.Cleanup(srv.Close)
 	h.notify = notifications.New(notifytest.Config(h.t, srv.URL), nil, nil)
 	h.svc.notify = h.notify
+	h.svc.jobs.UseNotifier(h.notify)
 	return func() []string {
 		mu.Lock()
 		defer mu.Unlock()
@@ -718,15 +722,64 @@ func succeed(spec *runfile.Spec) *runfile.State {
 	return finalState(spec, runfile.ResultSuccess, runfile.ResultSuccess)
 }
 
-// run triggers the backup and waits for the run to be recorded.
-func (h *harness) run(id int64) store.BackupRun {
+// wait waits until no job is left to run and the runs they watch are recorded.
+func (h *harness) wait() {
 	h.t.Helper()
-	runID, err := h.svc.Trigger(context.Background(), id, TriggerManual)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		l, err := h.svc.jobs.List(context.Background(), jobs.ListOptions{Filter: jobs.FilterActive, Limit: 10})
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		if len(l.Jobs) == 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			h.t.Fatalf("jobs did not finish: %+v", l.Jobs)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	h.svc.Wait()
+}
+
+// trigger starts the backup and returns the id of its run once it has one,
+// however long the queue takes to get to it.
+func (h *harness) trigger(id int64) int64 {
+	h.t.Helper()
+	runID, jobID, err := h.svc.TriggerWithJob(context.Background(), id, TriggerManual)
 	if err != nil {
 		h.t.Fatalf("trigger: %v", err)
 	}
-	h.svc.Wait()
+	if runID != 0 {
+		return runID
+	}
+	waitFor(h.t, func() bool {
+		j, err := h.svc.jobs.Get(context.Background(), *jobID)
+		return err == nil && j.Links.FeatureRecordKind == "backup_run"
+	})
+	return h.runOfJob(*jobID)
+}
+
+// run triggers the backup and waits for the run to be recorded.
+func (h *harness) run(id int64) store.BackupRun {
+	h.t.Helper()
+	runID := h.trigger(id)
+	h.wait()
 	return h.runRow(runID)
+}
+
+// runOfJob is the id of the run a backup job made.
+func (h *harness) runOfJob(jobID int64) int64 {
+	h.t.Helper()
+	j, err := h.svc.jobs.Get(context.Background(), jobID)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	id, err := strconv.ParseInt(j.Links.FeatureRecordID, 10, 64)
+	if err != nil || j.Links.FeatureRecordKind != "backup_run" {
+		h.t.Fatalf("job %d has no run: %+v", jobID, j.Links)
+	}
+	return id
 }
 
 func (h *harness) runRow(id int64) store.BackupRun {

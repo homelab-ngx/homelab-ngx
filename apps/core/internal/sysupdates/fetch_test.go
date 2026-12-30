@@ -28,6 +28,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/notifications"
 )
 
@@ -481,6 +482,7 @@ func TestDownloadReleaseIsInstantWhenUpToDate(t *testing.T) {
 	stateDir := filepath.Join(root, "state")
 	_ = os.MkdirAll(stateDir, 0o755)
 	m := &Module{dir: stateDir, image: true, r: f, now: time.Now}
+	m.useJobs(newQueue(t))
 
 	d, err := m.DownloadRelease(context.Background())
 	if err != nil {
@@ -546,6 +548,7 @@ func TestCheckWithoutDownload(t *testing.T) {
 	stateDir := filepath.Join(root, "state")
 	_ = os.MkdirAll(stateDir, 0o755)
 	m := &Module{dir: stateDir, image: true, r: f, now: time.Now}
+	m.useJobs(newQueue(t))
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPost, "/system-updates/image/check", nil)
@@ -588,6 +591,7 @@ func TestScheduledCheckAutoUpdatesOffDoesNotDownload(t *testing.T) {
 	_ = os.MkdirAll(stateDir, 0o755)
 	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 	m := &Module{dir: stateDir, image: true, r: f, now: func() time.Time { return now }}
+	m.useJobs(newQueue(t))
 	ctx := context.Background()
 
 	// First tick checks and records the new release, but downloads nothing because auto-updates are off.
@@ -630,8 +634,9 @@ func TestScheduledCheckAutoUpdatesOnDownloadsAndInstalls(t *testing.T) {
 	f.On("systemd-run").Reply("")
 	stateDir := filepath.Join(root, "state")
 	_ = os.MkdirAll(stateDir, 0o755)
-	now := time.Date(2026, 12, 15, 10, 0, 0, 0, time.Local)
-	m := &Module{dir: stateDir, image: true, r: f, now: func() time.Time { return now }}
+	now := newClock(time.Date(2026, 12, 15, 10, 0, 0, 0, time.Local))
+	m := &Module{dir: stateDir, image: true, r: f, now: now.get, deployPollEvery: time.Millisecond}
+	m.useJobs(newQueue(t))
 	ctx := context.Background()
 
 	if _, err := m.SetAutoInstall(ctx, "03:30"); err != nil {
@@ -647,7 +652,13 @@ func TestScheduledCheckAutoUpdatesOnDownloadsAndInstalls(t *testing.T) {
 	if res, why := downloadRun(t).download(ctx); res != DeployHealthy {
 		t.Fatalf("download: %s: %s", res, why)
 	}
-	now = time.Date(2026, 12, 16, 3, 35, 0, 0, time.Local)
+	now.set(time.Date(2026, 12, 16, 3, 35, 0, 0, time.Local))
+	// The fake unit never wrote a result; the download's job ends all the same.
+	list, err := m.jobs.List(ctx, jobs.ListOptions{})
+	if err != nil || len(list.Jobs) != 1 {
+		t.Fatalf("jobs = %+v, %v", list.Jobs, err)
+	}
+	waitSysupdateJobTerminal(t, m.jobs, list.Jobs[0].ID)
 	m.releaseTick(ctx)
 	calls = f.CallsMatching("systemd-run")
 	if len(calls) != 2 || !strings.Contains(strings.Join(calls[1].Args, " "), "--kind install") {
@@ -668,6 +679,7 @@ func TestDownloadPinnedVersionWhenNewerReleaseAppears(t *testing.T) {
 	stateDir := filepath.Join(root, "state")
 	_ = os.MkdirAll(stateDir, 0o755)
 	m := &Module{dir: stateDir, image: true, r: f, now: time.Now}
+	m.useJobs(newQueue(t))
 	ctx := context.Background()
 
 	// Operator checks and sees 0.7.19.

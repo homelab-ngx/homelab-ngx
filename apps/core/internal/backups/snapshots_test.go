@@ -480,15 +480,12 @@ func TestSnapshotCleanupOnCancel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	runID, err := h.svc.Trigger(context.Background(), b.Id, TriggerManual)
-	if err != nil {
-		t.Fatal(err)
-	}
+	runID := h.trigger(b.Id)
 	<-launched
 	if err := h.svc.Cancel(context.Background(), b.Id); err != nil {
 		t.Fatal(err)
 	}
-	h.svc.Wait()
+	h.wait()
 
 	r := h.runRow(runID)
 	if r.Result != ResultCancelled {

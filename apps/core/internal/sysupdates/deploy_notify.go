@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -18,10 +17,9 @@ import (
 )
 
 const (
-	deployNotifiedFile    = "core-deploy-notified"
-	deployNotifiedCap     = 60
-	deployBootstrapWindow = 15 * time.Minute
-	deployUpdatesPath     = "/settings/updates"
+	deployNotifiedFile = "core-deploy-notified"
+	deployNotifiedCap  = 60
+	deployUpdatesPath  = "/settings/updates"
 )
 
 // deployNotification builds the terminal notification for a finished update.
@@ -270,9 +268,8 @@ func postDeployNotification(socket, dir string) func(context.Context, CoreDeploy
 	}
 }
 
-// notifyFinishedDeploys emits notifications for completed deploys that
-// core-deploy could not post directly (for example when a deploy restarted or
-// rebooted the daemon before posting).
+// notifyFinishedDeploys announces a release whose download finished, once per
+// update. The update's job reports every other end.
 func (m *Module) notifyFinishedDeploys(ctx context.Context) {
 	if m.notify == nil || m.dir == "" {
 		return
@@ -280,18 +277,13 @@ func (m *Module) notifyFinishedDeploys(ctx context.Context) {
 	m.ds.notifyMu.Lock()
 	defer m.ds.notifyMu.Unlock()
 
-	ids, exists := loadNotifiedIDs(m.dir)
-	bootstrap := !exists
-	if bootstrap {
-		_ = saveNotifiedIDs(m.dir, ids)
-	}
+	ids, _ := loadNotifiedIDs(m.dir)
 	seen := make(map[int64]bool, len(ids))
 	for _, id := range ids {
 		seen[id] = true
 	}
 
 	list := m.deploys().load()
-	now := m.now()
 	for i := len(list) - 1; i >= 0; i-- {
 		d := list[i]
 		if d.Result == DeployRunning || seen[d.Id] {
@@ -302,23 +294,7 @@ func (m *Module) notifyFinishedDeploys(ctx context.Context) {
 			m.notifyImageRelease(ctx)
 			continue
 		}
-		if m.jobsService() != nil {
-			markNotifiedID(m.dir, d.Id)
-			continue
-		}
-		if bootstrap && (d.FinishedAt == nil || now.Sub(*d.FinishedAt) > deployBootstrapWindow) {
-			markNotifiedID(m.dir, d.Id)
-			continue
-		}
-		msg, ok := deployNotification(d)
-		if !ok {
-			markNotifiedID(m.dir, d.Id)
-			continue
-		}
-		if _, err := m.notify.Send(ctx, msg); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
-			log.Warn("update notification not sent", "id", d.Id, "error", err)
-			continue
-		}
+		// The job reports how every other update ended.
 		markNotifiedID(m.dir, d.Id)
 	}
 }

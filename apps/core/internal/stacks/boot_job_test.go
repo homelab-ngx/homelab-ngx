@@ -2,7 +2,6 @@ package stacks
 
 import (
 	"context"
-	"io"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -11,6 +10,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/storage"
 )
@@ -100,10 +100,10 @@ func TestBootJobMixedOutcomesAndSkipsDisabled(t *testing.T) {
 	h.deadUnits["beta.service"] = true
 	h.mu.Unlock()
 
-	j := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j := jobstest.New(t, svc.st)
 	j.SetBootID("boot-mixed-1")
 	svc.bootID = func() string { return "boot-mixed-1" }
-	svc.UseJobs(j)
+	svc.useJobs(j)
 
 	svc.StartWanted(ctx)
 
@@ -152,10 +152,10 @@ func TestBootJobNoEligibleStacks(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	j := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j := jobstest.New(t, svc.st)
 	j.SetBootID("boot-empty-1")
 	svc.bootID = func() string { return "boot-empty-1" }
-	svc.UseJobs(j)
+	svc.useJobs(j)
 
 	svc.StartWanted(ctx)
 
@@ -197,10 +197,10 @@ func TestBootJobDelayedStorage(t *testing.T) {
 		Mounted:   false,
 	})
 
-	j := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j := jobstest.New(t, svc.st)
 	j.SetBootID("boot-storage-1")
 	svc.bootID = func() string { return "boot-storage-1" }
-	svc.UseJobs(j)
+	svc.useJobs(j)
 
 	svc.StartWanted(ctx)
 
@@ -277,10 +277,10 @@ func TestBootJobDaemonRestartMidBootAndSecondRealBoot(t *testing.T) {
 		Mounted:   false,
 	})
 
-	j1 := jobs.New(svc1.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j1 := jobstest.New(t, svc1.st)
 	j1.SetBootID("boot-1")
 	svc1.bootID = func() string { return "boot-1" }
-	svc1.UseJobs(j1)
+	svc1.useJobs(j1)
 	svc1.StartWanted(ctx)
 
 	bjs1 := bootJobsIn(t, j1)
@@ -290,15 +290,14 @@ func TestBootJobDaemonRestartMidBootAndSecondRealBoot(t *testing.T) {
 	boot1ID := bjs1[0].ID
 
 	// ── Daemon restart MID-BOOT in the SAME boot (boot-1) ─────────────────
-	svc2 := New(svc1.st, fs, svc1.host, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j2 := jobstest.New(t, svc1.st)
+	j2.SetBootID("boot-1")
+	j2.RequireFeatureReady("stacks")
+	svc2 := New(svc1.st, j2, fs, svc1.host, nil, slog.New(slog.DiscardHandler))
 	svc2.probe = func(context.Context, string) error { return nil }
 	svc2.UseAppData(ad)
 	svc2.bootID = func() string { return "boot-1" }
 
-	j2 := jobs.New(svc1.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	j2.SetBootID("boot-1")
-	j2.RequireFeatureReady("stacks")
-	svc2.UseJobs(j2)
 	svc2.SetRecoveryReady(func() { j2.MarkFeatureReady("stacks") })
 
 	runCtx2, runCancel2 := context.WithCancel(ctx)
@@ -338,13 +337,12 @@ func TestBootJobDaemonRestartMidBootAndSecondRealBoot(t *testing.T) {
 	<-runDone2
 
 	// Another daemon restart in the SAME boot (boot-1) after completion must NOT create a new boot job.
-	svc3 := New(svc1.st, fs, svc1.host, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j3 := jobstest.New(t, svc1.st)
+	j3.SetBootID("boot-1")
+	svc3 := New(svc1.st, j3, fs, svc1.host, nil, slog.New(slog.DiscardHandler))
 	svc3.probe = func(context.Context, string) error { return nil }
 	svc3.UseAppData(ad)
 	svc3.bootID = func() string { return "boot-1" }
-	j3 := jobs.New(svc1.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	j3.SetBootID("boot-1")
-	svc3.UseJobs(j3)
 	svc3.StartWanted(ctx)
 	if bjs3 := bootJobsIn(t, j3); len(bjs3) != 1 {
 		t.Fatalf("after post-completion same-boot restart: got %d boot jobs, want 1", len(bjs3))
@@ -354,13 +352,12 @@ func TestBootJobDaemonRestartMidBootAndSecondRealBoot(t *testing.T) {
 	h.mu.Lock()
 	h.running = false
 	h.mu.Unlock()
-	svc4 := New(svc1.st, fs, svc1.host, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j4 := jobstest.New(t, svc1.st)
+	j4.SetBootID("boot-2")
+	svc4 := New(svc1.st, j4, fs, svc1.host, nil, slog.New(slog.DiscardHandler))
 	svc4.probe = func(context.Context, string) error { return nil }
 	svc4.UseAppData(ad)
 	svc4.bootID = func() string { return "boot-2" }
-	j4 := jobs.New(svc1.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	j4.SetBootID("boot-2")
-	svc4.UseJobs(j4)
 	svc4.StartWanted(ctx)
 
 	bjs4 := bootJobsIn(t, j4)
@@ -403,10 +400,10 @@ func TestBootJobInterruptedByRebootCreatesFreshBootJob(t *testing.T) {
 		MountPath: mountPath,
 		Mounted:   false,
 	})
-	j1 := jobs.New(svc1.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j1 := jobstest.New(t, svc1.st)
 	j1.SetBootID("boot-old")
 	svc1.bootID = func() string { return "boot-old" }
-	svc1.UseJobs(j1)
+	svc1.useJobs(j1)
 	svc1.StartWanted(ctx)
 
 	oldBootID := bootJobsIn(t, j1)[0].ID
@@ -420,15 +417,14 @@ func TestBootJobInterruptedByRebootCreatesFreshBootJob(t *testing.T) {
 		MountPath: mountPath,
 		Mounted:   true,
 	})
-	svc2 := New(svc1.st, fs, svc1.host, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j2 := jobstest.New(t, svc1.st)
+	j2.SetBootID("boot-new")
+	j2.RequireFeatureReady("stacks")
+	svc2 := New(svc1.st, j2, fs, svc1.host, nil, slog.New(slog.DiscardHandler))
 	svc2.probe = func(context.Context, string) error { return nil }
 	svc2.UseAppData(ad)
 	svc2.bootID = func() string { return "boot-new" }
 
-	j2 := jobs.New(svc1.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	j2.SetBootID("boot-new")
-	j2.RequireFeatureReady("stacks")
-	svc2.UseJobs(j2)
 	svc2.SetRecoveryReady(func() { j2.MarkFeatureReady("stacks") })
 
 	runCtx, runCancel := context.WithCancel(ctx)
@@ -535,11 +531,11 @@ func TestBootJobEndToEndDelayedStorageNotificationReadSyncAndRecovery(t *testing
 	h.deadUnits["beta.service"] = true
 	h.mu.Unlock()
 
-	j := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j := jobstest.New(t, svc.st)
 	j.SetBootID("boot-e2e-1")
 	j.UseNotifier(notifier)
 	svc.bootID = func() string { return "boot-e2e-1" }
-	svc.UseJobs(j)
+	svc.useJobs(j)
 
 	svc.StartWanted(ctx)
 

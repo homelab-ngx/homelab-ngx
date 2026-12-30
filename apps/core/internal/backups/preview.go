@@ -96,44 +96,7 @@ func (s *Service) previewPlan(ctx context.Context, b store.Backup) (*plan, error
 // takes the backup's place in line like a run, so the two never overlap, and
 // replaces the backup's earlier preview.
 func (s *Service) Preview(ctx context.Context, id int64) error {
-	if s.jobsService() != nil {
-		return s.enqueuePreviewJob(ctx, id)
-	}
-	b, err := s.backupRow(ctx, id)
-	if err != nil {
-		return err
-	}
-	if _, err := s.previewPlan(ctx, b); err != nil {
-		return err
-	}
-	s.mu.Lock()
-	if s.goingDown {
-		s.mu.Unlock()
-		return ErrShuttingDown
-	}
-	if _, busy := s.running[id]; busy {
-		s.mu.Unlock()
-		return fmt.Errorf("%w: %s", ErrAlreadyRunning, b.Name)
-	}
-	s.running[id] = 0
-	s.previewing[id] = true
-	s.runDone[id] = make(chan struct{})
-	base := s.base
-	s.mu.Unlock()
-	started := s.now()
-	if err := s.q.StartBackupPreview(base, store.StartBackupPreviewParams{BackupID: id, StartedAt: started.UnixMilli()}); err != nil {
-		s.release(id)
-		return fmt.Errorf("record backup preview: %w", err)
-	}
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer s.release(id)
-		if s.startPreview(base, b) {
-			s.watchPreview(base, id, started)
-		}
-	}()
-	return nil
+	return s.enqueuePreviewJob(ctx, id)
 }
 
 // startPreview launches the runner for a preview. It reports whether there

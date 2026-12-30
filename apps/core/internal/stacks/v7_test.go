@@ -3,6 +3,7 @@ package stacks
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/notifications"
 )
 
@@ -303,17 +305,33 @@ func TestBaseModuleSetsGettyHelpLine(t *testing.T) {
 // waitIdle waits for the stack's running operation, if any, to finish.
 func waitIdle(t *testing.T, svc *Service, name string) Stack {
 	t.Helper()
-	svc.mu.Lock()
-	o := svc.ops[name]
-	svc.mu.Unlock()
-	if o != nil {
-		select {
-		case <-o.done:
-		case <-time.After(10 * time.Second):
-			t.Fatalf("%s did not finish; phase %q", o.kind, o.phase)
+	ctx := context.Background()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		busy := ""
+		list, err := svc.jobs.List(ctx, jobs.ListOptions{Filter: jobs.FilterActive, Limit: 50})
+		if err != nil {
+			t.Fatal(err)
 		}
+		for _, j := range list.Jobs {
+			if j.Target.ID == name {
+				busy = fmt.Sprintf("job %s is %s, step %q", j.Action, j.State, j.Step)
+			}
+		}
+		svc.mu.Lock()
+		if o := svc.ops[name]; o != nil && o.finished.IsZero() {
+			busy = fmt.Sprintf("the %s runs, phase %q", o.kind, o.phase)
+		}
+		svc.mu.Unlock()
+		if busy == "" {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not finish: %s", name, busy)
+		}
+		time.Sleep(time.Millisecond)
 	}
-	s, err := svc.Get(context.Background(), name)
+	s, err := svc.Get(ctx, name)
 	if err != nil {
 		t.Fatal(err)
 	}

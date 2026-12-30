@@ -13,7 +13,6 @@ import (
 
 	"homelab-ngx.com/core/backup-runner/runfile"
 
-	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -119,57 +118,7 @@ func checkView(row *store.BackupDestinationCheck) *DestinationCheck {
 // CheckDestination starts a repository check (restic check --read-data-subset=5%)
 // on a restic destination in the backup slice while holding the destination's lock.
 func (s *Service) CheckDestination(ctx context.Context, id int64) (DestinationCheck, error) {
-	if s.jobsService() != nil {
-		return s.enqueueCheckDestinationJob(ctx, id, false)
-	}
-	return s.checkDestinationDirect(ctx, id)
-}
-
-func (s *Service) checkDestinationDirect(ctx context.Context, id int64) (DestinationCheck, error) {
-	row, err := s.destination(ctx, id)
-	if err != nil {
-		return DestinationCheck{}, err
-	}
-	if row.Kind != string(KindRestic) {
-		return DestinationCheck{}, invalid("invalid_destination", "only a restic destination can be checked")
-	}
-	if !destinationReady(row) {
-		return DestinationCheck{}, fmt.Errorf("%w: confirm that the password of %s is saved first", ErrNotReady, row.Name)
-	}
-	s.mu.Lock()
-	if s.goingDown {
-		s.mu.Unlock()
-		return DestinationCheck{}, ErrShuttingDown
-	}
-	if s.checking[id] {
-		s.mu.Unlock()
-		return DestinationCheck{}, fmt.Errorf("%w: %s", ErrAlreadyRunning, row.Name)
-	}
-	s.checking[id] = true
-	s.checkDone[id] = make(chan struct{})
-	base := s.base
-	s.mu.Unlock()
-
-	started := s.now()
-	if err := s.q.StartBackupDestinationCheck(base, store.StartBackupDestinationCheckParams{
-		DestinationID: id, StartedAt: started.UnixMilli(),
-	}); err != nil {
-		s.releaseCheck(id)
-		return DestinationCheck{}, fmt.Errorf("record destination check: %w", err)
-	}
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer s.releaseCheck(id)
-		unlock, name, ok := s.startCheck(base, id, row.Name)
-		if unlock != nil {
-			defer unlock()
-		}
-		if ok {
-			s.watchCheck(base, id, name, started)
-		}
-	}()
-	return DestinationCheck{StartedAt: started.UTC(), Result: DestinationCheckRunning}, nil
+	return s.enqueueCheckDestinationJob(ctx, id, false)
 }
 
 func (s *Service) releaseCheck(id int64) {
@@ -329,31 +278,6 @@ func (s *Service) finishCheck(ctx context.Context, id int64, name, result, msg s
 	}
 	_ = os.RemoveAll(s.checkDir(id))
 	s.log.Info("backup destination check finished", "destination", name, "result", result, "error", msg)
-	switch result {
-	case ResultSuccess:
-		s.notifyCheckResult(ctx, id, name, "")
-	case ResultFailure:
-		s.notifyCheckResult(ctx, id, name, msg)
-	}
-}
-
-func (s *Service) notifyCheckResult(ctx context.Context, id int64, name, detail string) {
-	if s.notify == nil || s.jobsService() != nil {
-		return
-	}
-	var err error
-	if detail != "" {
-		_, err = s.notify.Report(ctx, notifications.Problem{
-			Key: destCheckKey(id), Title: "Backup repository check failed: " + name, Detail: detail,
-			Path: "/backups#destinations", Event: "backup.check_failed",
-			Code: notifications.CodeBackupCheckFailed, Fields: notifications.Fields{"destination": name, "error": detail},
-		})
-	} else {
-		_, err = s.notify.Resolve(ctx, destCheckKey(id))
-	}
-	if err != nil {
-		s.log.Warn("failed to send destination check notification", "destination", name, "error", err)
-	}
 }
 
 // adoptChecks takes over repository checks a previous daemon left running and
@@ -479,13 +403,7 @@ func (s *Service) checkDueDestinations(ctx context.Context) {
 			if down {
 				return
 			}
-			var err error
-			if s.jobsService() != nil {
-				_, err = s.enqueueCheckDestinationJob(base, id, true)
-			} else {
-				_, err = s.checkDestinationDirect(base, id)
-			}
-			if err != nil {
+			if _, err := s.enqueueCheckDestinationJob(base, id, true); err != nil {
 				if !errors.Is(err, ErrAlreadyRunning) && !errors.Is(err, ErrShuttingDown) {
 					s.log.Warn("scheduled destination check not started", "destination_id", id, "error", err)
 				}

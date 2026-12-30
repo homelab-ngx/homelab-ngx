@@ -49,10 +49,9 @@ func newPowerWithJobs(t *testing.T, bootID string) (*Service, *jobs.Service, *fa
 	fs := &fakeStacks{j: jnl}
 	fm := &fakeMounts{j: jnl}
 	fl := &fakeLogind{j: jnl, down: make(chan PowerAction, 4)}
-	svc := New(fs, &fakeBackups{}, fm, fl, st, cmdrunnertest.NewFake(), nil)
+	svc := New(fs, &fakeBackups{}, fm, fl, st, cmdrunnertest.NewFake(), j, nil)
 	svc.bootID = bootID
 	svc.lingerMax = 10 * time.Millisecond
-	svc.UseJobs(j)
 	return svc, j, fl, fs
 }
 
@@ -307,10 +306,9 @@ func TestDeferredPowerSurvivesDaemonRestartAndSkipsAfterReboot(t *testing.T) {
 	j1.SetBootID("boot-A")
 	jnl1 := &journal{}
 	fl1 := &fakeLogind{j: jnl1, down: make(chan PowerAction, 4)}
-	svc1 := New(&fakeStacks{j: jnl1}, &fakeBackups{}, &fakeMounts{j: jnl1}, fl1, st, cmdrunnertest.NewFake(), nil)
+	svc1 := New(&fakeStacks{j: jnl1}, &fakeBackups{}, &fakeMounts{j: jnl1}, fl1, st, cmdrunnertest.NewFake(), j1, nil)
 	svc1.bootID = "boot-A"
 	svc1.lingerMax = 10 * time.Millisecond
-	svc1.UseJobs(j1)
 
 	release1 := make(chan struct{})
 	started1 := make(chan struct{})
@@ -352,10 +350,9 @@ func TestDeferredPowerSurvivesDaemonRestartAndSkipsAfterReboot(t *testing.T) {
 	j2.SetBootID("boot-A")
 	jnl2 := &journal{}
 	fl2 := &fakeLogind{j: jnl2, down: make(chan PowerAction, 4)}
-	svc2 := New(&fakeStacks{j: jnl2}, &fakeBackups{}, &fakeMounts{j: jnl2}, fl2, st, cmdrunnertest.NewFake(), nil)
+	svc2 := New(&fakeStacks{j: jnl2}, &fakeBackups{}, &fakeMounts{j: jnl2}, fl2, st, cmdrunnertest.NewFake(), j2, nil)
 	svc2.bootID = "boot-A"
 	svc2.lingerMax = 10 * time.Millisecond
-	svc2.UseJobs(j2)
 	j2.RegisterAction("backup.run", jobs.ActionHandler{
 		Feature:         "backups",
 		RequiredScope:   httpx.ScopeOperator,
@@ -383,10 +380,9 @@ func TestDeferredPowerSurvivesDaemonRestartAndSkipsAfterReboot(t *testing.T) {
 	jOld.SetBootID("boot-B")
 	jnlB := &journal{}
 	flB := &fakeLogind{j: jnlB, down: make(chan PowerAction, 4)}
-	svcB := New(&fakeStacks{j: jnlB}, &fakeBackups{}, &fakeMounts{j: jnlB}, flB, st2, cmdrunnertest.NewFake(), nil)
+	svcB := New(&fakeStacks{j: jnlB}, &fakeBackups{}, &fakeMounts{j: jnlB}, flB, st2, cmdrunnertest.NewFake(), jOld, nil)
 	svcB.bootID = "boot-B"
 	svcB.lingerMax = 10 * time.Millisecond
-	svcB.UseJobs(jOld)
 	oldJob, err := jOld.Create(ctx, jobs.CreateRequest{
 		Feature:            "system",
 		Action:             JobActionReboot,

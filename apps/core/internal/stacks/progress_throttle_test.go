@@ -38,9 +38,6 @@ func TestBulkUpdateThousandsOfNixProgressLinesBoundedCommits(t *testing.T) {
 	svc, j, fs, h, _ := newJobsRuntime(t)
 	ctx := context.Background()
 
-	svc.mu.Lock()
-	svc.jobs = nil
-	svc.mu.Unlock()
 	addBuiltStack(t, svc, fs, h, "alpha", true)
 	addBuiltStack(t, svc, fs, h, "beta", true)
 
@@ -74,7 +71,6 @@ func TestBulkUpdateThousandsOfNixProgressLinesBoundedCommits(t *testing.T) {
 		return false, cmdrunner.Result{}, nil
 	})
 	svc.r = wrapped
-	svc.UseJobs(j)
 
 	commitsBefore := svc.st.TxCommits()
 	res, err := svc.UpdateAllWithJob(ctx, nil)
@@ -104,9 +100,6 @@ func TestSingleStackUpdateThousandsOfNixProgressLinesBoundedCommits(t *testing.T
 	svc, j, fs, h, _ := newJobsRuntime(t)
 	ctx := context.Background()
 
-	svc.mu.Lock()
-	svc.jobs = nil
-	svc.mu.Unlock()
 	addBuiltStack(t, svc, fs, h, "alpha", true)
 
 	fs.set("rev-alpha-2", `{"version":"1.0","name":"alpha","nixpkgs":"nixos-unstable","health":{"units":["alpha.service"]}}`)
@@ -132,7 +125,6 @@ func TestSingleStackUpdateThousandsOfNixProgressLinesBoundedCommits(t *testing.T
 		return false, cmdrunner.Result{}, nil
 	})
 	svc.r = wrapped
-	svc.UseJobs(j)
 
 	commitsBefore := svc.st.TxCommits()
 	_, err := svc.Update(ctx, "alpha")
@@ -160,9 +152,6 @@ func TestSingleStackUpdatePipeDrainsIndependentlyOfDatabase(t *testing.T) {
 	svc, j, fs, h, _ := newJobsRuntime(t)
 	ctx := context.Background()
 
-	svc.mu.Lock()
-	svc.jobs = nil
-	svc.mu.Unlock()
 	addBuiltStack(t, svc, fs, h, "alpha", true)
 
 	fs.set("rev-alpha-2", `{"version":"1.0","name":"alpha","nixpkgs":"nixos-unstable","health":{"units":["alpha.service"]}}`)
@@ -223,7 +212,6 @@ func TestSingleStackUpdatePipeDrainsIndependentlyOfDatabase(t *testing.T) {
 		return false, cmdrunner.Result{}, nil
 	})
 	svc.r = wrapped
-	svc.UseJobs(j)
 
 	commitsBefore := svc.st.TxCommits()
 	if _, err := svc.Update(ctx, "alpha"); err != nil {

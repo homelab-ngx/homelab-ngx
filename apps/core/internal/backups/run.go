@@ -401,68 +401,16 @@ func (s *Service) runScheduled(id int64) {
 		if errors.Is(err, ErrNotReady) {
 			// A scheduled backup that cannot run must not stay silent.
 			if b, berr := s.q.GetBackup(context.Background(), id); berr == nil {
-				s.notifyResult(context.Background(), b.ID, 0, b.Name, err.Error())
+				s.notifyNotStarted(context.Background(), b.ID, b.Name, err.Error())
 			}
 		}
 	}
 }
 
-// Trigger records a run and starts it in the background. It returns the run
-// id as soon as the run is recorded.
+// Trigger queues a run and returns its id, or 0 while the run waits its turn.
 func (s *Service) Trigger(ctx context.Context, id int64, trigger string) (int64, error) {
-	if s.jobsService() != nil {
-		runID, _, err := s.TriggerWithJob(ctx, id, trigger)
-		return runID, err
-	}
-	b, err := s.backupRow(ctx, id)
-	if err != nil {
-		return 0, err
-	}
-	// Fail now, where the caller can read why, not in the background.
-	if _, err := s.buildPlan(ctx, b); err != nil {
-		return 0, err
-	}
-	s.mu.Lock()
-	if s.goingDown {
-		s.mu.Unlock()
-		return 0, ErrShuttingDown
-	}
-	if _, busy := s.running[id]; busy {
-		s.mu.Unlock()
-		return 0, fmt.Errorf("%w: %s", ErrAlreadyRunning, b.Name)
-	}
-	s.running[id] = 0
-	s.runDone[id] = make(chan struct{})
-	base := s.base
-	s.mu.Unlock()
-	run := store.BackupRun{BackupID: &id, BackupName: b.Name, Trigger: trigger, StartedAt: s.now().UnixMilli(), Result: ResultRunning}
-	run.ID, err = s.q.InsertBackupRun(base, store.InsertBackupRunParams{
-		BackupID: &id, BackupName: b.Name, Trigger: trigger, StartedAt: run.StartedAt,
-	})
-	if err != nil {
-		s.release(id)
-		return 0, fmt.Errorf("record backup run: %w", err)
-	}
-	s.mu.Lock()
-	s.running[id] = run.ID
-	s.mu.Unlock()
-	// A preview said what this run would do; after it, that is no longer true.
-	if err := s.q.DeleteBackupPreview(base, id); err != nil {
-		s.log.Warn("remove the backup's preview", "backup", b.Name, "error", err)
-	}
-	s.wg.Add(1)
-	go func() {
-		defer s.wg.Done()
-		defer s.release(id)
-		unlock, ok := s.start(base, run, b)
-		if unlock != nil {
-			defer unlock()
-		}
-		if ok {
-			s.watch(base, run)
-		}
-	}()
-	return run.ID, nil
+	runID, _, err := s.TriggerWithJob(ctx, id, trigger)
+	return runID, err
 }
 
 func (s *Service) release(id int64) {
@@ -910,16 +858,10 @@ func (s *Service) finish(ctx context.Context, run store.BackupRun, result, msg s
 	}
 	if result == ResultCancelled {
 		// Somebody stopped it: that is not a failed backup. The problem stays
-		// as it was, the healthcheck gets no ping (it alerts by itself when no
-		// later run succeeds in time), and the stop is told once.
-		s.notifyStopped(ctx, *run.BackupID, run.ID, run.BackupName)
+		// as it was, and the healthcheck gets no ping (it alerts by itself when
+		// no later run succeeds in time).
 		return
 	}
-	problem := ""
-	if result != ResultSuccess {
-		problem = msg
-	}
-	s.notifyResult(ctx, *run.BackupID, run.ID, run.BackupName, problem)
 	if b, err := s.q.GetBackup(ctx, *run.BackupID); err == nil && b.HealthcheckUrl != "" && s.hc != nil {
 		url := b.HealthcheckUrl
 		if result != ResultSuccess {
@@ -937,38 +879,17 @@ func unixMs(t *time.Time) *int64 {
 	return &v
 }
 
-// notifyResult opens the backup's problem with detail, or resolves it when
-// detail is empty. The problem links to the run when there is one (runID 0:
-// the backup's page).
-func (s *Service) notifyResult(ctx context.Context, id, runID int64, name, detail string) {
-	if s.notify == nil || s.jobsService() != nil {
+// notifyNotStarted opens the backup's problem when a scheduled run could not be
+// queued: there is no job to report it. The backup's next run that succeeds
+// closes the problem.
+func (s *Service) notifyNotStarted(ctx context.Context, id int64, name, detail string) {
+	if s.notify == nil {
 		return
 	}
-	var err error
-	if detail != "" {
-		_, err = s.notify.Report(ctx, notifications.Problem{
-			Key: problemKey(id), Title: "Backup failed: " + name, Detail: detail, Path: backupPath(id, runID), Event: "backup.failed",
-			Code: notifications.CodeBackupFailed, Fields: notifications.Fields{"backup": name, "error": detail},
-		})
-	} else {
-		_, err = s.notify.Resolve(ctx, problemKey(id))
-	}
-	if err != nil {
-		s.log.Warn("failed to send backup notification", "backup", name, "error", err)
-	}
-}
-
-// notifyStopped tells, as information, that a run was stopped.
-func (s *Service) notifyStopped(ctx context.Context, id, runID int64, name string) {
-	if s.notify == nil || s.jobsService() != nil {
-		return
-	}
-	if _, err := s.notify.Send(ctx, notifications.Message{
-		Severity: notifications.Info, Title: "Backup stopped: " + name,
-		Body: "The run was stopped before it finished. Files already copied stay at the destination.",
-		Path: backupPath(id, runID), Event: "backup.stopped", Key: fmt.Sprintf("backup-stopped:%d", id),
-		Code: notifications.CodeBackupStopped, Fields: notifications.Fields{"backup": name},
-	}); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
+	if _, err := s.notify.Report(ctx, notifications.Problem{
+		Key: problemKey(id), Title: "Backup failed: " + name, Detail: detail, Path: backupPath(id, 0), Event: "backup.failed",
+		Code: notifications.CodeBackupFailed, Fields: notifications.Fields{"backup": name, "error": detail},
+	}); err != nil {
 		s.log.Warn("failed to send backup notification", "backup", name, "error", err)
 	}
 }

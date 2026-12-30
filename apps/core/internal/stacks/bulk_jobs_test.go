@@ -3,8 +3,6 @@ package stacks
 import (
 	"context"
 	"errors"
-	"io"
-	"log/slog"
 	"slices"
 	"strconv"
 	"strings"
@@ -15,8 +13,25 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/store"
 )
+
+// wantActions checks the actions of every job there is, newest first.
+func wantActions(t *testing.T, j *jobs.Service, want ...string) {
+	t.Helper()
+	list, err := j.List(context.Background(), jobs.ListOptions{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := make([]string, len(list.Jobs))
+	for i, job := range list.Jobs {
+		got[i] = job.Action
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("jobs = %v, want %v", got, want)
+	}
+}
 
 func TestBulkStartStopRestartCreateOneJobAndPreservePartialResults(t *testing.T) {
 	t.Parallel()
@@ -25,12 +40,8 @@ func TestBulkStartStopRestartCreateOneJobAndPreservePartialResults(t *testing.T)
 
 	// Build two stacks (alpha and beta) without Jobs interfering in setup by
 	// detaching temporarily, then re-attaching Jobs.
-	svc.mu.Lock()
-	svc.jobs = nil
-	svc.mu.Unlock()
 	addBuiltStack(t, svc, fs, h, "alpha", true)
 	addBuiltStack(t, svc, fs, h, "beta", true)
-	svc.UseJobs(j)
 
 	// BulkStart with 2 valid stacks + 1 missing stack -> 1 grouped job, partially_completed.
 	res, err := svc.BulkStart(ctx, []string{"alpha", "missing", "beta"})
@@ -95,14 +106,8 @@ func TestBulkStartStopRestartCreateOneJobAndPreservePartialResults(t *testing.T)
 		t.Errorf("stopJob progress = %+v, want 2/2", stopJob.Progress)
 	}
 
-	// Verify only 3 jobs exist total (1 bulk_start, 1 bulk_restart, 1 bulk_stop).
-	list, err := j.List(ctx, jobs.ListOptions{Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Jobs) != 3 {
-		t.Fatalf("total jobs = %d, want 3", len(list.Jobs))
-	}
+	// Besides the two installs: 1 bulk_start, 1 bulk_restart, 1 bulk_stop.
+	wantActions(t, j, JobActionBulkStop, JobActionBulkRestart, JobActionBulkStart, JobActionInstall, JobActionInstall)
 }
 
 func TestSingleManualStartStopRestartCreatesNoJob(t *testing.T) {
@@ -110,11 +115,7 @@ func TestSingleManualStartStopRestartCreatesNoJob(t *testing.T) {
 	svc, j, fs, h, _ := newJobsRuntime(t)
 	ctx := context.Background()
 
-	svc.mu.Lock()
-	svc.jobs = nil
-	svc.mu.Unlock()
 	addBuiltStack(t, svc, fs, h, "solo", true)
-	svc.UseJobs(j)
 
 	// Direct single-stack Start/Restart/Stop on already-built stack create no job.
 	if _, err := svc.Start(ctx, "solo"); err != nil {
@@ -144,13 +145,7 @@ func TestSingleManualStartStopRestartCreatesNoJob(t *testing.T) {
 	}
 	waitIdle(t, svc, "solo")
 
-	list, err := j.List(ctx, jobs.ListOptions{Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Jobs) != 0 {
-		t.Fatalf("single manual start/stop/restart created %d jobs, want 0: %+v", len(list.Jobs), list.Jobs)
-	}
+	wantActions(t, j, JobActionInstall)
 }
 
 func TestBulkUpdateGroupsMultipleStacksIntoOneJob(t *testing.T) {
@@ -158,9 +153,6 @@ func TestBulkUpdateGroupsMultipleStacksIntoOneJob(t *testing.T) {
 	svc, j, fs, h, _ := newJobsRuntime(t)
 	ctx := context.Background()
 
-	svc.mu.Lock()
-	svc.jobs = nil
-	svc.mu.Unlock()
 	addBuiltStack(t, svc, fs, h, "alpha", true)
 	addBuiltStack(t, svc, fs, h, "beta", true)
 
@@ -179,7 +171,6 @@ func TestBulkUpdateGroupsMultipleStacksIntoOneJob(t *testing.T) {
 	if _, err := svc.Approve(ctx, "beta", "rev-beta-2"); err != nil {
 		t.Fatal(err)
 	}
-	svc.UseJobs(j)
 
 	res, err := svc.UpdateAllWithJob(ctx, nil)
 	if err != nil {
@@ -201,14 +192,8 @@ func TestBulkUpdateGroupsMultipleStacksIntoOneJob(t *testing.T) {
 		}
 	}
 
-	// Only 1 job in total (grouped, not 2 separate stack.update jobs).
-	list, err := j.List(ctx, jobs.ListOptions{Limit: 50})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(list.Jobs) != 1 {
-		t.Fatalf("total jobs = %d, want 1", len(list.Jobs))
-	}
+	// One grouped job, not 2 separate stack.update jobs.
+	wantActions(t, j, JobActionBulkUpdate, JobActionInstall, JobActionInstall)
 }
 
 func TestBulkJobAuthorizationAndRestartInterruptNeverReplays(t *testing.T) {
@@ -216,12 +201,8 @@ func TestBulkJobAuthorizationAndRestartInterruptNeverReplays(t *testing.T) {
 	svc, j, fs, h, stop := newJobsRuntime(t)
 	ctx := context.Background()
 
-	svc.mu.Lock()
-	svc.jobs = nil
-	svc.mu.Unlock()
 	addBuiltStack(t, svc, fs, h, "alpha", true)
 	addBuiltStack(t, svc, fs, h, "beta", true)
-	svc.UseJobs(j)
 
 	// Pause jobs loop by stopping it and creating a Running bulk job in SQLite
 	// to verify restart reconciliation marks remaining items interrupted without replaying.
@@ -253,9 +234,9 @@ func TestBulkJobAuthorizationAndRestartInterruptNeverReplays(t *testing.T) {
 	}
 
 	// Simulate daemon restart: new jobs.Service reconciles the running bulk job.
-	j2 := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j2 := jobstest.New(t, svc.st)
 	j2.SetStackScopeChecker(svc.HasAPIScope)
-	svc.UseJobs(j2)
+	svc.useJobs(j2)
 
 	runCtx, runCancel := context.WithCancel(ctx)
 	runDone := make(chan struct{})
@@ -294,9 +275,6 @@ func TestBulkUpdateInterruptedByHostShutdownCountsJustFinishedStack(t *testing.T
 	svc, j, fs, h, _ := newJobsRuntime(t)
 	ctx := context.Background()
 
-	svc.mu.Lock()
-	svc.jobs = nil
-	svc.mu.Unlock()
 	beforeGen := make(map[string]int64, 3)
 	for _, name := range []string{"alpha", "beta", "gamma"} {
 		addBuiltStack(t, svc, fs, h, name, true)
@@ -338,7 +316,6 @@ func TestBulkUpdateInterruptedByHostShutdownCountsJustFinishedStack(t *testing.T
 	})
 	svc.r = wrapped
 	svc.host.Runner = wrapped
-	svc.UseJobs(j)
 
 	res, err := svc.UpdateAllWithJob(ctx, []string{"alpha", "beta", "gamma"})
 	if err != nil {
@@ -390,13 +367,9 @@ func TestBulkUpdateReconcileAfterHardRebootCountsFinishedAttempt(t *testing.T) {
 	svc, j, fs, h, stop := newJobsRuntime(t)
 	ctx := context.Background()
 
-	svc.mu.Lock()
-	svc.jobs = nil
-	svc.mu.Unlock()
 	addBuiltStack(t, svc, fs, h, "alpha", true)
 	addBuiltStack(t, svc, fs, h, "beta", true)
 	addBuiltStack(t, svc, fs, h, "gamma", true)
-	svc.UseJobs(j)
 	stop()
 	j.SetBootID("boot-old")
 
@@ -445,10 +418,10 @@ func TestBulkUpdateReconcileAfterHardRebootCountsFinishedAttempt(t *testing.T) {
 		t.Fatalf("Create running bulk update job: %v", err)
 	}
 
-	j2 := jobs.New(svc.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j2 := jobstest.New(t, svc.st)
 	j2.SetBootID("boot-new")
 	j2.SetStackScopeChecker(svc.HasAPIScope)
-	svc.UseJobs(j2)
+	svc.useJobs(j2)
 
 	runCtx, runCancel := context.WithCancel(ctx)
 	runDone := make(chan struct{})

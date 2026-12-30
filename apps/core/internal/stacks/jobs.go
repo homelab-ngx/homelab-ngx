@@ -20,28 +20,11 @@ const (
 	JobActionRollback = "stack.rollback"
 )
 
-// UseJobs connects the stacks service to the durable Jobs queue and registers
-// its action handlers (install, update, rollback). Ordinary single-stack start,
-// stop, restart, freeze, thaw, remove, fetch, and health monitoring stay out of
-// Jobs.
-func (s *Service) UseJobs(j *jobs.Service) {
-	s.mu.Lock()
-	s.jobs = j
-	s.mu.Unlock()
-	if j == nil {
-		return
-	}
-	s.registerJobHandlers(j)
-}
-
-func (s *Service) jobsService() *jobs.Service {
-	s.mu.Lock()
+// registerJobHandlers registers the stacks' job actions (install, update,
+// rollback, boot and bulk). Ordinary single-stack start, stop, restart, freeze,
+// thaw, remove, fetch, and health monitoring stay out of Jobs.
+func (s *Service) registerJobHandlers() {
 	j := s.jobs
-	s.mu.Unlock()
-	return j
-}
-
-func (s *Service) registerJobHandlers(j *jobs.Service) {
 	lockFor := func(name string) []jobs.Lock {
 		return []jobs.Lock{{
 			Key:        "stack:" + name,
@@ -88,7 +71,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 		},
 		Run: func(ctx context.Context, rc *jobs.RunContext) jobs.RunResult {
 			name := payloadString(rc.Payload, "stack", rc.Job.Target.ID)
-			return s.runStackJob(ctx, rc, name, opStart, false, 0)
+			return s.runStackJob(ctx, rc, name, opStart, 0)
 		},
 		Reconcile: func(ctx context.Context, job jobs.Job, payload map[string]any, rebooted bool) jobs.ReconcileDecision {
 			name := payloadString(payload, "stack", job.Target.ID)
@@ -124,8 +107,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 		},
 		Run: func(ctx context.Context, rc *jobs.RunContext) jobs.RunResult {
 			name := payloadString(rc.Payload, "stack", rc.Job.Target.ID)
-			quiet := payloadBool(rc.Payload, "quiet")
-			return s.runStackJob(ctx, rc, name, opUpdate, quiet, 0)
+			return s.runStackJob(ctx, rc, name, opUpdate, 0)
 		},
 		Reconcile: func(ctx context.Context, job jobs.Job, payload map[string]any, rebooted bool) jobs.ReconcileDecision {
 			name := payloadString(payload, "stack", job.Target.ID)
@@ -163,7 +145,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 		Run: func(ctx context.Context, rc *jobs.RunContext) jobs.RunResult {
 			name := payloadString(rc.Payload, "stack", rc.Job.Target.ID)
 			to := payloadInt64(rc.Payload, "generation")
-			return s.runStackJob(ctx, rc, name, opRollback, false, to)
+			return s.runStackJob(ctx, rc, name, opRollback, to)
 		},
 		Reconcile: func(ctx context.Context, job jobs.Job, payload map[string]any, rebooted bool) jobs.ReconcileDecision {
 			name := payloadString(payload, "stack", job.Target.ID)
@@ -175,21 +157,17 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 	s.registerBulkJobHandlers(j)
 }
 
-func (s *Service) enqueueStackJob(ctx context.Context, action, name string, quiet bool, to int64, initiator jobs.JobInitiator) (Stack, jobs.Job, error) {
+func (s *Service) enqueueStackJob(ctx context.Context, action, name string, to int64, initiator jobs.JobInitiator) (Stack, jobs.Job, error) {
+	if s.hostStopping() {
+		return Stack{}, jobs.Job{}, shuttingDown()
+	}
 	r, err := s.row(ctx, name)
 	if err != nil {
 		return Stack{}, jobs.Job{}, err
 	}
 	payload := map[string]any{"stack": name}
-	switch action {
-	case JobActionUpdate:
-		if quiet {
-			payload["quiet"] = true
-		}
-	case JobActionRollback:
-		if to != 0 {
-			payload["generation"] = to
-		}
+	if to != 0 {
+		payload["generation"] = to
 	}
 	req := jobs.EnqueueRequest{
 		Feature:   "stacks",
@@ -204,15 +182,14 @@ func (s *Service) enqueueStackJob(ctx context.Context, action, name string, quie
 		ProblemKey: problemKey(name),
 		Payload:    payload,
 	}
-	j := s.jobsService()
-	job, err := j.Enqueue(ctx, req)
+	job, err := s.jobs.Enqueue(ctx, req)
 	if err != nil {
 		if errors.Is(err, jobs.ErrDuplicateActive) {
 			return Stack{}, jobs.Job{}, httpx.Conflict("busy", "stack %q already has an active %s job", name, action)
 		}
 		return Stack{}, jobs.Job{}, err
 	}
-	s.waitJobActiveOrQueued(ctx, j, job.ID, name)
+	s.waitJobActiveOrQueued(ctx, job.ID, name)
 	st, gerr := s.Get(ctx, name)
 	return st, job, gerr
 }
@@ -220,11 +197,11 @@ func (s *Service) enqueueStackJob(ctx context.Context, action, name string, quie
 // waitJobActiveOrQueued gives an uncontended queued job a brief moment to
 // claim s.ops[name] so synchronous callers like `homelab stacks update` observe
 // Stack.Operation immediately, while contended jobs return without blocking.
-func (s *Service) waitJobActiveOrQueued(ctx context.Context, j *jobs.Service, jobID int64, name string) {
+func (s *Service) waitJobActiveOrQueued(ctx context.Context, jobID int64, name string) {
 	if s.hasJobOp(name, jobID) {
 		return
 	}
-	cur, ch, cancel, err := j.SubscribeJob(ctx, jobID)
+	cur, ch, cancel, err := s.jobs.SubscribeJob(ctx, jobID)
 	if err != nil {
 		return
 	}
@@ -293,7 +270,7 @@ func (s *Service) acquireOpForJob(ctx context.Context, name, kind string) (*oper
 	}
 }
 
-func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, kind string, quiet bool, to int64) jobs.RunResult {
+func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, kind string, to int64) jobs.RunResult {
 	o, err := s.acquireOpForJob(ctx, name, kind)
 	if err != nil {
 		if ctx.Err() != nil && !rc.CancelRequested() {
@@ -352,7 +329,6 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 
 	s.mu.Lock()
 	o.jobID = rc.Job.ID
-	o.quiet = quiet
 	o.onAttempt = func(attemptID int64) {
 		_ = rc.BindFeatureRecord(context.Background(), "stack_update", strconv.FormatInt(attemptID, 10))
 	}
@@ -591,8 +567,8 @@ func (s *Service) reconcileStackJob(ctx context.Context, job jobs.Job, name stri
 	}
 }
 
-func (s *Service) waitJobDone(ctx context.Context, j *jobs.Service, id int64) {
-	cur, ch, cancel, err := j.SubscribeJob(ctx, id)
+func (s *Service) waitJobDone(ctx context.Context, id int64) {
+	cur, ch, cancel, err := s.jobs.SubscribeJob(ctx, id)
 	if err != nil || cur.State.IsTerminal() {
 		if cancel != nil {
 			cancel()
@@ -652,14 +628,6 @@ func payloadString(p map[string]any, key, fallback string) string {
 		}
 	}
 	return strings.TrimSpace(fallback)
-}
-
-func payloadBool(p map[string]any, key string) bool {
-	if p == nil {
-		return false
-	}
-	v, _ := p[key].(bool)
-	return v
 }
 
 func payloadInt64(p map[string]any, key string) int64 {

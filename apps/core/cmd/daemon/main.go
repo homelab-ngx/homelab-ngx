@@ -182,8 +182,12 @@ func run(configPath string) error {
 		log.Info("notifier not configured")
 	}
 
+	// Every long operation runs as a job; the services register theirs here.
+	jobsSvc := jobs.New(st, logging.Logger("jobs"))
+	jobsSvc.UseNotifier(notify)
+
 	sd := systemd.New(r)
-	sysMod := sysupdates.New(r, nix.Paths.StateDir)
+	sysMod := sysupdates.New(r, nix.Paths.StateDir, jobsSvc)
 	sysMod.SetNotifier(notify)
 	// Only a host on the image has updates.
 	sysMod.SetImage(hostcfg.Detect("/etc/os-release") == hostcfg.ManagedImage)
@@ -217,7 +221,8 @@ func run(configPath string) error {
 	stackHost.IconsDir = filepath.Join(nix.Paths.StateDir, "icons")
 	stackHost.GPU = stacks.GPU{Packages: nix.Stacks.GPU.Packages, LibvaDriver: nix.Stacks.GPU.LibvaDriver}
 	nixSrc := stacks.NewNixSource(r, stackHost.GitHubTokenFiles...)
-	stacksSvc := stacks.New(st, nixSrc, stackHost, notify, stackLog)
+	stacksSvc := stacks.New(st, jobsSvc, nixSrc, stackHost, notify, stackLog)
+	jobsSvc.SetStackScopeChecker(stacksSvc.HasAPIScope)
 	routesSvc := routes.New(
 		st,
 		r,
@@ -275,7 +280,7 @@ func run(configPath string) error {
 		return out
 	}
 	assistant := llm.NewSettings(st, stackHost.AgeKeyFile, logging.Logger("llm"))
-	draftsSvc := drafts.New(stackHost.DraftsDir, r, st, stacksSvc, stackHost.GPU, logging.Logger("drafts"))
+	draftsSvc := drafts.New(stackHost.DraftsDir, r, st, jobsSvc, stacksSvc, stackHost.GPU, logging.Logger("drafts"))
 	draftsSvc.SetAssistant(assistant)
 	bkCfg.PoolMounts = func() []string {
 		var out []string
@@ -284,17 +289,16 @@ func run(configPath string) error {
 		}
 		return out
 	}
-	bk := backups.New(bkCfg, sd, r, st, stackBackups{stacksSvc}, notify, backups.NewHealthchecks(), logging.Logger("backups"))
+	bk := backups.New(bkCfg, sd, r, st, jobsSvc, stackBackups{stacksSvc}, notify, backups.NewHealthchecks(), logging.Logger("backups"))
 	stacksSvc.UseStackSnapshotter(bk)
 	stacksSvc.OnBackupFoldersAdded(bk.FoldersAdded)
 	bc := bcachefs.New(r)
-	stor := storage.New(bc, cfg, nil)
+	stor := storage.New(bc, cfg, jobsSvc, nil)
 	stor.UseStore(st)
 	stor.UsePartitions(st)
 	stor.UseStackFolders(stacksSvc)
 	stor.UseSubvolumeChecks(stacksSvc.CheckSubvolumeDelete, bk.CheckSubvolumeDelete)
 	stor.UseUsers(poolUsers{stacksSvc, bk})
-	stor.UseNotifier(notify)
 	stor.UseProblems(notify)
 	stor.UseRewriters(stacksSvc, bk)
 	stor.UseAppDataUsers(stacksSvc)
@@ -314,7 +318,7 @@ func run(configPath string) error {
 
 	// Every shutdown stops any running backups and stacks, then unmounts the pools;
 	// the work it would cut off refuses one from the API.
-	pw := power.New(stacksSvc, bk, stor, power.SystemLogind{}, st, r, logging.Logger("power"),
+	pw := power.New(stacksSvc, bk, stor, power.SystemLogind{}, st, r, jobsSvc, logging.Logger("power"),
 		func(context.Context) []string { return stacksSvc.Busy() }, sysMod.Busy, bk.Busy)
 	pw.SetNotifier(notify)
 	sysMod.SetPower(pw)
@@ -349,7 +353,7 @@ func run(configPath string) error {
 
 	// The security audit reads what the host's configuration says, the
 	// stacks, backups and updates, and asks the audit model.
-	auditSvc := audit.New(st, assistant, audit.Sources{
+	auditSvc := audit.New(st, jobsSvc, assistant, audit.Sources{
 		Facts: func(ctx context.Context) (config.Security, config.CloudflareTunnel, string) {
 			v, err := hostSvc.Values(ctx)
 			if err != nil {
@@ -362,17 +366,6 @@ func run(configPath string) error {
 		},
 		Runner: r, Stacks: stacksSvc, Backups: bk, Updates: sysMod, Problems: notify, Assistant: assistant,
 	}, notify, logging.Logger("llm"))
-
-	jobsSvc := jobs.New(st, logging.Logger("jobs"))
-	jobsSvc.SetStackScopeChecker(stacksSvc.HasAPIScope)
-	jobsSvc.UseNotifier(notify)
-	stacksSvc.UseJobs(jobsSvc)
-	draftsSvc.UseJobs(jobsSvc)
-	bk.UseJobs(jobsSvc)
-	sysMod.UseJobs(jobsSvc)
-	stor.UseJobs(jobsSvc)
-	auditSvc.UseJobs(jobsSvc)
-	pw.UseJobs(jobsSvc)
 
 	handler, webHandler, stackHandler := handlers(deps{
 		services: svcs, backups: bk, storage: stor, stacks: stacksSvc, routes: routesSvc, marketplace: marketplaceSvc,

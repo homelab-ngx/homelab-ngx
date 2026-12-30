@@ -325,14 +325,7 @@ func (m *Module) StartBuild(ctx context.Context, force bool) (CoreDeploy, error)
 	if m.dep.Source == "" {
 		return CoreDeploy{}, ErrDeployNotSet
 	}
-	if m.jobsService() != nil {
-		return m.enqueueDeployJob(ctx, KindBuild, "", "", force, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
-	}
-	var extra []string
-	if force {
-		extra = append(extra, "--force")
-	}
-	return m.start(ctx, KindBuild, extra...)
+	return m.enqueueDeployJob(ctx, KindBuild, "", "", force, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 }
 
 // StartImage starts a build, a core update, an image update or an install
@@ -354,10 +347,7 @@ func (m *Module) StartImageWithOptions(ctx context.Context, kind, reboot string,
 	if reboot != "" && ((kind != KindImageUpdate && kind != KindInstall) || (reboot != "now" && !rebootAtRE.MatchString(reboot))) {
 		return CoreDeploy{}, ErrBadReboot
 	}
-	if m.jobsService() != nil {
-		return m.enqueueDeployJob(ctx, kind, reboot, "", false, waitForJobs, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
-	}
-	return m.start(ctx, kind, "--reboot", reboot)
+	return m.enqueueDeployJob(ctx, kind, reboot, "", false, waitForJobs, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 }
 
 // ── the work, in the transient unit ──────────────────────────────────────

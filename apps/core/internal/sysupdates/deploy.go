@@ -209,10 +209,6 @@ func (m *Module) deployActive(ctx context.Context) bool {
 // start records an operation of kind and starts it in the deploy unit, with
 // extra arguments for its run.
 func (m *Module) start(ctx context.Context, kind string, extra ...string) (CoreDeploy, error) {
-	return m.startDirect(ctx, kind, extra...)
-}
-
-func (m *Module) startDirect(ctx context.Context, kind string, extra ...string) (CoreDeploy, error) {
 	m.ds.mu.Lock()
 	defer m.ds.mu.Unlock()
 	if m.deployActive(ctx) {
@@ -282,19 +278,6 @@ func (m *Module) startDirect(ctx context.Context, kind string, extra ...string) 
 			}
 		}
 		return d, fmt.Errorf("starting the update: %w", err)
-	}
-	if m.notify != nil && kind == KindBuild && m.jobs == nil {
-		if _, nerr := m.notify.Send(ctx, notifications.Message{
-			Severity: notifications.Info,
-			Title:    "OS Image build started",
-			Body:     "Source: main",
-			Path:     deployUpdatesPath,
-			Event:    "host.rebuild",
-			Key:      fmt.Sprintf("host-rebuild:%d", d.Id),
-			Code:     notifications.CodeImageBuilding,
-		}); nerr != nil && !errors.Is(nerr, notifications.ErrNoChannels) {
-			log.Warn("build start notification not sent", "id", d.Id, "error", nerr)
-		}
 	}
 	log.Info("core "+kind+" started", "id", d.Id)
 	return d, nil

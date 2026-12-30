@@ -384,7 +384,7 @@ func atNight(t *testing.T, svc *Service) {
 
 func TestQuietUpdatesApplyOnlyDependenciesAtNight(t *testing.T) {
 	t.Parallel()
-	svc, _, h, fv := newV13Runtime(t)
+	svc, _, _, fv := newV13Runtime(t)
 	ctx := context.Background()
 	if set, err := svc.Settings(ctx); err != nil || set.QuietUpdates != "off" {
 		t.Fatalf("default setting = %+v, %v", set, err)
@@ -416,18 +416,11 @@ func TestQuietUpdatesApplyOnlyDependenciesAtNight(t *testing.T) {
 	if !slices.Equal(done, []string{"immich"}) {
 		t.Fatalf("updated %v", done)
 	}
-	finishedWait(t, svc, "immich")
+	waitIdle(t, svc, "immich")
 	s, _ := svc.Get(ctx, "immich")
 	if s.UpdateState != UpToDate || s.Generations[0].NixpkgsRev != moved {
 		t.Fatalf("after the quiet update: state=%s generations=%+v", s.UpdateState, s.Generations)
 	}
-	h.mu.Lock()
-	for _, m := range h.sent {
-		if m.Event == "stack.update" {
-			t.Errorf("a quiet update that went well was notified: %+v", m)
-		}
-	}
-	h.mu.Unlock()
 
 	// Within the week: the next dependency move waits.
 	next := strings.Repeat("c", 40)

@@ -67,13 +67,12 @@ func (s *Service) registerBootJobHandler(j *jobs.Service) {
 // boot. When a boot job already finished for this boot, or no stacks have
 // automatic startup enabled, no job is created.
 func (s *Service) initBootJob(ctx context.Context, boot string, newBoot bool, rows []store.Stack) {
-	j := s.jobsService()
-	if j == nil || boot == "" {
+	if boot == "" {
 		return
 	}
 
 	dedupeKey := bootJobDedupeKey(boot)
-	existing, err := j.ByDedupeKey(ctx, dedupeKey)
+	existing, err := s.jobs.ByDedupeKey(ctx, dedupeKey)
 	if err == nil {
 		if !existing.State.IsActive() {
 			// Boot startup already finished in this boot; a daemon restart must
@@ -146,7 +145,7 @@ func (s *Service) initBootJob(ctx context.Context, boot string, newBoot bool, ro
 		}
 	}
 	total := int64(len(eligible))
-	created, err := j.Create(ctx, jobs.CreateRequest{
+	created, err := s.jobs.Create(ctx, jobs.CreateRequest{
 		Feature:                 "stacks",
 		Action:                  JobActionBootStacks,
 		Target:                  jobs.JobTarget{Kind: "stacks", ID: "autostart", Label: stackCountLabel(len(eligible))},
@@ -186,9 +185,6 @@ func (s *Service) initBootJob(ctx context.Context, boot string, newBoot bool, ro
 }
 
 func (s *Service) bootJobTracks(name string) bool {
-	if s.jobsService() == nil {
-		return false
-	}
 	s.bootJobMu.Lock()
 	defer s.bootJobMu.Unlock()
 	if s.bootJob == nil {
@@ -212,10 +208,6 @@ func (s *Service) bootJobItemTerminal(name string) (jobs.JobItemState, bool) {
 }
 
 func (s *Service) bootJobUpdateItem(name string, lazy bool, mutate func(*jobs.ItemSpec) bool) {
-	j := s.jobsService()
-	if j == nil {
-		return
-	}
 	s.bootJobMu.Lock()
 	bt := s.bootJob
 	if bt == nil || bt.finished {
@@ -255,10 +247,10 @@ func (s *Service) bootJobUpdateItem(name string, lazy bool, mutate func(*jobs.It
 		upd.Step = &curStep
 	}
 	if lazy {
-		j.ReportProgress(id, upd)
+		s.jobs.ReportProgress(id, upd)
 		return
 	}
-	_, _ = j.UpdateProgress(context.Background(), id, upd)
+	_, _ = s.jobs.UpdateProgress(context.Background(), id, upd)
 }
 
 func (s *Service) bootJobSetWaiting(name, code, detail string) {
@@ -383,10 +375,6 @@ func (s *Service) bootJobMaybeFinish() {
 	if s.daemonStopping() {
 		return
 	}
-	j := s.jobsService()
-	if j == nil {
-		return
-	}
 	s.bootJobMu.Lock()
 	bt := s.bootJob
 	if bt == nil || bt.finished {
@@ -470,7 +458,7 @@ func (s *Service) bootJobMaybeFinish() {
 	doneCh := bt.done
 	s.bootJobMu.Unlock()
 
-	_, _ = j.Finish(context.Background(), id, req)
+	_, _ = s.jobs.Finish(context.Background(), id, req)
 	close(doneCh)
 }
 
@@ -526,7 +514,6 @@ func (s *Service) reconcileBootStacksJob(ctx context.Context, job jobs.Job, payl
 }
 
 func (s *Service) interruptUnfinishedItems(ctx context.Context, job jobs.Job, msg string) int {
-	j := s.jobsService()
 	if len(job.Items) == 0 {
 		return 0
 	}
@@ -556,8 +543,8 @@ func (s *Service) interruptUnfinishedItems(ctx context.Context, job jobs.Job, ms
 			FinishedAt:        &now,
 		})
 	}
-	if j != nil && len(updated) > 0 {
-		_, _ = j.UpsertItems(ctx, job.ID, updated)
+	if len(updated) > 0 {
+		_, _ = s.jobs.UpsertItems(ctx, job.ID, updated)
 	}
 	return remaining
 }
@@ -582,15 +569,14 @@ func (s *Service) resolvePriorBootProblems(ctx context.Context, currentBoot stri
 // once every stack that failed during boot startup is either running cleanly or
 // no longer an autostart stack.
 func (s *Service) resolveBootProblemIfRecovered(ctx context.Context, justStarted string) {
-	j := s.jobsService()
-	if j == nil || s.notifier == nil {
+	if s.notifier == nil {
 		return
 	}
 	boot := s.bootID()
 	if boot == "" {
 		return
 	}
-	jb, err := j.ByDedupeKey(ctx, bootJobDedupeKey(boot))
+	jb, err := s.jobs.ByDedupeKey(ctx, bootJobDedupeKey(boot))
 	if err != nil || !jb.State.IsFailure() || jb.ProblemKey == "" {
 		return
 	}

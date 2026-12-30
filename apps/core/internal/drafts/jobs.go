@@ -16,27 +16,10 @@ import (
 // JobActionBuild is the Jobs action registered for draft builds.
 const JobActionBuild = "draft.build"
 
-// UseJobs connects draft builds to the durable Jobs queue and registers the
-// draft.build handler. Check, save, fork, and assistant calls stay out of Jobs.
-func (s *Service) UseJobs(j *jobs.Service) {
-	s.mu.Lock()
-	s.jobs = j
-	s.mu.Unlock()
-	if j == nil {
-		return
-	}
-	s.registerJobHandlers(j)
-}
-
-func (s *Service) jobsService() *jobs.Service {
-	s.mu.Lock()
-	j := s.jobs
-	s.mu.Unlock()
-	return j
-}
-
-func (s *Service) registerJobHandlers(j *jobs.Service) {
-	j.RegisterAction(JobActionBuild, jobs.ActionHandler{
+// registerJobHandlers registers the draft.build action. Check, save, fork, and
+// assistant calls stay out of Jobs.
+func (s *Service) registerJobHandlers() {
+	s.jobs.RegisterAction(JobActionBuild, jobs.ActionHandler{
 		Feature:                 "drafts",
 		RequiredScope:           httpx.ScopeOperator,
 		ReconcilePolicy:         jobs.ReconcileInterrupt,
@@ -75,8 +58,7 @@ func (s *Service) registerJobHandlers(j *jobs.Service) {
 }
 
 func (s *Service) enqueueBuildJob(ctx context.Context, name string) (Draft, error) {
-	j := s.jobsService()
-	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature: "drafts",
 		Action:  JobActionBuild,
 		Target:  jobs.JobTarget{Kind: "draft", ID: name, Label: name},
@@ -92,11 +74,11 @@ func (s *Service) enqueueBuildJob(ctx context.Context, name string) (Draft, erro
 		}
 		return Draft{}, err
 	}
-	s.waitBuildActiveOrQueued(ctx, j, job.ID, name)
+	s.waitBuildActiveOrQueued(ctx, job.ID, name)
 	return s.Get(ctx, name)
 }
 
-func (s *Service) waitBuildActiveOrQueued(ctx context.Context, j *jobs.Service, jobID int64, name string) {
+func (s *Service) waitBuildActiveOrQueued(ctx context.Context, jobID int64, name string) {
 	hasRunning := func() bool {
 		s.mu.Lock()
 		b := s.builds[name]
@@ -106,7 +88,7 @@ func (s *Service) waitBuildActiveOrQueued(ctx context.Context, j *jobs.Service, 
 	if hasRunning() {
 		return
 	}
-	cur, ch, cancel, err := j.SubscribeJob(ctx, jobID)
+	cur, ch, cancel, err := s.jobs.SubscribeJob(ctx, jobID)
 	if err != nil {
 		return
 	}

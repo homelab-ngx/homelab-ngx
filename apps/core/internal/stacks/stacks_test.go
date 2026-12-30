@@ -13,6 +13,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/routes"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
@@ -42,12 +43,13 @@ func newServiceOn(t *testing.T) (*Service, *fakeSource, *fakeHost) {
 	dir := t.TempDir()
 	st, _ := storetest.Open(t)
 	src, h := &fakeSource{}, newFakeHost()
-	svc := New(st, src, Host{
+	svc := New(st, jobstest.Start(t, st), src, Host{
 		Runner: h, Domain: "example.com",
 		StateDir: filepath.Join(dir, "state"), ProfilesDir: filepath.Join(dir, "profiles"), RoutesDir: filepath.Join(dir, "routes"),
 		VarsDir: filepath.Join(dir, "vars"), AgeKeyFile: hostKey(t, dir), BuildsDir: filepath.Join(dir, "builds"),
 		UnitsDir: filepath.Join(dir, "units"), CollectDelay: time.Millisecond,
 	}, h, nil)
+	svc.jobs.SetStackScopeChecker(svc.HasAPIScope)
 	svc.now = func() time.Time { return time.UnixMilli(1_700_000_000_000) }
 	svc.timeZone = func() string { return "Europe/Stockholm" }
 	svc.resolveNixpkgs = func(_ context.Context, spec string) (string, error) { return fakeNixpkgs(spec), nil }

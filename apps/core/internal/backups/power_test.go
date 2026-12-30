@@ -85,10 +85,7 @@ func TestRunningAndHaltStopsUnit(t *testing.T) {
 		return cmdrunnerResult{}, nil
 	})
 
-	runID, err := h.svc.Trigger(ctx, b.Id, TriggerManual)
-	if err != nil {
-		t.Fatal(err)
-	}
+	runID := h.trigger(b.Id)
 	<-launched
 
 	running, err := h.svc.Running(ctx)
@@ -146,10 +143,7 @@ func TestHaltCancelsPrepareBeforeLaunch(t *testing.T) {
 		return cmdrunnerResult{}, nil
 	})
 
-	runID, err := h.svc.Trigger(ctx, b.Id, TriggerManual)
-	if err != nil {
-		t.Fatal(err)
-	}
+	runID := h.trigger(b.Id)
 	<-bs.started
 
 	if err := h.svc.Halt(ctx, "PrepareTest"); err != nil {

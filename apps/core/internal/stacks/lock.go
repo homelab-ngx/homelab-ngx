@@ -197,7 +197,7 @@ func (s *Service) Restore(ctx context.Context, l Lock, ageKey string, start []st
 		res.Starting = append(res.Starting, name)
 	}
 	if len(res.Starting) > 0 {
-		if len(res.Starting) >= 2 && s.jobsService() != nil {
+		if len(res.Starting) >= 2 {
 			if job, jerr := s.enqueueBulkStackJob(ctx, JobActionBulkStart, slices.Clone(res.Starting), jobs.JobInitiator{}); jerr == nil {
 				id := job.ID
 				res.JobId = &id

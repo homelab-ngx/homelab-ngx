@@ -15,6 +15,7 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/source"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
@@ -130,7 +131,7 @@ func newSSHTestService(t *testing.T, src Source) (*Service, *fakeHost) {
 	dir := t.TempDir()
 	st, _ := storetest.Open(t)
 	h := newFakeHost()
-	svc := New(st, src, Host{
+	svc := New(st, jobstest.Start(t, st), src, Host{
 		Runner: h, Domain: "example.com",
 		StateDir: filepath.Join(dir, "state"), ProfilesDir: filepath.Join(dir, "profiles"), RoutesDir: filepath.Join(dir, "routes"),
 		VarsDir: filepath.Join(dir, "vars"), AgeKeyFile: hostKey(t, dir), BuildsDir: filepath.Join(dir, "builds"),

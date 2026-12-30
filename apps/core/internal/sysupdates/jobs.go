@@ -26,26 +26,9 @@ const (
 
 const hostUpdateLockKey = "host:update"
 
-// UseJobs connects host downloads, builds, OS Image updates, and Live Extension
-// updates to the durable Jobs queue. Routine release checks stay out of Jobs.
-func (m *Module) UseJobs(j *jobs.Service) {
-	m.ds.mu.Lock()
-	m.jobs = j
-	m.ds.mu.Unlock()
-	if j == nil {
-		return
-	}
-	m.registerJobHandlers(j)
-}
-
-func (m *Module) jobsService() *jobs.Service {
-	m.ds.mu.Lock()
-	j := m.jobs
-	m.ds.mu.Unlock()
-	return j
-}
-
-func (m *Module) registerJobHandlers(j *jobs.Service) {
+// registerJobHandlers registers host downloads, builds, OS Image updates and
+// Live Extension updates. Routine release checks stay out of Jobs.
+func (m *Module) registerJobHandlers() {
 	hostLock := func(_ context.Context, _ jobs.EnqueueRequest) ([]jobs.Lock, error) {
 		return []jobs.Lock{{
 			Key:        hostUpdateLockKey,
@@ -67,7 +50,7 @@ func (m *Module) registerJobHandlers(j *jobs.Service) {
 				}
 			}
 		}
-		j.RegisterAction(action, jobs.ActionHandler{
+		m.jobs.RegisterAction(action, jobs.ActionHandler{
 			Feature:                 "updates",
 			RequiredScope:           httpx.ScopeOperator,
 			ReconcilePolicy:         jobs.ReconcileReconnect,
@@ -190,8 +173,7 @@ func (m *Module) enqueueDeployJob(ctx context.Context, kind, reboot, version str
 		}
 	}
 	action := actionForKind(kind)
-	j := m.jobsService()
-	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := m.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature:   "updates",
 		Action:    action,
 		Target:    targetForKind(kind),
@@ -210,7 +192,7 @@ func (m *Module) enqueueDeployJob(ctx context.Context, kind, reboot, version str
 		return CoreDeploy{}, unwrapDeployValidationError(err)
 	}
 
-	deployID := m.waitDeployRecordID(ctx, j, job.ID)
+	deployID := m.waitDeployRecordID(ctx, job.ID)
 	jid := job.ID
 	if deployID > 0 {
 		for _, d := range m.Deploys(ctx) {
@@ -233,7 +215,7 @@ func (m *Module) enqueueDeployJob(ctx context.Context, kind, reboot, version str
 	}, nil
 }
 
-func (m *Module) waitDeployRecordID(ctx context.Context, j *jobs.Service, jobID int64) int64 {
+func (m *Module) waitDeployRecordID(ctx context.Context, jobID int64) int64 {
 	parseID := func(jb jobs.Job) int64 {
 		if jb.Links.FeatureRecordKind == "core_deploy" && jb.Links.FeatureRecordID != "" {
 			if n, err := strconv.ParseInt(jb.Links.FeatureRecordID, 10, 64); err == nil && n > 0 {
@@ -242,7 +224,7 @@ func (m *Module) waitDeployRecordID(ctx context.Context, j *jobs.Service, jobID 
 		}
 		return 0
 	}
-	cur, ch, cancel, err := j.SubscribeJob(ctx, jobID)
+	cur, ch, cancel, err := m.jobs.SubscribeJob(ctx, jobID)
 	if err != nil {
 		return 0
 	}
@@ -294,7 +276,7 @@ func (m *Module) runDeployJob(ctx context.Context, rc *jobs.RunContext, kind str
 		extra = append(extra, "--reboot", reboot)
 	}
 
-	d, err := m.startDirect(context.Background(), kind, extra...)
+	d, err := m.start(context.Background(), kind, extra...)
 	if err != nil {
 		if d.Id > 0 {
 			_ = rc.BindFeatureRecord(context.Background(), "core_deploy", strconv.FormatInt(d.Id, 10))

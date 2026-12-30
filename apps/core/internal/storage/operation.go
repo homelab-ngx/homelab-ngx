@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/jobs"
-	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/storage/bcachefs"
 )
 
@@ -122,7 +121,6 @@ func (s *Service) failed(rec removal, err error) {
 	}}
 	s.opMu.Unlock()
 	s.invalidate()
-	s.notifyRemoval(s.bg, rec, err)
 }
 
 func (s *Service) setPhase(op *poolOp, phase string) {
@@ -202,35 +200,6 @@ func (s *Service) remove(ctx context.Context, op *poolOp) {
 	}
 	s.opMu.Unlock()
 	s.invalidate()
-	s.notifyRemoval(clean, rec, err)
-}
-
-func (s *Service) notifyRemoval(ctx context.Context, rec removal, err error) {
-	if s.notify == nil || s.jobsService() != nil {
-		return
-	}
-	msg := notifications.Message{
-		Severity: notifications.Info,
-		Title:    "Disk " + rec.Name + " removed from pool",
-		Body:     rec.Disk,
-		Path:     "/storage",
-		Event:    "storage.disk",
-		Key:      "disk-remove:" + rec.Name,
-		Code:     notifications.CodeDiskRemoved,
-		Fields:   notifications.Fields{"disk": rec.Name, "device": rec.Disk},
-	}
-	if err != nil {
-		msg.Severity = notifications.Alert
-		msg.Title = "Disk " + rec.Name + " removal failed"
-		msg.Body = err.Error()
-		msg.Code, msg.Fields = notifications.CodeDiskRemovalFailed, notifications.Fields{"disk": rec.Name, "error": err.Error()}
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	if _, nerr := s.notify.Send(ctx, msg); nerr != nil && !errors.Is(nerr, notifications.ErrNoChannels) {
-		s.log.Warn("storage notification not sent", "disk", rec.Disk, "error", nerr)
-	}
 }
 
 // evacuate waits for the kernel to move the disk's data away, reading how
@@ -308,10 +277,9 @@ func (s *Service) CancelRemoval(uuid string) error {
 		return errors.New("the disk has left the pool; the removal cannot be stopped now")
 	}
 	jobID := op.jobID
-	j := s.jobs
-	if jobID != 0 && j != nil {
+	if jobID != 0 {
 		s.opMu.Unlock()
-		if _, err := j.Cancel(context.Background(), jobID); err != nil {
+		if _, err := s.jobs.Cancel(context.Background(), jobID); err != nil {
 			if errors.Is(err, jobs.ErrNotCancellable) {
 				return errors.New("the disk has left the pool; the removal cannot be stopped now")
 			}
@@ -376,8 +344,8 @@ func (s *Service) ResumeRemovals(ctx context.Context) {
 	for uuid, rec := range recs {
 		// After a host reboot, never replay an interrupted disk removal tracked
 		// in Jobs: mark it interrupted so the operator reviews the pool first.
-		jb := s.jobsService()
-		if jb != nil && rec.BootID != "" && jb.BootID() != "" && rec.BootID != jb.BootID() {
+		jb := s.jobs
+		if rec.BootID != "" && jb.BootID() != "" && rec.BootID != jb.BootID() {
 			s.saveRemoval(ctx, uuid, nil)
 			s.failed(rec, errors.New("interrupted by host reboot; review pool and disk state before retrying"))
 			continue
@@ -396,7 +364,7 @@ func (s *Service) ResumeRemovals(ctx context.Context) {
 		j := slices.IndexFunc(pool.Disks, func(d bcachefs.Disk) bool {
 			return d.Path == rec.Disk && (rec.Serial == "" || d.Serial == "" || d.Serial == rec.Serial)
 		})
-		sameBoot := jb != nil && rec.BootID != "" && rec.BootID == jb.BootID()
+		sameBoot := rec.BootID != "" && rec.BootID == jb.BootID()
 		if j < 0 && rec.Serial != "" && !sameBoot {
 			bySerial := func(d bcachefs.Disk) bool { return d.Serial == rec.Serial }
 			j = slices.IndexFunc(pool.Disks, bySerial)

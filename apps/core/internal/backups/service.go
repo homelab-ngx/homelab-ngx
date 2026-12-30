@@ -296,14 +296,14 @@ type Service struct {
 	retryEvery time.Duration // between reads of a unit systemd could not answer for
 }
 
-// New wires a Service. stacks, notify and hc may be nil.
-func New(cfg Config, sd *systemd.Client, r cmdrunner.Runner, st *store.Store, stacks Stacks,
+// New wires a Service, whose backups and restores run as jobs in j. stacks, notify and hc may be nil.
+func New(cfg Config, sd *systemd.Client, r cmdrunner.Runner, st *store.Store, j *jobs.Service, stacks Stacks,
 	notify *notifications.Notifier, hc HealthPinger, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{
-		cfg: cfg, sd: sd, r: r, st: st, q: st.Queries(), stacks: stacks, notify: notify, hc: hc, log: log,
+	s := &Service{
+		cfg: cfg, sd: sd, r: r, st: st, jobs: j, q: st.Queries(), stacks: stacks, notify: notify, hc: hc, log: log,
 		base: context.Background(), running: map[int64]int64{}, startCancel: map[int64]context.CancelFunc{}, runDone: map[int64]chan struct{}{},
 		runAfter: map[int64][]afterHook{}, previewing: map[int64]bool{}, cancelled: map[int64]bool{},
 		oneOffRuns: map[int64]bool{}, snapshotSeq: time.Now().UnixNano(),
@@ -313,6 +313,8 @@ func New(cfg Config, sd *systemd.Client, r cmdrunner.Runner, st *store.Store, st
 		started:  time.Now(), runReady: make(chan struct{}),
 		now: time.Now, pollEvery: 2 * time.Second, retryEvery: 30 * time.Second,
 	}
+	s.registerJobHandlers()
+	return s
 }
 
 // staleCheckEvery is how often scheduled backups are checked for staleness.

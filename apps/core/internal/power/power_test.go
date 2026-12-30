@@ -13,7 +13,9 @@ import (
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/notifications"
+	"homelab-ngx.com/core/internal/store/storetest"
 )
 
 // journal is the order things happened in, across the fakes.
@@ -196,7 +198,8 @@ func newRig(t *testing.T) *rig {
 		meta:    &memMeta{m: map[string]string{}},
 		run:     cmdrunnertest.NewFake(),
 	}
-	r.svc = New(r.stacks, r.backups, r.mounts, r.logind, r.meta, r.run, nil, func(context.Context) []string { return r.busy })
+	st, _ := storetest.Open(t)
+	r.svc = New(r.stacks, r.backups, r.mounts, r.logind, r.meta, r.run, jobstest.Start(t, st), nil, func(context.Context) []string { return r.busy })
 	r.svc.bootID = "boot-1"
 	// Tests that read the status before a shutdown do not wait long for a
 	// page to see it ready; the tests of that wait set their own.

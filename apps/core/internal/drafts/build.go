@@ -317,65 +317,7 @@ func (s *Service) stacksGate() *stacks.StoreGate {
 // Build builds the saved commit the way an install would, in the
 // background. Get shows it while it runs and keeps the result.
 func (s *Service) Build(ctx context.Context, name string) (Draft, error) {
-	if s.jobsService() != nil {
-		return s.enqueueBuildJob(ctx, name)
-	}
-	if _, err := s.row(ctx, name); err != nil {
-		return Draft{}, err
-	}
-	rev, _, err := s.head(ctx, name)
-	if err != nil {
-		return Draft{}, err
-	}
-	s.mu.Lock()
-	if s.builds[name] != nil {
-		s.mu.Unlock()
-		return Draft{}, httpx.Conflict("build_running", "a build of %q is already running", name)
-	}
-	b := &running{view: DraftBuild{Rev: rev, StartedAt: s.now().UTC(), Result: BuildRunning}}
-	s.builds[name] = b
-	s.mu.Unlock()
-	s.storeBuild(ctx, name, b.view)
-	go s.runBuild(name, rev, b)
-	return s.Get(ctx, name)
-}
-
-func (s *Service) runBuild(name, rev string, b *running) {
-	// The build outlives the request that started it.
-	ctx := context.Background()
-	line := func(l string) {
-		s.mu.Lock()
-		b.log.Line(l)
-		s.mu.Unlock()
-	}
-	line(fmt.Sprintf("%s Building commit %s of %s", time.Now().Format("15:04:05"), short(rev), name))
-	system, err := s.build(ctx, stacks.FileBuild{
-		Runner: s.r, Name: name, GPU: s.gpu, TimeZone: stacks.HostTimeZone(),
-		Domain: s.stacksDomain(), Gate: s.stacksGate(),
-		Ref:    s.source(name) + "?ref=" + branch + "&rev=" + rev,
-		OnLine: line,
-		OnStart: func(_, spec, nixpkgs string) {
-			line(fmt.Sprintf("%s With nixpkgs %s (%s)", time.Now().Format("15:04:05"), spec, short(nixpkgs)))
-		},
-	})
-	s.mu.Lock()
-	v := b.view
-	now := s.now().UTC()
-	v.FinishedAt = &now
-	if err != nil {
-		v.Result, v.Error = BuildFailed, nixError(b.log.String(), err)
-		b.log.Line(fmt.Sprintf("%s Failed: %v", time.Now().Format("15:04:05"), err))
-	} else {
-		v.Result, v.System = BuildBuilt, system
-		b.log.Line(fmt.Sprintf("%s Built %s", time.Now().Format("15:04:05"), system))
-	}
-	v.Log = b.log.String()
-	s.mu.Unlock()
-	s.storeBuild(ctx, name, v)
-	s.mu.Lock()
-	delete(s.builds, name)
-	s.mu.Unlock()
-	s.log.Info("draft built", "draft", name, "rev", rev, "result", v.Result)
+	return s.enqueueBuildJob(ctx, name)
 }
 
 func (s *Service) storeBuild(ctx context.Context, name string, v DraftBuild) {

@@ -14,7 +14,6 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
-	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/store"
 	"homelab-ngx.com/core/internal/sysupdates"
 )
@@ -83,8 +82,6 @@ func (s *Service) startAttempt(ctx context.Context, o *operation, name, kind, re
 	}
 	s.mu.Lock()
 	o.attempt = id
-	o.attemptStack = name
-	o.attemptKind = kind
 	onAttempt := o.onAttempt
 	s.mu.Unlock()
 	if onAttempt != nil {
@@ -146,7 +143,7 @@ func (s *Service) packageChanges(ctx context.Context, fromSystem, toSystem strin
 // shutting down leaves it running; the next one marks it interrupted.
 func (s *Service) endAttempt(ctx context.Context, o *operation, err error) {
 	s.mu.Lock()
-	id, stack, kind, result, notified, quiet, log := o.attempt, o.attemptStack, o.attemptKind, o.result, o.notified, o.quiet, o.log.String()
+	id, result, log := o.attempt, o.result, o.log.String()
 	s.mu.Unlock()
 	if id == 0 || ctx.Err() != nil {
 		return
@@ -164,53 +161,6 @@ func (s *Service) endAttempt(ctx context.Context, o *operation, err error) {
 		ID: id, Now: s.now().UnixMilli(), Result: result, Reason: reason, Log: log,
 	}); ferr != nil {
 		s.log.Warn("stack attempt not finished", "attempt", id, "error", ferr)
-	}
-	// A quiet update that went well is what the operator chose not to
-	// hear of; one that failed is told like any other.
-	if !notified && result != resultRolledBack && !(quiet && result == resultHealthy) {
-		s.notifyAttempt(ctx, stack, kind, result, reason)
-	}
-}
-
-var attemptNotices = map[string]struct {
-	okTitle  string
-	okCode   notifications.Code
-	failCode notifications.Code
-}{
-	attemptInstall:  {"installed", notifications.CodeStackInstalled, notifications.CodeStackInstallFailed},
-	attemptUpdate:   {"updated", notifications.CodeStackUpdated, notifications.CodeStackUpdateFailed},
-	attemptRollback: {"rolled back", notifications.CodeStackRolledBack, notifications.CodeStackRollbackFailed},
-}
-
-func (s *Service) notifyAttempt(ctx context.Context, stack, kind, result, reason string) {
-	if s.notifier == nil || stack == "" || s.jobsService() != nil {
-		return
-	}
-	spec, ok := attemptNotices[kind]
-	if !ok {
-		return
-	}
-	msg := notifications.Message{
-		Severity: notifications.Alert,
-		Title:    "Stack " + stack + " " + kind + " failed",
-		Body:     reason,
-		Path:     "/stacks/" + stack,
-		Event:    "stack." + kind,
-		Key:      "stack-" + kind + ":" + stack,
-		Code:     spec.failCode,
-		Fields:   notifications.Fields{"stack": stack},
-	}
-	switch {
-	case result == resultHealthy:
-		msg.Severity, msg.Title, msg.Body, msg.Code = notifications.Info, "Stack "+stack+" "+spec.okTitle, "", spec.okCode
-	case kind == attemptUpdate && result == resultBuildFailed:
-		msg.Title, msg.Code = "Stack "+stack+" build failed", notifications.CodeStackBuildFailed
-	}
-	if msg.Severity == notifications.Alert {
-		msg.Fields["error"] = reason
-	}
-	if _, err := s.notifier.Send(ctx, msg); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
-		s.log.Warn("stack attempt notification not delivered", "stack", stack, "kind", kind, "error", err)
 	}
 }
 

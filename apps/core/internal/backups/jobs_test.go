@@ -16,6 +16,7 @@ import (
 
 	"homelab-ngx.com/core/backup-runner/runfile"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/stackbackup"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -25,19 +26,10 @@ func newJobsHarness(t *testing.T) (*harness, *jobs.Service, func()) {
 	h := newHarness(t)
 	j := jobs.New(h.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	j.SetBootID("boot-1")
-	h.svc.UseJobs(j)
+	h.svc.useJobs(j)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = j.Run(ctx)
-	}()
-	stop := func() {
-		cancel()
-		<-done
-	}
-	t.Cleanup(stop)
+	jobstest.Run(t, j)
+	stop := func() { jobstest.Stop(j) }
 	return h, j, stop
 }
 
@@ -356,7 +348,7 @@ func TestJobsBackupRestartAdoptionAndReboot(t *testing.T) {
 		j2.SetBootID("boot-1")
 		j2.RequireFeatureReady("backups", "restore")
 		h.svc.SetRecoveryReady(func() { j2.MarkFeatureReady("backups", "restore") })
-		h.svc.UseJobs(j2)
+		h.svc.useJobs(j2)
 
 		runCtx, cancel := context.WithCancel(ctx)
 		go h.svc.Run(runCtx)
@@ -408,7 +400,7 @@ func TestJobsBackupRestartAdoptionAndReboot(t *testing.T) {
 
 		j2 := jobs.New(h.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		j2.SetBootID("boot-new")
-		h.svc.UseJobs(j2)
+		h.svc.useJobs(j2)
 		runCtx, cancel := context.WithCancel(ctx)
 		doneJ := make(chan struct{})
 		go func() { defer close(doneJ); _ = j2.Run(runCtx) }()
@@ -549,7 +541,7 @@ func TestJobsRestorePartialCancelAndNoReplayOnRestartOrReboot(t *testing.T) {
 				// Restart/reboot daemon.
 				j2 := jobs.New(h.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 				j2.SetBootID(tc.newBoot)
-				h.svc.UseJobs(j2)
+				h.svc.useJobs(j2)
 
 				runCtx, cancel := context.WithCancel(ctx)
 				done := make(chan struct{})

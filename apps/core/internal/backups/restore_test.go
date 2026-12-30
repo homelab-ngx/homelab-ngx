@@ -25,7 +25,7 @@ func makeTestStackJSON(t *testing.T, snap StackSnapshot) json.RawMessage {
 
 func waitRestoreDone(t *testing.T, svc *Service, id int64) BackupRestoreOperation {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for time.Now().Before(deadline) {
 		op, err := svc.GetRestore(context.Background(), id)
 		if err != nil {

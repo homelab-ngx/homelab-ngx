@@ -162,7 +162,7 @@ func (s *Service) quietOnce(ctx context.Context) []string {
 			continue
 		}
 		s.event(name, journal.Info, "applying a dependency-only update without asking")
-		s.updateAndWait(ctx, name, true)
+		s.quietUpdate(ctx, name)
 		done = append(done, name)
 	}
 	return done

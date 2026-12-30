@@ -20,6 +20,8 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
+	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -324,19 +326,7 @@ func finishedOn(t *testing.T, svc *Service, name string, launch func(context.Con
 	if _, err := launch(ctx, name); err != nil {
 		t.Fatal(err)
 	}
-	svc.mu.Lock()
-	o := svc.ops[name]
-	svc.mu.Unlock()
-	select {
-	case <-o.done:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("the %s did not finish; phase %q", o.kind, o.phase)
-	}
-	s, err := svc.Get(ctx, name)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return s
+	return waitIdle(t, svc, name)
 }
 
 func argv(c cmdrunner.Cmd) string { return c.Name + " " + strings.Join(c.Args, " ") }
@@ -450,12 +440,15 @@ func TestOneOperationPerStackAtATime(t *testing.T) {
 		<-release
 		return ok("/nix/store/aaaaaaa1-system\n")
 	})
-	s, err := svc.Start(ctx, "immich")
+	_, err := svc.Start(ctx, "immich")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.Operation == nil || s.Operation.Kind != "start" || s.Operation.FinishedAt != nil {
-		t.Errorf("operation = %+v", s.Operation)
+	for svc.operationView("immich") == nil {
+		time.Sleep(time.Millisecond)
+	}
+	if o := svc.operationView("immich"); o.Kind != "start" || o.FinishedAt != nil {
+		t.Errorf("operation = %+v", o)
 	}
 	_, err = svc.Stop(ctx, "immich")
 	wantCode(t, err, 409, "busy")
@@ -494,9 +487,6 @@ func TestUpdateRollsBackAnUnhealthyGeneration(t *testing.T) {
 	svc, fs, h := newRuntime(t)
 	svc.healthTimeout = 0
 	finished(t, svc, svc.Start)
-	h.mu.Lock()
-	h.sent = nil
-	h.mu.Unlock()
 
 	h.unhealthy["/nix/store/bbbbbbb2-system"] = true
 	release(t, svc, fs, "bbbbbbb2", strings.Replace(immichManifest, `"port": 2283, "max_body": "50GB"`, `"port": 3001`, 1))
@@ -515,8 +505,8 @@ func TestUpdateRollsBackAnUnhealthyGeneration(t *testing.T) {
 	if len(s.Generations) != 1 || s.Generations[0].Id != 1 || len(h.gens) != 1 {
 		t.Errorf("generations = %+v, profile = %v", s.Generations, h.gens)
 	}
-	if len(h.sent) != 1 || h.sent[0].Title != "Stack immich: update rolled back" || h.sent[0].Severity != notifications.Alert {
-		t.Errorf("notifications = %+v", h.sent)
+	if j := updateJob(t, svc); j.State != jobs.StateRolledBack {
+		t.Errorf("job = %+v", j)
 	}
 	// The host route stays in place after rollback.
 	if route, _ := os.ReadFile(domainRouteFile(svc)); !strings.Contains(string(route), "reverse_proxy 10.99.0.2:2283") {
@@ -998,10 +988,18 @@ func TestHealthCheckProbesTheStackAddress(t *testing.T) {
 	}
 }
 
-// restarted is a new daemon on the same database and host.
-func restarted(svc *Service, h *fakeHost) *Service {
-	next := New(svc.st, svc.src, svc.host, h, nil)
+// restarted is a new daemon on the same database and host. Its queue starts
+// here and, as in the daemon, leaves the last daemon's stack jobs alone until
+// StartWanted has been through the stacks.
+func restarted(t *testing.T, svc *Service, h *fakeHost) *Service {
+	t.Helper()
+	jobstest.Stop(svc.jobs)
+	j := jobstest.New(t, svc.st)
+	j.RequireFeatureReady("stacks")
+	next := New(svc.st, j, svc.src, svc.host, h, nil)
+	next.SetRecoveryReady(func() { j.MarkFeatureReady("stacks") })
 	next.now, next.probe, next.healthEvery, next.healthTimeout = svc.now, svc.probe, time.Millisecond, 0
+	jobstest.Run(t, j)
 	return next
 }
 
@@ -1014,23 +1012,15 @@ func interruptedUpdate(t *testing.T, svc *Service, fs *fakeSource, at string, af
 	ctx, shutdown := context.WithCancel(context.Background())
 	svc.StartWanted(ctx) // nothing to start yet; makes ctx the daemon's lifetime
 	finished(t, svc, svc.Start)
-	if fh, ok := svc.notifier.(*fakeHost); ok {
-		fh.mu.Lock()
-		fh.sent = nil
-		fh.mu.Unlock()
-	}
 	release(t, svc, fs, "bbbbbbb2", immichManifest)
 	svc.healthTimeout = time.Hour
 	if _, err := svc.Update(context.Background(), "immich"); err != nil {
 		t.Fatal(err)
 	}
-	svc.mu.Lock()
-	o := svc.ops["immich"]
-	svc.mu.Unlock()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		svc.mu.Lock()
-		phase := o.phase
+		phase := svc.ops["immich"].phase
 		svc.mu.Unlock()
 		if strings.Contains(phase, at) {
 			break
@@ -1041,10 +1031,11 @@ func interruptedUpdate(t *testing.T, svc *Service, fs *fakeSource, at string, af
 		time.Sleep(time.Millisecond)
 	}
 	shutdown()
+	wait := jobstest.Interrupt(svc.jobs)
 	for _, f := range afterShutdown {
 		f()
 	}
-	<-o.done
+	wait()
 }
 
 func storedOp(t *testing.T, svc *Service) string {
@@ -1065,7 +1056,7 @@ func TestDaemonRestartRollsBackAnUpdateThatWasNeverHealthy(t *testing.T) {
 		t.Fatalf("stored operation = %q", got)
 	}
 
-	next := restarted(svc, h)
+	next := restarted(t, svc, h)
 	next.StartWanted(context.Background())
 	s, err := next.Get(context.Background(), "immich")
 	if err != nil {
@@ -1078,8 +1069,8 @@ func TestDaemonRestartRollsBackAnUpdateThatWasNeverHealthy(t *testing.T) {
 	if s.Operation == nil || s.Operation.Kind != "update" || !strings.Contains(s.Operation.Error, "rolled back to generation 1") {
 		t.Errorf("operation = %+v", s.Operation)
 	}
-	if len(h.sent) != 1 || h.sent[0].Title != "Stack immich: update rolled back" {
-		t.Errorf("notifications = %+v", h.sent)
+	if j := updateJob(t, next); j.State != jobs.StateRolledBack {
+		t.Errorf("job = %+v", j)
 	}
 	if got := storedOp(t, next); got != "/" {
 		t.Errorf("stored operation after the restart = %q", got)
@@ -1095,11 +1086,14 @@ func TestDaemonRestartKeepsAnUpdateThatIsHealthy(t *testing.T) {
 	h.unhealthy = map[string]bool{} // it came up while the daemon was away
 	h.mu.Unlock()
 
-	next := restarted(svc, h)
+	next := restarted(t, svc, h)
 	next.StartWanted(context.Background())
 	s, _ := next.Get(context.Background(), "immich")
-	if s.Generation != 2 || s.Generations[0].Failed || s.Operation.Error != "" || len(h.sent) != 0 {
-		t.Errorf("generation=%d generations=%+v operation=%+v notifications=%+v", s.Generation, s.Generations, s.Operation, h.sent)
+	if s.Generation != 2 || s.Generations[0].Failed || s.Operation.Error != "" {
+		t.Errorf("generation=%d generations=%+v operation=%+v", s.Generation, s.Generations, s.Operation)
+	}
+	if j := updateJob(t, next); j.State != jobs.StateCompleted {
+		t.Errorf("job = %+v", j)
 	}
 	if got := storedOp(t, next); got != "/" {
 		t.Errorf("stored operation after the restart = %q", got)
@@ -1124,11 +1118,14 @@ func TestDaemonRestartAbandonsAnUpdateThatWasStillBuilding(t *testing.T) {
 		t.Fatalf("stored operation = %q", got)
 	}
 
-	next := restarted(svc, h)
+	next := restarted(t, svc, h)
 	next.StartWanted(context.Background())
 	s, _ := next.Get(context.Background(), "immich")
-	if s.Generation != 1 || len(s.Generations) != 1 || !s.Running || len(h.sent) != 0 {
-		t.Errorf("generation=%d generations=%+v running=%v notifications=%+v", s.Generation, s.Generations, s.Running, h.sent)
+	if s.Generation != 1 || len(s.Generations) != 1 || !s.Running {
+		t.Errorf("generation=%d generations=%+v running=%v", s.Generation, s.Generations, s.Running)
+	}
+	if j := updateJob(t, next); j.State != jobs.StateInterrupted {
+		t.Errorf("job = %+v", j)
 	}
 	if got := storedOp(t, next); got != "/" {
 		t.Errorf("stored operation after the restart = %q", got)

@@ -7,7 +7,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestAddUnderAChosenName(t *testing.T) {
@@ -159,14 +158,7 @@ func TestBuildNamesTheSystemAfterTheInstalledName(t *testing.T) {
 	if _, err := svc.Start(ctx, "photos"); err != nil {
 		t.Fatal(err)
 	}
-	svc.mu.Lock()
-	o := svc.ops["photos"]
-	svc.mu.Unlock()
-	select {
-	case <-o.done:
-	case <-time.After(10 * time.Second):
-		t.Fatalf("start did not finish; phase %q", o.phase)
-	}
+	waitIdle(t, svc, "photos")
 	builds := h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build")
 	if len(builds) != 1 {
 		t.Fatalf("builds = %+v", builds)

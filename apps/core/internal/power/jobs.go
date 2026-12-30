@@ -18,28 +18,10 @@ const (
 	powerDedupeKey = "host:power"
 )
 
-// UseJobs connects deferred power actions and affected-job inspection to the
-// durable Jobs queue.
-func (s *Service) UseJobs(j *jobs.Service) {
-	s.mu.Lock()
-	s.jobs = j
-	s.mu.Unlock()
-	if j == nil {
-		return
-	}
-	s.registerJobHandlers(j)
-}
-
-func (s *Service) jobsService() *jobs.Service {
-	s.mu.Lock()
-	j := s.jobs
-	s.mu.Unlock()
-	return j
-}
-
-func (s *Service) registerJobHandlers(j *jobs.Service) {
+// registerJobHandlers registers the deferred power actions.
+func (s *Service) registerJobHandlers() {
 	register := func(action string, pa PowerAction, holdDetail string) {
-		j.RegisterAction(action, jobs.ActionHandler{
+		s.jobs.RegisterAction(action, jobs.ActionHandler{
 			Feature:                 "system",
 			RequiredScope:           httpx.ScopeOperator,
 			ReconcilePolicy:         jobs.ReconcileReconnect,
@@ -191,11 +173,7 @@ func classifyJobImpact(feature, action string) (PowerImpact, PowerJobSeverity) {
 }
 
 func (s *Service) affectedJobs(ctx context.Context) []PowerAffectedJob {
-	j := s.jobsService()
-	if j == nil {
-		return []PowerAffectedJob{}
-	}
-	resp, err := j.List(ctx, jobs.ListOptions{Filter: jobs.FilterActive, Limit: 100})
+	resp, err := s.jobs.List(ctx, jobs.ListOptions{Filter: jobs.FilterActive, Limit: 100})
 	if err != nil {
 		return []PowerAffectedJob{}
 	}
@@ -224,11 +202,7 @@ func (s *Service) affectedJobs(ctx context.Context) []PowerAffectedJob {
 }
 
 func (s *Service) deferredJob(ctx context.Context) *jobs.Job {
-	j := s.jobsService()
-	if j == nil {
-		return nil
-	}
-	resp, err := j.List(ctx, jobs.ListOptions{Filter: jobs.FilterActive, Feature: "system", Limit: 20})
+	resp, err := s.jobs.List(ctx, jobs.ListOptions{Filter: jobs.FilterActive, Feature: "system", Limit: 20})
 	if err != nil {
 		return nil
 	}
@@ -261,15 +235,11 @@ func (s *Service) deferredStatus(ctx context.Context) *PowerDeferred {
 // CancelDeferred cancels a reboot or poweroff that is waiting for active jobs
 // to finish and releases its scheduled-job hold.
 func (s *Service) CancelDeferred(ctx context.Context) error {
-	j := s.jobsService()
-	if j == nil {
-		return httpx.NotFound("not_deferred", "no reboot or poweroff is waiting for active jobs")
-	}
 	jb := s.deferredJob(ctx)
 	if jb == nil {
 		return httpx.NotFound("not_deferred", "no reboot or poweroff is waiting for active jobs")
 	}
-	if _, err := j.Cancel(ctx, jb.ID); err != nil {
+	if _, err := s.jobs.Cancel(ctx, jb.ID); err != nil {
 		if errors.Is(err, jobs.ErrAlreadyFinished) {
 			return httpx.NotFound("not_deferred", "no reboot or poweroff is waiting for active jobs")
 		}
@@ -316,16 +286,11 @@ func (s *Service) RequestWithOptions(ctx context.Context, a PowerAction, force, 
 		return s.Request(ctx, a, false, thaw)
 	}
 
-	j := s.jobsService()
-	if j == nil {
-		return httpx.Conflict("busy", "%s would be interrupted; force to %s anyway", strings.Join(busy, ", "), a)
-	}
-
 	action := JobActionReboot
 	if a == PowerOff {
 		action = JobActionPowerOff
 	}
-	_, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	_, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature:   "system",
 		Action:    action,
 		Target:    jobs.JobTarget{Kind: "host", ID: "host", Label: "Host"},

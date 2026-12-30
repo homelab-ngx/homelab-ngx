@@ -19,15 +19,9 @@ const (
 	auditPath    = "/settings/security"
 )
 
-// UseJobs connects security audits to the Jobs queue.
-func (s *Service) UseJobs(j *jobs.Service) {
-	s.mu.Lock()
-	s.jobs = j
-	s.mu.Unlock()
-	if j == nil {
-		return
-	}
-	j.RegisterAction(JobActionRun, jobs.ActionHandler{
+// registerJobHandlers registers the audit.run action.
+func (s *Service) registerJobHandlers() {
+	s.jobs.RegisterAction(JobActionRun, jobs.ActionHandler{
 		Feature:                 "audit",
 		RequiredScope:           httpx.ScopeOperator,
 		ReconcilePolicy:         jobs.ReconcileReconnect,
@@ -61,13 +55,6 @@ func (s *Service) UseJobs(j *jobs.Service) {
 	})
 }
 
-func (s *Service) jobsService() *jobs.Service {
-	s.mu.Lock()
-	j := s.jobs
-	s.mu.Unlock()
-	return j
-}
-
 func (s *Service) attachJobID(ctx context.Context, item *SecurityAuditItem) {
 	if item == nil || item.ID == 0 {
 		return
@@ -79,20 +66,15 @@ func (s *Service) attachJobID(ctx context.Context, item *SecurityAuditItem) {
 		item.JobId = &id
 		return
 	}
-	j := s.jobs
 	s.mu.Unlock()
-	if j == nil {
-		return
-	}
-	if rec, err := j.ByFeatureRecord(ctx, "security_audit", strconv.FormatInt(item.ID, 10)); err == nil && rec.ID != 0 {
+	if rec, err := s.jobs.ByFeatureRecord(ctx, "security_audit", strconv.FormatInt(item.ID, 10)); err == nil && rec.ID != 0 {
 		id := rec.ID
 		item.JobId = &id
 	}
 }
 
 func (s *Service) enqueueAuditJob(ctx context.Context) (SecurityAudit, error) {
-	j := s.jobsService()
-	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature: "audit",
 		Action:  JobActionRun,
 		Target:  jobs.JobTarget{Kind: "audit", ID: "security", Label: "Security audit"},
@@ -107,7 +89,7 @@ func (s *Service) enqueueAuditJob(ctx context.Context) (SecurityAudit, error) {
 		}
 		return SecurityAudit{}, err
 	}
-	auditID := s.waitAuditCreatedOrTerminal(ctx, j, job.ID)
+	auditID := s.waitAuditCreatedOrTerminal(ctx, job.ID)
 	if auditID > 0 {
 		out, gerr := s.Get(ctx, auditID)
 		if gerr == nil {
@@ -127,7 +109,7 @@ func (s *Service) enqueueAuditJob(ctx context.Context) (SecurityAudit, error) {
 	}, nil
 }
 
-func (s *Service) waitAuditCreatedOrTerminal(ctx context.Context, j *jobs.Service, jobID int64) int64 {
+func (s *Service) waitAuditCreatedOrTerminal(ctx context.Context, jobID int64) int64 {
 	activeForJob := func() int64 {
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -139,7 +121,7 @@ func (s *Service) waitAuditCreatedOrTerminal(ctx context.Context, j *jobs.Servic
 	if id := activeForJob(); id > 0 {
 		return id
 	}
-	cur, ch, cancel, err := j.SubscribeJob(ctx, jobID)
+	cur, ch, cancel, err := s.jobs.SubscribeJob(ctx, jobID)
 	if err != nil {
 		return activeForJob()
 	}

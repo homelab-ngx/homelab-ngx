@@ -55,7 +55,7 @@ func TestCheckDestinationRunsInBackupSliceAndRecordsResult(t *testing.T) {
 	if started.Result != DestinationCheckRunning {
 		t.Errorf("started.Result = %q, want running", started.Result)
 	}
-	h.svc.Wait()
+	h.wait()
 
 	spec := h.lastSpec()
 	if spec.Mode != runfile.ModeCheckRepo || len(spec.Destinations) != 1 || spec.Destinations[0].ID != d.Id {
@@ -128,7 +128,7 @@ func TestCheckDestinationValidationAndGuards(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.setActive(false)
-	h.svc.Wait()
+	h.wait()
 }
 
 func TestCheckDestinationFailureOpensAndResolvesProblem(t *testing.T) {
@@ -144,7 +144,7 @@ func TestCheckDestinationFailureOpensAndResolvesProblem(t *testing.T) {
 	if _, err := h.svc.CheckDestination(ctx, d.Id); err != nil {
 		t.Fatal(err)
 	}
-	h.svc.Wait()
+	h.wait()
 
 	got, err := h.svc.destinationByID(ctx, d.Id)
 	if err != nil {
@@ -154,9 +154,7 @@ func TestCheckDestinationFailureOpensAndResolvesProblem(t *testing.T) {
 		!strings.Contains(got.LastCheck.Error, "repository contains errors") {
 		t.Fatalf("last_check = %+v", got.LastCheck)
 	}
-	if !h.open(destCheckKey(d.Id)) {
-		t.Fatalf("expected open problem %s", destCheckKey(d.Id))
-	}
+	waitFor(t, func() bool { return h.open(destCheckKey(d.Id)) })
 
 	// Verify the problem carries the structured code and path.
 	problems, err := h.notify.OpenProblems(ctx)
@@ -169,7 +167,7 @@ func TestCheckDestinationFailureOpensAndResolvesProblem(t *testing.T) {
 			found = &problems[i]
 		}
 	}
-	if found == nil || found.Code != notifications.CodeBackupCheckFailed || found.Path != "/backups#destinations" {
+	if found == nil || found.Code != notifications.CodeBackupCheckFailed || !strings.HasPrefix(found.Path, "/jobs?job=") {
 		t.Fatalf("open problem = %+v", found)
 	}
 
@@ -180,10 +178,8 @@ func TestCheckDestinationFailureOpensAndResolvesProblem(t *testing.T) {
 	if _, err := h.svc.CheckDestination(ctx, d.Id); err != nil {
 		t.Fatal(err)
 	}
-	h.svc.Wait()
-	if h.open(destCheckKey(d.Id)) {
-		t.Errorf("problem %s stayed open after passing check", destCheckKey(d.Id))
-	}
+	h.wait()
+	waitFor(t, func() bool { return !h.open(destCheckKey(d.Id)) })
 
 	// Failure followed by DeleteDestination also resolves the problem.
 	h.setState(func(spec *runfile.Spec) *runfile.State {
@@ -192,10 +188,8 @@ func TestCheckDestinationFailureOpensAndResolvesProblem(t *testing.T) {
 	if _, err := h.svc.CheckDestination(ctx, d.Id); err != nil {
 		t.Fatal(err)
 	}
-	h.svc.Wait()
-	if !h.open(destCheckKey(d.Id)) {
-		t.Fatalf("expected problem %s to reopen", destCheckKey(d.Id))
-	}
+	h.wait()
+	waitFor(t, func() bool { return h.open(destCheckKey(d.Id)) })
 	if err := h.svc.DeleteDestination(ctx, d.Id); err != nil {
 		t.Fatal(err)
 	}
@@ -271,11 +265,11 @@ func TestCheckDestinationHoldsDestinationLockAgainstRuns(t *testing.T) {
 	}
 	waitChan(t, checkLaunched, "check did not launch")
 
-	runID, err := h.svc.Trigger(ctx, b.Id, TriggerManual)
+	_, jobID, err := h.svc.TriggerWithJob(ctx, b.Id, TriggerManual)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Give the backup goroutine time to reach the destination lock; it must NOT launch yet.
+	// Give the backup's job time to reach the destination lock; it must NOT launch yet.
 	time.Sleep(40 * time.Millisecond)
 	mu.Lock()
 	launchedWhileChecking := slices.Contains(events, "backup-launched")
@@ -290,9 +284,9 @@ func TestCheckDestinationHoldsDestinationLockAgainstRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.setActive(false)
-	h.svc.Wait()
+	h.wait()
 
-	if r := h.runRow(runID); r.Result != ResultSuccess {
+	if r := h.runRow(h.runOfJob(*jobID)); r.Result != ResultSuccess {
 		t.Fatalf("backup run after check = %+v", r)
 	}
 	mu.Lock()
@@ -337,7 +331,8 @@ func TestWeeklyCheckSchedule(t *testing.T) {
 
 	// Run the scheduled sweep and wait for both checks to complete.
 	h.svc.checkDueDestinations(ctx)
-	h.svc.Wait()
+	waitFor(t, func() bool { return h.launchCount() == 2 })
+	h.wait()
 
 	if h.launchCount() != 2 {
 		t.Fatalf("launchCount = %d, want 2", h.launchCount())
@@ -408,7 +403,7 @@ func TestAdoptAndHaltDestinationCheck(t *testing.T) {
 	if err := h.svc.Halt(ctx, "check Offsite"); err != nil {
 		t.Fatalf("Halt: %v", err)
 	}
-	h.svc.Wait()
+	h.wait()
 
 	got, err := h.svc.destinationByID(ctx, d.Id)
 	if err != nil {
@@ -442,7 +437,7 @@ func TestHTTPDestinationCheck(t *testing.T) {
 	if code, m := call(t, h, "POST", fmt.Sprintf("/api/backup-destinations/%d/check", restic.Id), "", &chk); code != 202 || chk.Result != DestinationCheckRunning {
 		t.Fatalf("restic check = %d %v %+v", code, m, chk)
 	}
-	h.svc.Wait()
+	h.wait()
 	var list []Destination
 	if code, _ := call(t, h, "GET", "/api/backup-destinations", "", &list); code != 200 {
 		t.Fatalf("GET destinations = %d", code)

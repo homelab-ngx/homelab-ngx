@@ -199,12 +199,14 @@ type Service struct {
 	onStep         func(area Area, done, total int)
 }
 
-// New builds the service; Resume gives it the daemon's lifetime.
-func New(st *store.Store, a Assistant, src Sources, n Notifier, log *slog.Logger) *Service {
+// New builds the service, whose audits run as jobs in j; Resume gives it the daemon's lifetime.
+func New(st *store.Store, j *jobs.Service, a Assistant, src Sources, n Notifier, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{st: st, assistant: a, src: src, notify: n, log: log, now: time.Now, wait: sleep, life: context.Background()}
+	s := &Service{st: st, jobs: j, assistant: a, src: src, notify: n, log: log, now: time.Now, wait: sleep, life: context.Background()}
+	s.registerJobHandlers()
+	return s
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -223,42 +225,14 @@ func (s *Service) Start(ctx context.Context) (SecurityAudit, error) {
 	if s == nil || s.assistant == nil {
 		return SecurityAudit{}, errOff
 	}
-	_, model, err := s.assistant.AuditProvider(ctx)
+	_, _, err := s.assistant.AuditProvider(ctx)
 	if errors.Is(err, llm.ErrOff) {
 		return SecurityAudit{}, errOff
 	}
 	if err != nil {
 		return SecurityAudit{}, err
 	}
-	if s.jobsService() != nil {
-		return s.enqueueAuditJob(ctx)
-	}
-	s.mu.Lock()
-	if s.running {
-		s.mu.Unlock()
-		return SecurityAudit{}, httpx.Conflict("audit_running", "an audit is already running")
-	}
-	s.running = true
-	s.activeCanceled = false
-	done := make(chan struct{})
-	s.activeDone = done
-	s.mu.Unlock()
-
-	id, err := s.create(ctx, model)
-	if err != nil {
-		s.mu.Lock()
-		s.running = false
-		s.activeDone = nil
-		close(done)
-		s.mu.Unlock()
-		return SecurityAudit{}, err
-	}
-	s.mu.Lock()
-	s.activeID = id
-	s.mu.Unlock()
-	s.log.Info("security audit started", "audit", id, "model", model)
-	go s.run(id, done)
-	return s.Get(ctx, id)
+	return s.enqueueAuditJob(ctx)
 }
 
 // create gathers every chunk's material and stores the audit.
@@ -637,38 +611,21 @@ func (s *Service) finish(ctx context.Context, id int64) {
 		return
 	}
 	s.log.Info("security audit finished", "audit", id, "result", result, "posture", summary.Posture)
-	if s.notify == nil {
-		return
-	}
-	if s.jobsService() != nil && (result == ResultFailed || result == ResultPartial || (a.Counts.Critical == 0 && a.Counts.High == 0)) {
-		return
-	}
+	// The job reports an audit that failed or is partial. Findings the user
+	// should look at soon are told here; the rest wait on the page.
 	c := a.Counts
-	title := "Security audit ready"
-	body := fmt.Sprintf("%d critical, %d high, %d medium findings.", c.Critical, c.High, c.Medium)
-	sev := notifications.Info
-	code := notifications.CodeSecurityAuditReady
-	fields := notifications.Fields{"critical": fmt.Sprint(c.Critical), "high": fmt.Sprint(c.High), "medium": fmt.Sprint(c.Medium)}
-	switch {
-	case result == ResultFailed:
-		title, body = "Security audit failed", msg
-		code, fields = notifications.CodeSecurityAuditFailed, notifications.Fields{"error": msg}
-	case c.Critical > 0 || c.High > 0:
-		sev = notifications.Alert
-	}
-	if result == ResultPartial {
-		body += " Some areas could not be audited."
-		fields["partial"] = "true"
+	if s.notify == nil || result != ResultDone || (c.Critical == 0 && c.High == 0) {
+		return
 	}
 	if _, err := s.notify.Send(ctx, notifications.Message{
-		Severity: sev,
-		Title:    title,
-		Body:     body,
+		Severity: notifications.Alert,
+		Title:    "Security audit ready",
+		Body:     fmt.Sprintf("%d critical, %d high, %d medium findings.", c.Critical, c.High, c.Medium),
 		Path:     "/settings/security",
 		Event:    "security.audit",
 		Key:      fmt.Sprintf("security:audit:%d", id),
-		Code:     code,
-		Fields:   fields,
+		Code:     notifications.CodeSecurityAuditReady,
+		Fields:   notifications.Fields{"critical": fmt.Sprint(c.Critical), "high": fmt.Sprint(c.High), "medium": fmt.Sprint(c.Medium)},
 	}); err != nil && !errors.Is(err, notifications.ErrNoChannels) {
 		s.log.Warn("security audit: notification not sent", "error", err)
 	}

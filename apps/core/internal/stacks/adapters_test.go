@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
 
@@ -148,7 +149,7 @@ func TestDiscoveryAndAnnounceAdaptersFollowApprovalDeclineAndStop(t *testing.T) 
 	relay := &fakeDiscoveryRelay{}
 	tunnel := &fakeMcastTunnel{}
 	ann := &fakeAnnouncer{}
-	svc := New(st, fs, Host{
+	svc := New(st, jobstest.Start(t, st), fs, Host{
 		Runner: h, Domain: "example.com", LAN: []string{"192.168.1.0/24"},
 		StateDir: filepath.Join(dir, "state"), ProfilesDir: filepath.Join(dir, "profiles"), RoutesDir: filepath.Join(dir, "routes"),
 		VarsDir: filepath.Join(dir, "vars"), AgeKeyFile: hostKey(t, dir), BuildsDir: filepath.Join(dir, "builds"),

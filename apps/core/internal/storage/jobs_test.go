@@ -14,6 +14,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
 
@@ -23,19 +24,10 @@ func newStorageJobsWorld(t *testing.T, mounted bool) (*world, *jobs.Service, fun
 	st, _ := storetest.Open(t)
 	j := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	j.SetBootID("boot-1")
-	w.svc.UseJobs(j)
+	w.svc.useJobs(j)
 
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = j.Run(ctx)
-	}()
-	stop := func() {
-		cancel()
-		<-done
-	}
-	t.Cleanup(stop)
+	jobstest.Run(t, j)
+	stop := func() { jobstest.Stop(j) }
 	return w, j, stop
 }
 
@@ -233,7 +225,7 @@ func TestJobsDiskRemovalDaemonRestartAndHostReboot(t *testing.T) {
 		j2 := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		j2.SetBootID("boot-new")
 		j2.RequireFeatureReady("storage")
-		w.svc.UseJobs(j2)
+		w.svc.useJobs(j2)
 
 		w.svc.ResumeRemovals(ctx)
 		j2.MarkFeatureReady("storage")
@@ -290,7 +282,7 @@ func TestJobsDiskRemovalDaemonRestartAndHostReboot(t *testing.T) {
 		j2 := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		j2.SetBootID("boot-1")
 		j2.RequireFeatureReady("storage")
-		w.svc.UseJobs(j2)
+		w.svc.useJobs(j2)
 
 		w.svc.ResumeRemovals(ctx)
 		j2.MarkFeatureReady("storage")
@@ -342,7 +334,7 @@ func TestJobsDiskRemovalDaemonRestartAndHostReboot(t *testing.T) {
 		j2 := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		j2.SetBootID("boot-1")
 		j2.RequireFeatureReady("storage")
-		w.svc.UseJobs(j2)
+		w.svc.useJobs(j2)
 
 		w.svc.ResumeRemovals(ctx)
 		j2.MarkFeatureReady("storage")
@@ -378,7 +370,7 @@ func TestJobsDiskRemovalSameBootNeverMatchesBySerial(t *testing.T) {
 	st, _ := storetest.Open(t)
 	j := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	j.SetBootID("boot-1")
-	w.svc.UseJobs(j)
+	w.svc.useJobs(j)
 	b, _ := json.Marshal(map[string]removal{poolUUID: {
 		PoolUUID: poolUUID, Mountpoint: "/var/mnt/pool", Disk: "/dev/sdd", Name: "sdd",
 		Serial: "bridge", Total: 1000, StartedAt: time.Now(), BootID: "boot-1",

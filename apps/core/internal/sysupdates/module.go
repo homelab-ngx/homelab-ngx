@@ -67,9 +67,11 @@ type Notifier interface {
 func (m *Module) SetNotifier(n Notifier) { m.notify = n }
 
 // New keeps its records under stateDir. r starts the update unit and the
-// reboot.
-func New(r cmdrunner.Runner, stateDir string) *Module {
-	return &Module{dir: stateDir, r: r, now: time.Now}
+// reboot. Every update runs as a job in j.
+func New(r cmdrunner.Runner, stateDir string, j *jobs.Service) *Module {
+	m := &Module{dir: stateDir, r: r, jobs: j, now: time.Now}
+	m.registerJobHandlers()
+	return m
 }
 
 // Start looks for releases and tells the operator what the boot check

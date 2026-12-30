@@ -136,6 +136,7 @@ func TestAutoInstall(t *testing.T) {
 	f.On("systemd-run").Reply("")
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.Local)
 	m := &Module{image: true, r: f, dir: t.TempDir(), now: func() time.Time { return now }}
+	m.useJobs(newQueue(t))
 	ctx := context.Background()
 	if _, err := m.SetAutoInstall(ctx, "25:00"); !errors.Is(err, ErrBadTime) {
 		t.Fatalf("a bad time: %v", err)

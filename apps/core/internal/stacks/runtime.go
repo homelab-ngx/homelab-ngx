@@ -69,12 +69,9 @@ type operation struct {
 	cancelWait context.CancelFunc
 	// attempt is the stack_updates row of an install, update or rollback;
 	// 0 for anything else. result overrides the outcome finish derives.
-	attempt      int64
-	attemptStack string
-	attemptKind  string
-	notified     bool
-	result       string
-	log          BuildLog
+	attempt int64
+	result  string
+	log     BuildLog
 	// nix follows the build while it runs; nil otherwise.
 	nix *nixLog
 	// Commands iets handed to Nix, or nil if no build was started.
@@ -82,9 +79,6 @@ type operation struct {
 	// check: the monitor holds the slot for a health check, not for work
 	// the operator would miss.
 	check bool
-	// quiet: an update applied without asking (quiet.go); its success is
-	// not notified.
-	quiet bool
 	// jobID is the durable Jobs ID tracking this operation, or 0 for non-job ops.
 	jobID        int64
 	onAttempt    func(int64)
@@ -376,18 +370,16 @@ func (s *Service) startCheck(ctx context.Context, name string) func(store.Stack)
 // Start boots the stack on its current generation, building the approved
 // commit first when nothing is built.
 func (s *Service) Start(ctx context.Context, name string) (Stack, error) {
-	if s.jobsService() != nil {
-		r, err := s.row(ctx, name)
-		if err != nil {
-			return Stack{}, err
-		}
-		// Only a first start that builds the stack (Generation == 0) is an
-		// install tracked in Jobs; ordinary single-stack starts stay on the
-		// stack page.
-		if r.Generation == 0 {
-			st, _, err := s.enqueueStackJob(ctx, JobActionInstall, name, false, 0, jobs.JobInitiator{})
-			return st, err
-		}
+	r, err := s.row(ctx, name)
+	if err != nil {
+		return Stack{}, err
+	}
+	// Only a first start that builds the stack (Generation == 0) is an
+	// install tracked in Jobs; ordinary single-stack starts stay on the
+	// stack page.
+	if r.Generation == 0 {
+		st, _, err := s.enqueueStackJob(ctx, JobActionInstall, name, 0, jobs.JobInitiator{})
+		return st, err
 	}
 	return s.launch(ctx, name, opStart, s.startCheck(ctx, name),
 		func(ctx context.Context, o *operation) error { return s.start(ctx, o, name) })
@@ -463,7 +455,8 @@ func (s *Service) Stop(ctx context.Context, name string) (Stack, error) {
 // Update builds the approved commit and switches the stack to it. An
 // unhealthy result is rolled back.
 func (s *Service) Update(ctx context.Context, name string) (Stack, error) {
-	return s.updateWith(ctx, name, false)
+	st, _, err := s.enqueueStackJob(ctx, JobActionUpdate, name, 0, jobs.JobInitiator{})
+	return st, err
 }
 
 func (s *Service) updateCheck(ctx context.Context, name string) func(store.Stack) error {
@@ -499,33 +492,11 @@ func (s *Service) rollbackCheck(ctx context.Context, name string, to int64) func
 	}
 }
 
-// updateWith is Update; quiet marks an update applied without asking.
-func (s *Service) updateWith(ctx context.Context, name string, quiet bool) (Stack, error) {
-	if s.jobsService() != nil {
-		var init jobs.JobInitiator
-		if quiet {
-			init = jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "quiet-updates"}
-		}
-		st, _, err := s.enqueueStackJob(ctx, JobActionUpdate, name, quiet, 0, init)
-		return st, err
-	}
-	return s.launch(ctx, name, opUpdate, s.updateCheck(ctx, name), func(ctx context.Context, o *operation) error {
-		s.mu.Lock()
-		o.quiet = quiet
-		s.mu.Unlock()
-		return s.update(ctx, o, name)
-	})
-}
-
 // Rollback switches the stack to generation to, or to the generation before
 // the current one when to is 0.
 func (s *Service) Rollback(ctx context.Context, name string, to int64) (Stack, error) {
-	if s.jobsService() != nil {
-		st, _, err := s.enqueueStackJob(ctx, JobActionRollback, name, false, to, jobs.JobInitiator{})
-		return st, err
-	}
-	return s.launch(ctx, name, opRollback, s.rollbackCheck(ctx, name, to),
-		func(ctx context.Context, o *operation) error { return s.rollback(ctx, o, name, to) })
+	st, _, err := s.enqueueStackJob(ctx, JobActionRollback, name, to, jobs.JobInitiator{})
+	return st, err
 }
 
 // target is the generation a rollback goes to: to, or the previous one.
@@ -601,40 +572,15 @@ func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
 	return res.Queued, nil
 }
 
-// updateAndWait starts an update of one stack and waits for it to end. A
-// stack the monitor is checking is busy for a moment, so a refusal for that
-// is tried again. quiet: it is applied without asking.
-func (s *Service) updateAndWait(ctx context.Context, name string, quiet bool) {
-	if j := s.jobsService(); j != nil {
-		var init jobs.JobInitiator
-		if quiet {
-			init = jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "quiet-updates"}
-		}
-		_, job, err := s.enqueueStackJob(ctx, JobActionUpdate, name, quiet, 0, init)
-		if err != nil {
-			s.log.Warn("update all: stack not updated", "stack", name, "error", err)
-			return
-		}
-		s.waitJobDone(ctx, j, job.ID)
+// quietUpdate updates one stack without asking and waits for the update to end.
+func (s *Service) quietUpdate(ctx context.Context, name string) {
+	_, job, err := s.enqueueStackJob(ctx, JobActionUpdate, name, 0,
+		jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "quiet-updates"})
+	if err != nil {
+		s.log.Warn("quiet update: stack not updated", "stack", name, "error", err)
 		return
 	}
-	for try := 0; ; try++ {
-		_, err := s.updateWith(ctx, name, quiet)
-		if problemIs(err, "busy") && try < 30 {
-			select {
-			case <-ctx.Done():
-				return
-			case <-time.After(2 * time.Second):
-			}
-			continue
-		}
-		if err != nil {
-			s.log.Warn("update all: stack not updated", "stack", name, "error", err)
-			return
-		}
-		break
-	}
-	_ = s.waitOp(ctx, name)
+	s.waitJobDone(ctx, job.ID)
 }
 
 // SetRecoveryReady registers a callback invoked once StartWanted finishes
@@ -1325,11 +1271,6 @@ func (s *Service) revert(ctx context.Context, o *operation, r store.Stack, g, pr
 	if err := back(); err != nil {
 		err = fmt.Errorf("generation %d (%s) was not healthy (%w), and going back to generation %d failed: %w",
 			g.ID, short(g.Rev), cause, prev.ID, err)
-		if o != nil {
-			s.mu.Lock()
-			o.notified = true
-			s.mu.Unlock()
-		}
 		s.notify(ctx, name, "stack.update", "Stack "+name+": update failed and so did the rollback", err, notifications.CodeStackRollbackFailed)
 		return err
 	}
@@ -1338,11 +1279,6 @@ func (s *Service) revert(ctx context.Context, o *operation, r store.Stack, g, pr
 		g.ID, short(g.Rev), cause, prev.ID, short(prev.Rev))
 	if g.ID == prev.ID {
 		err = fmt.Errorf("commit %s was not healthy (%w); generation %d is back on commit %s", short(g.Rev), cause, prev.ID, short(prev.Rev))
-	}
-	if o != nil {
-		s.mu.Lock()
-		o.notified = true
-		s.mu.Unlock()
 	}
 	s.notify(ctx, name, "stack.update", "Stack "+name+": update rolled back", err, notifications.CodeStackUpdateRolledBack)
 	return err
@@ -1376,7 +1312,7 @@ func (s *Service) clearOp(ctx context.Context, name string) {
 	s.mu.Lock()
 	bg := s.ctx
 	s.mu.Unlock()
-	if (bg != nil && bg.Err() != nil) || (s.jobsService() == nil && ctx.Err() != nil) {
+	if bg != nil && bg.Err() != nil {
 		return
 	}
 	if err := s.st.Queries().ClearStackOp(context.WithoutCancel(ctx), name); err != nil {

@@ -16,18 +16,12 @@ import (
 // JobActionDiskRemove is the Jobs action registered for disk removal.
 const JobActionDiskRemove = "storage.disk_remove"
 
-// UseJobs connects disk removals and subvolume deletions to the Jobs queue.
-// Quick storage actions (mount, unmount, add disk, browse, SMART
+// registerJobHandlers registers the disk removal and subvolume deletion
+// actions. Quick storage actions (mount, unmount, add disk, browse, SMART
 // health polling) stay out of Jobs.
-func (s *Service) UseJobs(j *jobs.Service) {
-	s.opMu.Lock()
-	s.jobs = j
-	s.opMu.Unlock()
-	if j == nil {
-		return
-	}
-	s.registerSubvolumeDelete(j)
-	j.RegisterAction(JobActionDiskRemove, jobs.ActionHandler{
+func (s *Service) registerJobHandlers() {
+	s.registerSubvolumeDelete(s.jobs)
+	s.jobs.RegisterAction(JobActionDiskRemove, jobs.ActionHandler{
 		Feature:                 "storage",
 		RequiredScope:           httpx.ScopeOperator,
 		ReconcilePolicy:         jobs.ReconcileReconnect,
@@ -67,15 +61,7 @@ func (s *Service) UseJobs(j *jobs.Service) {
 	})
 }
 
-func (s *Service) jobsService() *jobs.Service {
-	s.opMu.Lock()
-	j := s.jobs
-	s.opMu.Unlock()
-	return j
-}
-
 func (s *Service) enqueueRemoveDiskJob(ctx context.Context, rec removal) (Pool, error) {
-	j := s.jobsService()
 	label := rec.Disk
 	if rec.Name != "" {
 		label = rec.Name
@@ -83,7 +69,7 @@ func (s *Service) enqueueRemoveDiskJob(ctx context.Context, rec removal) (Pool, 
 	if poolLabel := s.storedLabel(rec.PoolUUID); poolLabel != "" {
 		label = fmt.Sprintf("%s from %s", label, poolLabel)
 	}
-	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature: "storage",
 		Action:  JobActionDiskRemove,
 		Target:  jobs.JobTarget{Kind: "disk", ID: rec.PoolUUID + ":" + rec.Disk, Label: label},
@@ -103,7 +89,7 @@ func (s *Service) enqueueRemoveDiskJob(ctx context.Context, rec removal) (Pool, 
 		}
 		return Pool{}, err
 	}
-	s.waitRemovalActiveOrQueued(ctx, j, job.ID, rec.PoolUUID)
+	s.waitRemovalActiveOrQueued(ctx, job.ID, rec.PoolUUID)
 	st, err := s.Status(ctx)
 	if err != nil {
 		return Pool{}, err
@@ -116,7 +102,7 @@ func (s *Service) enqueueRemoveDiskJob(ctx context.Context, rec removal) (Pool, 
 	return Pool{}, fmt.Errorf("%w: %q", ErrUnknownPool, rec.PoolUUID)
 }
 
-func (s *Service) waitRemovalActiveOrQueued(ctx context.Context, j *jobs.Service, jobID int64, uuid string) {
+func (s *Service) waitRemovalActiveOrQueued(ctx context.Context, jobID int64, uuid string) {
 	hasOp := func() bool {
 		s.opMu.Lock()
 		op := s.ops[uuid]
@@ -126,7 +112,7 @@ func (s *Service) waitRemovalActiveOrQueued(ctx context.Context, j *jobs.Service
 	if hasOp() {
 		return
 	}
-	cur, ch, cancel, err := j.SubscribeJob(ctx, jobID)
+	cur, ch, cancel, err := s.jobs.SubscribeJob(ctx, jobID)
 	if err != nil {
 		return
 	}
@@ -191,11 +177,6 @@ func (s *Service) runDiskRemoveJob(ctx context.Context, rc *jobs.RunContext, uui
 		return jobs.RunResult{State: jobs.StateFailed, OutcomeCode: "failed", ErrorCode: "failed", Error: err.Error()}
 	}
 
-	j := s.jobsService()
-	bootID := ""
-	if j != nil {
-		bootID = j.BootID()
-	}
 	rec := removal{
 		PoolUUID:   uuid,
 		Mountpoint: pool.Mountdir,
@@ -204,7 +185,7 @@ func (s *Service) runDiskRemoveJob(ctx context.Context, rc *jobs.RunContext, uui
 		Serial:     member.Serial,
 		StartedAt:  s.now(),
 		JobID:      rc.Job.ID,
-		BootID:     bootID,
+		BootID:     s.jobs.BootID(),
 	}
 	for _, u := range usage {
 		if u.Name == member.Name {

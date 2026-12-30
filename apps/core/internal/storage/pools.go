@@ -409,23 +409,8 @@ func (s *Service) RemoveDisk(ctx context.Context, uuid, disk string) (Pool, erro
 			rec.Total = u.Used
 		}
 	}
-	if s.jobsService() != nil {
-		s.poolMu.Unlock()
-		return s.enqueueRemoveDiskJob(ctx, rec)
-	}
-	s.start(ctx, rec)
-	s.invalidate()
 	s.poolMu.Unlock()
-	st, err := s.Status(ctx)
-	if err != nil {
-		return Pool{}, err
-	}
-	for _, p := range st.Pools {
-		if p.Uuid == uuid {
-			return p, nil
-		}
-	}
-	return Pool{}, fmt.Errorf("%w: %q", ErrUnknownPool, uuid)
+	return s.enqueueRemoveDiskJob(ctx, rec)
 }
 
 // DeletePool unmounts a pool, wipes its disks and forgets it. confirm is the

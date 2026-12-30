@@ -91,18 +91,16 @@ func TestCancelStopsARun(t *testing.T) {
 	h.setState(func(spec *runfile.Spec) *runfile.State {
 		return finalState(spec, runfile.ResultFailure, runfile.ResultFailure)
 	})
-	if run := h.run(b.Id); run.Result != ResultFailure || !h.open(problemKey(b.Id)) {
+	if run := h.run(b.Id); run.Result != ResultFailure {
 		t.Fatalf("failed run = %+v", run)
 	}
+	waitFor(t, func() bool { return h.open(problemKey(b.Id)) })
 
 	if err := h.svc.Cancel(ctx, b.Id); !errors.Is(err, ErrNotRunning) {
 		t.Fatalf("Cancel of an idle backup = %v, want ErrNotRunning", err)
 	}
 	f := h.flight("homelab-backup-1", cancelledState)
-	runID, err := h.svc.Trigger(ctx, b.Id, TriggerManual)
-	if err != nil {
-		t.Fatal(err)
-	}
+	runID := h.trigger(b.Id)
 	<-f.launched
 	if err := h.svc.Cancel(ctx, b.Id); err != nil {
 		t.Fatalf("Cancel = %v", err)
@@ -121,11 +119,11 @@ func TestCancelStopsARun(t *testing.T) {
 		t.Errorf("the unit was stopped %d times", f.stops)
 	}
 	// Not a failure: the old problem is neither reopened nor resolved, the
-	// stop is told once as information, and the healthcheck hears nothing.
+	// stop is no news to the one who stopped it, and the healthcheck hears nothing.
 	if !h.open(problemKey(b.Id)) {
 		t.Error("a stopped run resolved the backup's problem")
 	}
-	if got := titles(); !slices.Equal(got, []string{"Backup failed: Nightly", "Backup stopped: Nightly"}) {
+	if got := titles(); !slices.Equal(got, []string{"Backup failed: Nightly"}) {
 		t.Errorf("notifications = %v", got)
 	}
 	want := []string{"https://ping.example/x/start", "https://ping.example/x/fail", "https://ping.example/x/start"}
@@ -147,10 +145,7 @@ func TestCancelWithoutALastWord(t *testing.T) {
 	b := h.backup("Nightly")
 	f := h.flight("homelab-backup-1", nil)
 	h.fake.On("journalctl").Do(func(cmdrunnerCmd) (cmdrunnerResult, error) { return cmdrunnerResult{}, nil })
-	runID, err := h.svc.Trigger(ctx, b.Id, TriggerManual)
-	if err != nil {
-		t.Fatal(err)
-	}
+	runID := h.trigger(b.Id)
 	<-f.launched
 	if err := h.svc.Cancel(ctx, b.Id); err != nil {
 		t.Fatal(err)
@@ -166,7 +161,7 @@ func TestCancelWithoutALastWord(t *testing.T) {
 	if h.open(problemKey(b.Id)) {
 		t.Error("a stopped run opened the backup's problem")
 	}
-	if got := titles(); !slices.Equal(got, []string{"Backup stopped: Nightly"}) {
+	if got := titles(); len(got) != 0 {
 		t.Errorf("notifications = %v", got)
 	}
 }
@@ -192,10 +187,7 @@ func TestCancelDuringAPrepareStep(t *testing.T) {
 	h.fake.On("systemctl", "stop", "homelab-backup-1.service").Do(func(cmdrunnerCmd) (cmdrunnerResult, error) {
 		return cmdrunnerResult{}, nil
 	})
-	runID, err := h.svc.Trigger(ctx, b.Id, TriggerManual)
-	if err != nil {
-		t.Fatal(err)
-	}
+	runID := h.trigger(b.Id)
 	<-bs.started
 	if err := h.svc.Cancel(ctx, b.Id); err != nil {
 		t.Fatal(err)
@@ -259,7 +251,7 @@ func TestPreview(t *testing.T) {
 	if err := h.svc.Preview(ctx, b.Id); err != nil {
 		t.Fatal(err)
 	}
-	h.svc.Wait()
+	h.wait()
 
 	spec := h.lastSpec()
 	if spec.Mode != runfile.ModePreview || len(spec.Folders) != 1 || len(spec.Stacks) != 1 || spec.Server == nil {
@@ -374,9 +366,13 @@ func TestPreviewTakesTheBackupsPlaceAndCanBeCancelled(t *testing.T) {
 	}
 	<-f.launched
 
-	// The scheduled run that comes due is not started, as with a run in flight.
-	if _, err := h.svc.Trigger(ctx, b.Id, TriggerCron); !errors.Is(err, ErrAlreadyRunning) {
-		t.Fatalf("Trigger during a preview = %v, want ErrAlreadyRunning", err)
+	// The scheduled run that comes due waits until the preview is over.
+	runID, runJob, err := h.svc.TriggerWithJob(ctx, b.Id, TriggerCron)
+	if err != nil || runID != 0 {
+		t.Fatalf("Trigger during a preview = run %d, %v, want a queued run", runID, err)
+	}
+	if _, err := h.svc.jobs.Cancel(ctx, *runJob); err != nil {
+		t.Fatal(err)
 	}
 	if err := h.svc.Preview(ctx, b.Id); !errors.Is(err, ErrAlreadyRunning) {
 		t.Fatalf("a second Preview = %v, want ErrAlreadyRunning", err)
@@ -446,7 +442,7 @@ func TestAdoptAPreviewLeftRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.svc.adoptRunning(ctx)
-	h.svc.Wait()
+	h.wait()
 	p, err := h.svc.PreviewDetail(ctx, b.Id)
 	if err != nil || p.Result != BackupRunResultSuccess || len(p.Items) != 2 || p.Items[1].New != 7 {
 		t.Fatalf("adopted preview = %+v %v", p, err)

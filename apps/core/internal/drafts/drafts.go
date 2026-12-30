@@ -100,15 +100,17 @@ type running struct {
 }
 
 // New returns the service. dir holds one repo per draft; gpu is the host's
-// graphics stack, which a build with the GPU grant uses.
-func New(dir string, r cmdrunner.Runner, st *store.Store, s Stacks, gpu stacks.GPU, log *slog.Logger) *Service {
-	return &Service{
-		dir: dir, r: r, st: st, stacks: s, gpu: gpu, log: log, now: time.Now,
+// graphics stack, which a build with the GPU grant uses. Builds run as jobs in j.
+func New(dir string, r cmdrunner.Runner, st *store.Store, j *jobs.Service, s Stacks, gpu stacks.GPU, log *slog.Logger) *Service {
+	svc := &Service{
+		dir: dir, r: r, st: st, jobs: j, stacks: s, gpu: gpu, log: log, now: time.Now,
 		build:    func(ctx context.Context, b stacks.FileBuild) (string, error) { return b.Run(ctx) },
 		builds:   map[string]*running{},
 		revs:     map[string]cachedRev{},
 		lspSlots: make(chan struct{}, lspSessions),
 	}
+	svc.registerJobHandlers()
+	return svc
 }
 
 // Dir is the folder that holds the drafts' repos.

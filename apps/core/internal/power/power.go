@@ -125,18 +125,21 @@ type Service struct {
 	holdupEvery time.Duration // and again this often
 }
 
-// New makes the service. busy lists the work a reboot would interrupt.
-func New(stacks Stacks, backups Backups, mounts Mounts, logind Logind, meta Meta, r cmdrunner.Runner, log *slog.Logger, busy ...func(context.Context) []string) *Service {
+// New makes the service. A reboot or poweroff that waits for active jobs is itself
+// a job in j. busy lists the work a reboot would interrupt.
+func New(stacks Stacks, backups Backups, mounts Mounts, logind Logind, meta Meta, r cmdrunner.Runner, j *jobs.Service, log *slog.Logger, busy ...func(context.Context) []string) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{
-		stacks: stacks, backups: backups, mounts: mounts, logind: logind, meta: meta, r: r, busy: busy, log: log,
+	s := &Service{
+		stacks: stacks, backups: backups, mounts: mounts, logind: logind, meta: meta, r: r, jobs: j, busy: busy, log: log,
 		now: time.Now, bootID: readBootID(), st: PowerStatus{Phase: PhaseIdle, Steps: []PowerStep{}},
 		expected: defaultReboot, ctx: context.Background(),
 		watchWindow: 3 * time.Second, lingerMax: 3 * time.Second,
 		holdupAfter: 5 * time.Second, holdupEvery: 2 * time.Second,
 	}
+	s.registerJobHandlers()
+	return s
 }
 
 func readBootID() string {

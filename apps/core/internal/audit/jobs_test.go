@@ -10,6 +10,7 @@ import (
 
 	"homelab-ngx.com/core/internal/config"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
 
@@ -22,24 +23,13 @@ func newAuditJobsService(t *testing.T, model *fakeModel) (*Service, *jobs.Servic
 		},
 		Stacks: fakeStacks{},
 	}
-	svc := New(st, fakeAssistant{p: model}, src, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j := jobstest.New(t, st)
+	j.SetBootID("boot-1")
+	svc := New(st, j, fakeAssistant{p: model}, src, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	svc.wait = func(context.Context, time.Duration) error { return nil }
 
-	j := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	j.SetBootID("boot-1")
-	svc.UseJobs(j)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = j.Run(ctx)
-	}()
-	stop := func() {
-		cancel()
-		<-done
-	}
-	t.Cleanup(stop)
+	jobstest.Run(t, j)
+	stop := func() { jobstest.Stop(j) }
 	return svc, j, stop
 }
 
@@ -171,7 +161,7 @@ func TestJobsSecurityAuditDaemonRestartAdoptionAndReboot(t *testing.T) {
 			Stacks: fakeStacks{},
 		}
 		m1 := &fakeModel{block: true}
-		svc1 := New(st, fakeAssistant{p: m1}, src, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		svc1 := New(st, jobstest.New(t, st), fakeAssistant{p: m1}, src, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		svc1.wait = func(context.Context, time.Duration) error { return nil }
 		auditID, err := svc1.create(ctx, "audit-model")
 		if err != nil {
@@ -198,12 +188,11 @@ func TestJobsSecurityAuditDaemonRestartAdoptionAndReboot(t *testing.T) {
 
 		// Restart daemon: audit.Resume runs before MarkFeatureReady("audit"), then Jobs adopts without creating a second audit.
 		m2 := &fakeModel{}
-		svc2 := New(st, fakeAssistant{p: m2}, src, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
-		svc2.wait = func(context.Context, time.Duration) error { return nil }
 		j2 := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		j2.SetBootID("boot-1")
 		j2.RequireFeatureReady("audit")
-		svc2.UseJobs(j2)
+		svc2 := New(st, j2, fakeAssistant{p: m2}, src, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		svc2.wait = func(context.Context, time.Duration) error { return nil }
 
 		runCtx, cancel := context.WithCancel(ctx)
 		defer cancel()
@@ -241,7 +230,7 @@ func TestJobsSecurityAuditDaemonRestartAdoptionAndReboot(t *testing.T) {
 			},
 			Stacks: fakeStacks{},
 		}
-		svc := New(st, fakeAssistant{p: &fakeModel{}}, src, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		svc := New(st, jobstest.New(t, st), fakeAssistant{p: &fakeModel{}}, src, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		auditID, err := svc.create(ctx, "audit-model")
 		if err != nil {
 			t.Fatal(err)
@@ -264,7 +253,7 @@ func TestJobsSecurityAuditDaemonRestartAdoptionAndReboot(t *testing.T) {
 		// Reboot without Resume running that audit: Jobs marks it interrupted.
 		j2 := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		j2.SetBootID("boot-new")
-		svc.UseJobs(j2)
+		svc.useJobs(j2)
 
 		runCtx, cancel := context.WithCancel(ctx)
 		doneJ := make(chan struct{})

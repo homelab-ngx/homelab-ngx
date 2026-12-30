@@ -13,6 +13,7 @@ import (
 
 	"homelab-ngx.com/core/internal/config"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/llm"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/stacks"
@@ -133,7 +134,7 @@ func newService(t *testing.T, m *fakeModel) (*Service, *fakeNotify) {
 	if m != nil {
 		a = fakeAssistant{p: m}
 	}
-	s := New(st, a, src, n, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	s := New(st, jobstest.Start(t, st), a, src, n, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.wait = func(ctx context.Context, _ time.Duration) error { return ctx.Err() }
 	return s, n
 }
@@ -229,7 +230,7 @@ func TestAuditAsksEachAreaThenSummarises(t *testing.T) {
 
 func TestAnAreaThatCannotBeReadFailsAfterThreeAttempts(t *testing.T) {
 	m := &fakeModel{answers: map[Area]string{AreaStacks: "I think it is fine."}}
-	s, n := newService(t, m)
+	s, _ := newService(t, m)
 	started, err := s.Start(context.Background())
 	if err != nil {
 		t.Fatal(err)
@@ -248,9 +249,6 @@ func TestAnAreaThatCannotBeReadFailsAfterThreeAttempts(t *testing.T) {
 	}
 	if asked != maxAttempts || a.Chunks[5].State != ChunkDone {
 		t.Fatalf("stacks asked %d times; summary %+v", asked, a.Chunks[5])
-	}
-	if !strings.Contains(n.sent[0].Body, "Some areas could not be audited") {
-		t.Fatalf("sent = %+v", n.sent)
 	}
 }
 

@@ -270,10 +270,6 @@ func (s *Service) runSubvolumeDelete(ctx context.Context, path, identity string,
 // Keep the synchronous DELETE contract. A disconnected client can still
 // inspect the outcome in Jobs.
 func (s *Service) DeleteSubvolume(ctx context.Context, path, identity string, consent bool) error {
-	j := s.jobsService()
-	if j == nil {
-		return errors.New("the job queue is unavailable")
-	}
 	target, err := s.deleteTarget(ctx, path)
 	if err != nil {
 		return deletionError(err)
@@ -284,7 +280,7 @@ func (s *Service) DeleteSubvolume(ctx context.Context, path, identity string, co
 	if err := bcachefs.CheckDeleteConsent(path, consent); err != nil {
 		return err
 	}
-	job, err := j.Enqueue(ctx, jobs.EnqueueRequest{
+	job, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Action:    JobActionSubvolumeDelete,
 		Target:    jobs.JobTarget{Kind: "subvolume", ID: path, Label: path},
 		Links:     jobs.JobLinks{FeaturePath: "/storage"},
@@ -297,7 +293,7 @@ func (s *Service) DeleteSubvolume(ctx context.Context, path, identity string, co
 	if err != nil {
 		return err
 	}
-	return waitSubvolumeDelete(ctx, j, job.ID)
+	return waitSubvolumeDelete(ctx, s.jobs, job.ID)
 }
 
 func waitSubvolumeDelete(ctx context.Context, j *jobs.Service, id int64) error {

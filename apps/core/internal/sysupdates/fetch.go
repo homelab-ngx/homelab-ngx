@@ -933,10 +933,7 @@ func (m *Module) DownloadReleaseVersion(ctx context.Context, version string) (Co
 		if !wantsRelease(version, version) {
 			return m.recordInstant(ctx, KindDownload, version, "Up to date: release "+version+" is already on this host", DeployHealthy, "")
 		}
-		if m.jobsService() != nil {
-			return m.enqueueDeployJob(ctx, KindDownload, "", version, false, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
-		}
-		return m.start(ctx, KindDownload, "--version", version)
+		return m.enqueueDeployJob(ctx, KindDownload, "", version, false, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 	}
 	c := m.CheckRelease(ctx)
 	if c.Error != "" {
@@ -945,10 +942,7 @@ func (m *Module) DownloadReleaseVersion(ctx context.Context, version string) (Co
 	if !wantsRelease(c.Latest, c.Image) {
 		return m.recordInstant(ctx, KindDownload, c.Latest, "Up to date: the newest release is "+c.Latest, DeployHealthy, "")
 	}
-	if m.jobsService() != nil {
-		return m.enqueueDeployJob(ctx, KindDownload, "", "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
-	}
-	return m.start(ctx, KindDownload)
+	return m.enqueueDeployJob(ctx, KindDownload, "", "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorOperator})
 }
 
 func (m *Module) imageReleaseLoop(ctx context.Context) {
@@ -993,12 +987,7 @@ func (m *Module) releaseTick(ctx context.Context) {
 			m.rel.mu.Unlock()
 		}
 		if shouldDownload {
-			var err error
-			if m.jobsService() != nil {
-				_, err = m.enqueueDeployJob(ctx, KindDownload, "", "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "release-download"})
-			} else {
-				_, err = m.start(ctx, KindDownload)
-			}
+			_, err := m.enqueueDeployJob(ctx, KindDownload, "", "", false, nil, jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "release-download"})
 			if err != nil && !errors.Is(err, ErrDeployRunning) {
 				log.Warn("could not start the release download", "error", err)
 			}

@@ -109,31 +109,6 @@ func (s *Service) bulkControl(ctx context.Context, action string, raw []string) 
 		return res, nil
 	}
 
-	j := s.jobsService()
-	if j == nil {
-		// Fallback when Jobs is not wired (unit tests without Jobs).
-		s.mu.Lock()
-		bg := s.ctx
-		s.mu.Unlock()
-		go func() {
-			for _, name := range names {
-				if bg.Err() != nil {
-					return
-				}
-				switch action {
-				case JobActionBulkStart:
-					_, _ = s.Start(bg, name)
-				case JobActionBulkStop:
-					_, _ = s.Stop(bg, name)
-				case JobActionBulkRestart:
-					_, _ = s.Restart(bg, name)
-				}
-				_ = s.waitOp(bg, name)
-			}
-		}()
-		return StackBulkResult{Stacks: names}, nil
-	}
-
 	job, err := s.enqueueBulkStackJob(ctx, action, names, jobs.JobInitiator{})
 	if err != nil {
 		return StackBulkResult{}, err
@@ -176,40 +151,26 @@ func (s *Service) UpdateAllWithJob(ctx context.Context, names []string) (StackUp
 		return StackUpdateAll{Queued: []string{}}, nil
 	}
 
-	if j := s.jobsService(); j != nil {
-		if len(queued) == 1 {
-			_, job, err := s.enqueueStackJob(ctx, JobActionUpdate, queued[0], false, 0, jobs.JobInitiator{})
-			if err != nil {
-				return StackUpdateAll{}, err
-			}
-			id := job.ID
-			return StackUpdateAll{Queued: queued, JobId: &id}, nil
-		}
-		job, err := s.enqueueBulkStackJob(ctx, JobActionBulkUpdate, queued, jobs.JobInitiator{})
-		if err != nil {
-			return StackUpdateAll{}, err
-		}
-		id := job.ID
-		return StackUpdateAll{Queued: queued, JobId: &id}, nil
+	var job jobs.Job
+	var err error
+	if len(queued) == 1 {
+		_, job, err = s.enqueueStackJob(ctx, JobActionUpdate, queued[0], 0, jobs.JobInitiator{})
+	} else {
+		job, err = s.enqueueBulkStackJob(ctx, JobActionBulkUpdate, queued, jobs.JobInitiator{})
 	}
-
-	s.mu.Lock()
-	bg := s.ctx
-	s.mu.Unlock()
-	go func() {
-		for _, name := range queued {
-			if bg.Err() != nil {
-				return
-			}
-			s.updateAndWait(bg, name, false)
-		}
-	}()
-	return StackUpdateAll{Queued: queued}, nil
+	if err != nil {
+		return StackUpdateAll{}, err
+	}
+	id := job.ID
+	return StackUpdateAll{Queued: queued, JobId: &id}, nil
 }
 
 func (s *Service) enqueueBulkStackJob(ctx context.Context, action string, names []string, initiator jobs.JobInitiator) (jobs.Job, error) {
+	if s.hostStopping() {
+		return jobs.Job{}, shuttingDown()
+	}
 	items := s.buildBulkItems(ctx, names)
-	return s.jobsService().Enqueue(ctx, jobs.EnqueueRequest{
+	return s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature:   "stacks",
 		Action:    action,
 		Target:    jobs.JobTarget{Kind: "stacks", ID: strings.Join(names, ","), Label: stackCountLabel(len(names))},
@@ -641,9 +602,7 @@ func (s *Service) reconcileBulkStackJob(ctx context.Context, job jobs.Job, reboo
 		}
 	}
 	if len(updated) > 0 {
-		if j := s.jobsService(); j != nil {
-			_, _ = j.UpsertItems(ctx, job.ID, updated)
-		}
+		_, _ = s.jobs.UpsertItems(ctx, job.ID, updated)
 	}
 
 	total := int64(len(job.Items))

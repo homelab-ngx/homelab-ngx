@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/stacks"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
@@ -18,25 +19,14 @@ func newDraftJobsService(t *testing.T) (*Service, *jobs.Service, func()) {
 	t.Helper()
 	st, _ := storetest.Open(t)
 	fs := &fakeStacks{}
-	s := New(filepath.Join(t.TempDir(), "drafts"), parseRunner{t: t}, st, fs, stacks.GPU{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	j := jobstest.New(t, st)
+	s := New(filepath.Join(t.TempDir(), "drafts"), parseRunner{t: t}, st, j, fs, stacks.GPU{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	s.build = func(_ context.Context, b stacks.FileBuild) (string, error) {
 		b.OnLine("building draft…")
 		return "/nix/store/draft-system", nil
 	}
-	j := jobs.New(st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	s.UseJobs(j)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = j.Run(ctx)
-	}()
-	stop := func() {
-		cancel()
-		<-done
-	}
-	t.Cleanup(stop)
+	jobstest.Run(t, j)
+	stop := func() { jobstest.Stop(j) }
 	return s, j, stop
 }
 
@@ -155,7 +145,7 @@ func TestDraftBuildJobsLifecycleCancelRetryAndRestart(t *testing.T) {
 	s.storeBuild(ctx, "site", DraftBuild{Result: BuildRunning, JobId: &rec.ID})
 
 	j2 := jobs.New(s.st, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	s.UseJobs(j2)
+	s.useJobs(j2)
 	ctx2, cancel2 := context.WithCancel(ctx)
 	done2 := make(chan struct{})
 	go func() { defer close(done2); _ = j2.Run(ctx2) }()
