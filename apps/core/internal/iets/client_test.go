@@ -3,6 +3,9 @@ package iets_test
 import (
 	"bytes"
 	"log/slog"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -79,5 +82,32 @@ func TestIetsSuccessLogsTheFallbackWithoutFailing(t *testing.T) {
 	}
 	if strings.Count(buf.String(), "iets fell back to Nix: nix flake prefetch") != 1 {
 		t.Errorf("fallback log: %s", buf)
+	}
+}
+
+// Exercise the wire format with the pinned client and a local flake.
+func TestIetsForcedFallback(t *testing.T) {
+	t.Parallel()
+	for _, name := range []string{"iets", "nix"} {
+		if _, err := exec.LookPath(name); err != nil {
+			t.Skip("requires iets and Nix")
+		}
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "flake.nix"), []byte(`{ outputs = _: { value = "locked"; }; }`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	ctx := iets.WithFallback(t.Context(), func(name string) { names = append(names, name) })
+	client := iets.Client{Runner: cmdrunner.OS{}, Env: []string{"IETS_NIX_FALLBACK=always"}}
+	if err := client.Lock(ctx, dir); err != nil {
+		t.Fatal(err)
+	}
+	value, err := client.EvalLocked(ctx, "path:"+dir+"#value")
+	if err != nil || value != "locked" {
+		t.Fatalf("eval = %q, %v", value, err)
+	}
+	if !slices.Equal(names, []string{"nix flake lock", "nix eval"}) {
+		t.Errorf("fallbacks = %v", names)
 	}
 }

@@ -38,6 +38,7 @@ on:
       - 'apps/core/internal/imagecheck/**'
       - 'apps/core/internal/installer/**'
       - 'apps/core/internal/nixbuild/**'
+      - 'apps/core/internal/iets/**'
       - 'apps/core/internal/sysupdates/**'
       - 'apps/backup-runner/**'
       # What the image is built from, and the Nix side of the core extension.

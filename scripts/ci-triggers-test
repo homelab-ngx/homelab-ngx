@@ -31,6 +31,7 @@ starts "the OS Image" "image-check verify" image/base/mkosi.conf
 starts "the Live Extension's files" "image-check verify" image/core/usr/lib/systemd/system/caddy.service
 starts "update logic" "image-check verify" apps/core/internal/sysupdates/check.go
 starts "build logic" "image-check verify" apps/core/internal/nixbuild/nixbuild.go
+starts "the Nix client" "image-check verify" apps/core/internal/iets/client.go
 starts "storage" "image-check verify" apps/core/internal/storage/x.go
 starts "stacks" "image-check verify" apps/core/internal/stacks/x.go
 starts "drafts" "image-check verify" apps/core/internal/drafts/x.go
