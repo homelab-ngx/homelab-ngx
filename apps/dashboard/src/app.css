@@ -171,7 +171,7 @@ body {
     @apply border-bad text-bad hover:bg-bad-soft;
   }
   .btn-sm {
-    @apply px-2 py-0.5 text-xs;
+    @apply min-h-7 px-2 py-0.5 text-xs;
   }
   .card {
     @apply rounded-lg border border-line bg-surface p-4;

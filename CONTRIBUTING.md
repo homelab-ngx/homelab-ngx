@@ -146,8 +146,21 @@ When iets does not work, there are three ways back:
 
   `src/ui-rules.test.ts` fails when a page grows past its word limits,
   `src/lib` builds a phrase outside errors and blockers, or markup uses
-  `break-all`, a font size, mono or a fold outside the system. Cut the text
-  instead of raising a limit. The dashboard is Svelte 5 with runes.
+  `break-all`, a font size, mono or a fold outside the system. It also checks
+  the design system: header actions use `.btn` (never `.btn-sm`), values are
+  chosen with the shared segmented control, radio boxes or a labelled select
+  instead of `aria-pressed` buttons, settings sections use the shared
+  `SettingsSection`/`SettingsRow` components, spacing and radius stay on the
+  scale, and `.impeccable/design.json` matches the current tokens. Cut the
+  text instead of raising a limit. The dashboard is Svelte 5 with runes.
+
+  Before changing dashboard UI, read the dashboard design guide (its Settings
+  Pages anatomy, button size by context and choosing one value rules) and
+  load `ngx-svelte5`. Any visible change is checked in the demo at 1366 px and
+  390 px, light and dark, against the existing pattern page for that kind of
+  UI (Settings: Account, Power Actions, LAN). Run `make demo-check`, attach
+  screenshots to the task and inspect them against the guide before landing;
+  add a new pattern to the guide in the same change.
 - **Dashboard data** is kept current by `src/lib/api/sync.ts`. It holds
   every query key, the three refresh speeds (`poll`) and what each change
   makes stale. A page calls `markStale(client, "stacks")` after an action.
@@ -280,7 +293,9 @@ to main publishes it (`.github/workflows/demo.yml`).
 - `host.ts` holds the host and the changes the demo acts out. Any other
   change answers `not_in_demo`.
 - `make demo-check` loads every page of the demo in a browser and fails on
-  an error.
+  an error. On settings routes at 1366 px and 390 px it also fails on sideways
+  page scroll, a button under 24 px high, or a settings section heading whose
+  computed size or weight differs from the rest.
 
 ## The image check
 

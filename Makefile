@@ -193,7 +193,7 @@ verify-changed:
 			apps/core/internal/config/*) add daemon-test ;;
 			apps/core/internal/imagecheck/*) add daemon-test ;;
 			apps/core/*) add daemon-test ;;
-			apps/dashboard/*) add dashboard-test ;;
+			apps/dashboard/*) add dashboard-test demo-check ;;
 			*.nix|flake.lock|nix/*) add nix-check ;;
 			image/*.sh|.github/*|scripts/image-key|scripts/release-notes|scripts/*-test|scripts/update-hashes*) add sh-check ;;
 			scripts/corpus-check) add sh-check corpus-check ;;

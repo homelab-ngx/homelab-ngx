@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
   import { describe } from "#lib/api/client.ts";
-  import Help from "#lib/components/Help.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
 
   interface Props {
@@ -48,7 +48,6 @@
     children,
   }: Props = $props();
 
-  const id = $props.id();
   let pending = $state(false);
   let error = $state("");
   let saved = $state(false);
@@ -98,32 +97,19 @@
   }
 </script>
 
-{#snippet headingText(text: string)}
-  {#if help}<Help label={text}>{help}</Help>{:else}{text}{/if}
-{/snippet}
-
 <!-- One section of the host's settings: its fields and one Apply. -->
-<section id={anchor} class="{flat ? '' : 'card '}scroll-mt-16" aria-labelledby={title ? `${id}-h` : undefined}>
-  <div class="flex flex-wrap items-start justify-between gap-x-3 {flat ? 'gap-y-2' : 'gap-y-1'}">
-    <div class="min-w-0">
-      {#if title}
-        {#if flat}
-          <h2 id="{id}-h" class="text-base font-semibold tracking-tight md:text-lg">{@render headingText(title)}</h2>
-        {:else}
-          <h3 id="{id}-h" class="mb-0.5 font-semibold">{@render headingText(title)}</h3>
-        {/if}
-      {/if}
-      <p class="{flat ? 'mt-1 ' : ''}text-xs text-muted">{subtitle}</p>
-    </div>
-    {#if status || headerActions}
-      <div class="flex shrink-0 flex-wrap items-center gap-2 {flat ? '' : 'pt-0.5'}">
-        {@render status?.()}
-        {@render headerActions?.()}
-      </div>
-    {/if}
-  </div>
-  {#if banner}<div class="{flat ? 'mt-4' : 'mt-3'} empty:hidden">{@render banner()}</div>{/if}
-  <form class={flat ? "mt-4 grid gap-4" : "mt-3 grid gap-3"} onsubmit={submit} oninput={clearSaved} onchange={clearSaved}>
+<SettingsSection
+  {anchor}
+  {title}
+  description={subtitle}
+  {help}
+  {status}
+  actions={headerActions}
+  {banner}
+  card={!flat}
+  bodyClass={flat ? "mt-4" : "mt-3"}
+>
+  <form class={flat ? "grid gap-4" : "grid gap-3"} onsubmit={submit} oninput={clearSaved} onchange={clearSaved}>
     <fieldset class={flat ? "grid gap-4" : "grid gap-3"} disabled={readOnly}>
       {@render children()}
     </fieldset>
@@ -145,4 +131,4 @@
       </p>
     {/if}
   </form>
-</section>
+</SettingsSection>

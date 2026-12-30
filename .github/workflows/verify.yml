@@ -108,6 +108,20 @@ jobs:
           fi
           make verify BASE="$base"
 
+      - name: make demo-check
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          base=HEAD~1
+          if [ -n "$BEFORE" ] && [ "$BEFORE" != 0000000000000000000000000000000000000000 ]; then
+            base=$BEFORE
+          fi
+          if git diff --quiet "$base" HEAD -- apps/dashboard; then
+            echo "no dashboard changes; skipping demo-check"
+          else
+            make demo-check
+          fi
+
       - name: Save the Nix store cache
         if: ${{ github.ref == 'refs/heads/main' && steps.nix.outputs.hit-primary-key != 'true' }}
         uses: nix-community/cache-nix-action/save@7df957e333c1e5da7721f60227dbba6d06080569 # v7.0.2

@@ -53,6 +53,85 @@ const LIB_PHRASE_ALLOW: Record<string, number> = {};
  */
 const BREAK_ALL_ALLOW: Record<string, number> = {};
 
+/**
+ * Existing small buttons in section or page headers. This list may only
+ * shrink: a header action uses .btn (and .btn-primary for the one main
+ * action of the page or area), never .btn-sm.
+ */
+const HEADER_BTN_SM_ALLOW: Record<string, number> = {
+  "lib/components/backups/RestoreStatusCard.svelte": 2,
+  "lib/components/core/DeployCard.svelte": 1,
+  "lib/components/host/DomainCard.svelte": 1,
+  "lib/components/host/FirewallCard.svelte": 1,
+  "lib/components/host/SshCard.svelte": 1,
+  "lib/components/host/TailscaleCard.svelte": 2,
+  "lib/components/host/VpnCard.svelte": 2,
+  "lib/components/MarketplacesDialog.svelte": 1,
+  "lib/components/NotificationsDialog.svelte": 1,
+  "lib/components/StackEgress.svelte": 1,
+  "lib/components/StackLinks.svelte": 1,
+  "lib/components/storage/AppDataBox.svelte": 2,
+  "lib/components/storage/SubvolumesBox.svelte": 1,
+  "routes/+page.svelte": 1,
+  "routes/stacks/[name]/access/+page.svelte": 1,
+};
+
+/** Existing .btn-primary.btn-sm header actions. This list may only shrink. */
+const HEADER_PRIMARY_SM_ALLOW: Record<string, number> = {
+  "lib/components/host/DomainCard.svelte": 1,
+  "lib/components/host/VpnCard.svelte": 1,
+  "lib/components/storage/AppDataBox.svelte": 1,
+};
+
+/**
+ * Existing aria-pressed buttons used as pickers or toggles. This list may
+ * only shrink: choose one of 2–4 values with SegmentedControl or radio
+ * boxes, 5+ with a labelled select; a filter toggle is not a value chooser.
+ */
+const ARIA_PRESSED_ALLOW: Record<string, number> = {
+  "lib/components/installer/DiskMap.svelte": 1,
+  "lib/components/LogViewer.svelte": 1,
+  "lib/components/Shell.svelte": 2,
+  "lib/components/StackLinks.svelte": 1,
+  "lib/components/StackMappings.svelte": 2,
+  "routes/+page.svelte": 1,
+  "routes/jobs/+page.svelte": 1,
+  "routes/stacks/+page.svelte": 3,
+};
+
+/**
+ * Existing hand-written settings section heading classes. This list may only
+ * shrink: new sections use SettingsSection (HostCard uses it too).
+ */
+const SECTION_HEADING_ALLOW: Record<string, number> = {
+  "lib/components/AccessChart.svelte": 1,
+  "lib/components/core/ImageCard.svelte": 3,
+  "lib/components/host/DomainCard.svelte": 1,
+  "lib/components/host/StackKeysCard.svelte": 1,
+  "lib/components/power-profile/CompareCard.svelte": 1,
+  "lib/components/power-profile/IdleCard.svelte": 1,
+  "lib/components/power-profile/MeterCard.svelte": 1,
+  "lib/components/security/AuditReport.svelte": 2,
+  "lib/components/settings/NotificationsSettings.svelte": 1,
+  "lib/components/StackEgress.svelte": 1,
+  "lib/components/StackGrants.svelte": 1,
+  "lib/components/StackLinks.svelte": 1,
+  "lib/components/StackMappings.svelte": 2,
+  "routes/settings/domain/+page.svelte": 1,
+  "routes/settings/proxy-rules/+page.svelte": 2,
+  "routes/settings/system/+page.svelte": 3,
+  "routes/settings/updates/+page.svelte": 1,
+  "routes/stacks/[name]/+page.svelte": 3,
+  "routes/stacks/[name]/access/+page.svelte": 1,
+  "routes/stacks/[name]/settings/+page.svelte": 1,
+};
+
+/** Existing arbitrary spacing or radius utilities. This list may only shrink. */
+const ARBITRARY_SPACING_ALLOW: Record<string, number> = {
+  "lib/components/backups/RunStrip.svelte": 1,
+  "routes/+layout.svelte": 1,
+};
+
 interface Run {
   words: number;
   text: string;
@@ -72,6 +151,16 @@ interface Scan {
   sizes: Run[];
   /** Mid-word break classes (`break-all`) or `word-break: break-all` rules. */
   breakAll: Run[];
+  /** Small buttons in a section or page header action area. */
+  headerBtnSm: Run[];
+  /** Primary small buttons in a header. */
+  headerPrimarySm: Run[];
+  /** Native buttons with aria-pressed. */
+  ariaPressed: Run[];
+  /** Duplicated settings section heading class strings. */
+  headingClass: Run[];
+  /** Arbitrary spacing or radius utilities (p-[, gap-[, mt-[, rounded-[, ...]). */
+  spacing: Run[];
   /** Three or more values chained with middle dots, or a join of any length. */
   dotChains: Run[];
   details: number[];
@@ -120,10 +209,46 @@ function literals(node: unknown, out: { text: string; start: number }[]) {
   } else for (const [k, v] of Object.entries(n)) if (k !== "loc" && k !== "leadingComments" && k !== "trailingComments") literals(v, out);
 }
 
+const HEADING_CLASS = "text-base font-semibold tracking-tight md:text-lg";
+const ARBITRARY_SPACING =
+  /(?:^|[\s:])(!?-?(?:p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr|gap|gap-x|gap-y|space-x|space-y|rounded(?:-(?:t|r|b|l|s|e|tl|tr|br|bl|ss|se|ee|es))?)-\[[^\]]+\])/g;
+
+/** Whether an element has a heading within a few levels; used to spot headers. */
+function containsWithin(n: Node, want: (n: Node) => boolean, depth: number): boolean {
+  if (!n || typeof n !== "object" || depth < 0) return false;
+  if (want(n)) return true;
+  if (n.type !== "RegularElement" && n.type !== "Component" && n.type !== "SvelteElement" && n.type !== "Fragment" && n.type !== "IfBlock" && n.type !== "EachBlock") return false;
+  for (const [k, v] of Object.entries(n)) {
+    if (k === "attributes" || k === "metadata" || k === "expression" || k === "test" || k === "context") continue;
+    if (Array.isArray(v)) {
+      if (v.some((c) => containsWithin(c as Node, want, depth - 1))) return true;
+    } else if (v && typeof v === "object" && "type" in v && containsWithin(v as Node, want, depth - 1)) return true;
+  }
+  return false;
+}
+const isHeading = (n: Node) => n.type === "RegularElement" && (n.name === "h1" || n.name === "h2" || n.name === "h3");
+const isButton = (n: Node) => n.type === "RegularElement" && (n.name === "button" || n.name === "a");
+
 function scanSvelteSource(path: string, source: string, relFile = relative(SRC, path)): Scan {
   const ast = parse(source, { modern: true }) as unknown as { fragment: Node; instance?: { content: Node }; module?: { content: Node }; css?: { start?: number; end?: number } };
   const line = (pos: number) => source.slice(0, pos).split("\n").length;
-  const s: Scan = { file: relFile, runs: [], dialogRuns: [], messages: [], mono: [], sizes: [], breakAll: [], dotChains: [], details: [], imports: [] };
+  const s: Scan = {
+    file: relFile,
+    runs: [],
+    dialogRuns: [],
+    messages: [],
+    mono: [],
+    sizes: [],
+    breakAll: [],
+    headerBtnSm: [],
+    headerPrimarySm: [],
+    ariaPressed: [],
+    headingClass: [],
+    spacing: [],
+    dotChains: [],
+    details: [],
+    imports: [],
+  };
 
   for (const m of source.matchAll(/from\s+"([^"]+\.svelte)"/g)) {
     const spec = m[1]!;
@@ -140,6 +265,7 @@ function scanSvelteSource(path: string, source: string, relFile = relative(SRC, 
   interface Ctx {
     help: boolean;
     dialog: boolean;
+    headerDepth: number;
   }
   const add = (text: string, start: number, ctx: Ctx) => {
     const words = tokens(text).length;
@@ -164,6 +290,7 @@ function scanSvelteSource(path: string, source: string, relFile = relative(SRC, 
       for (const o of out) {
         for (const m of o.text.matchAll(/text-\[[^\]]+\]/g)) s.sizes.push({ words: 0, text: m[0], line: line(o.start) });
         for (const m of o.text.matchAll(/(?:^|[\s:!])(break-all)(?=\s|$)/g)) s.breakAll.push({ words: 0, text: m[1]!, line: line(o.start) });
+        for (const m of o.text.matchAll(ARBITRARY_SPACING)) s.spacing.push({ words: 0, text: m[1]!, line: line(o.start) });
       }
     }
     return out.map((o) => o.text).join(" ");
@@ -185,15 +312,45 @@ function scanSvelteSource(path: string, source: string, relFile = relative(SRC, 
         return;
     }
     let next = ctx;
+    let headerDepth = ctx.headerDepth > 0 ? ctx.headerDepth - 1 : 0;
     // A snippet named help... is help text: a fold's help, or what a label unfolds.
-    if (n.type === "SnippetBlock" && String((n.expression as Node | undefined)?.name).startsWith("help")) next = { ...next, help: true };
+    // headerActions snippets and SettingsHead blocks are header action areas.
+    if (n.type === "SnippetBlock") {
+      const name = String((n.expression as Node | undefined)?.name);
+      if (name.startsWith("help")) next = { ...next, help: true };
+      if (name === "headerActions" || name === "actions") headerDepth = Math.max(headerDepth, 10);
+    }
     if (n.type === "RegularElement" || n.type === "Component" || n.type === "SvelteElement") {
       const cls = classOf(n, true);
+      if (
+        ["text-base", "font-semibold", "tracking-tight", "md:text-lg"].every((token) => cls.split(/\s+/).includes(token))
+      ) {
+        s.headingClass.push({ words: 0, text: HEADING_CLASS, line: line(n.start ?? 0) });
+      }
       if (n.name === "details") s.details.push(line(n.start ?? 0));
       if (n.name === "option") return;
       if (n.name === "Help") next = { ...next, help: true };
       if (typeof n.name === "string" && /(^Modal$|Dialog)/.test(n.name)) next = { ...next, dialog: true };
       if (/(^|\s)font-mono(\s|$)/.test(cls) && n.name !== "pre") s.mono.push({ words: 0, text: `<${String(n.name)}>`, line: line(n.start ?? 0) });
+      if (n.type === "Component" && n.name === "SettingsHead") headerDepth = Math.max(headerDepth, 10);
+      if (
+        n.type === "RegularElement" &&
+        (n.name === "div" || n.name === "header") &&
+        /\bflex\b/.test(cls) &&
+        containsWithin(n, isHeading, 4) &&
+        containsWithin(n, isButton, 6)
+      ) {
+        headerDepth = Math.max(headerDepth, 10);
+      }
+      if ((n.name === "button" || n.name === "a") && ctx.headerDepth > 0 && /\bbtn-sm\b/.test(cls)) {
+        const run = { words: 0, text: `<${String(n.name)} class="${cls.trim().replace(/\s+/g, " ")}">`, line: line(n.start ?? 0) };
+        s.headerBtnSm.push(run);
+        if (/\bbtn-primary\b/.test(cls)) s.headerPrimarySm.push(run);
+      }
+      if (n.name === "button" || n.type === "SvelteElement") {
+        const pressed = ((n.attributes as Node[] | undefined) ?? []).some((a) => a.type === "Attribute" && a.name === "aria-pressed");
+        if (pressed) s.ariaPressed.push({ words: 0, text: "<button aria-pressed>", line: line(n.start ?? 0) });
+      }
       for (const a of (n.attributes as Node[] | undefined) ?? []) {
         if (a.type !== "Attribute" || (a.name !== "description" && a.name !== "title") || n.type !== "Component") continue;
         const v = a.value;
@@ -202,13 +359,14 @@ function scanSvelteSource(path: string, source: string, relFile = relative(SRC, 
         if (a.name === "description") add(text, a.start ?? 0, next);
       }
     }
+    next = { ...next, headerDepth };
     for (const [k, v] of Object.entries(n)) {
       if (k === "attributes" || k === "expression" || k === "test" || k === "context" || k === "key") continue;
       if (Array.isArray(v)) v.forEach((c) => walk(c as Node, next));
       else if (v && typeof v === "object" && "type" in v) walk(v as Node, next);
     }
   };
-  walk(ast.fragment, { help: false, dialog: false });
+  walk(ast.fragment, { help: false, dialog: false, headerDepth: 0 });
 
   // Middle dots that separate values among one element's children. Blocks
   // ({#if}, {#each}) are transparent; a child element whose only text is a
@@ -612,5 +770,121 @@ describe("copy rule scanner", () => {
       extra: ["a: 2 (allowed 1)"],
       stale: ["b: 1 (allow list has 2)", "c: 0 (allow list has 1)"],
     });
+  });
+});
+
+function tokenBlock(css: string, selector: ":root" | ".dark"): Record<string, string> {
+  const escaped = selector.replace(".", "\\.");
+  const m = css.match(new RegExp(`(?:^|\\n)${escaped}\\s*\\{([^}]*)\\}`));
+  if (!m) throw new Error(`missing ${selector} block in app.css`);
+  const out: Record<string, string> = {};
+  for (const t of m[1]!.matchAll(/--([a-z0-9-]+)\s*:\s*([^;]+);/g)) out[t[1]!] = t[2]!.trim().toLowerCase();
+  return out;
+}
+
+describe("design rules", () => {
+  const runsBy = (pick: (s: Scan) => Run[]) =>
+    countBy(
+      [...scans.values()].flatMap((s) => pick(s).map((r) => ({ file: s.file, r }))),
+      (x) => x.file,
+    );
+  const detailsBy = (rows: { file: string; r: Run }[], counts: Map<string, number>, allowed: Record<string, number>) =>
+    diffAllowList(counts, allowed).extra.flatMap((entry) => {
+      const file = entry.slice(0, entry.indexOf(": "));
+      return [entry, ...rows.filter((r) => r.file === file).map(({ file: f, r }) => `  ${f}:${r.line} ${r.text}`)];
+    });
+  const headerButtons = [...scans.values()].flatMap((s) => s.headerBtnSm.map((r) => ({ file: s.file, r })));
+  const headerPrimary = [...scans.values()].flatMap((s) => s.headerPrimarySm.map((r) => ({ file: s.file, r })));
+  const pressed = [...scans.values()].flatMap((s) => s.ariaPressed.map((r) => ({ file: s.file, r })));
+  const headingOwner = (file: string) =>
+    file === "lib/components/settings/SettingsSection.svelte" || file === "lib/components/host/HostCard.svelte";
+  const headings = [...scans.values()]
+    .filter((s) => !headingOwner(s.file))
+    .flatMap((s) => s.headingClass.map((r) => ({ file: s.file, r })));
+  const spacing = [...scans.values()].flatMap((s) => s.spacing.map((r) => ({ file: s.file, r })));
+
+  it("no .btn-sm in a section or page header action area", () => {
+    const counts = runsBy((s) => s.headerBtnSm);
+    const { extra, stale } = diffAllowList(counts, HEADER_BTN_SM_ALLOW);
+    expect(detailsBy(headerButtons, counts, HEADER_BTN_SM_ALLOW), "header actions use .btn; .btn-sm is for inline or row actions").toEqual([]);
+    expect(stale, "lower or remove fixed entries from HEADER_BTN_SM_ALLOW so the allow list only shrinks").toEqual([]);
+  });
+
+  it("no .btn-primary.btn-sm in a header", () => {
+    const counts = runsBy((s) => s.headerPrimarySm);
+    const { extra, stale } = diffAllowList(counts, HEADER_PRIMARY_SM_ALLOW);
+    expect(detailsBy(headerPrimary, counts, HEADER_PRIMARY_SM_ALLOW), "a header's default action uses .btn (or one .btn-primary for the area)").toEqual([]);
+    expect(stale, "lower or remove fixed entries from HEADER_PRIMARY_SM_ALLOW so the allow list only shrinks").toEqual([]);
+  });
+
+  it("no new aria-pressed button pickers", () => {
+    const counts = runsBy((s) => s.ariaPressed);
+    const { extra, stale } = diffAllowList(counts, ARIA_PRESSED_ALLOW);
+    expect(detailsBy(pressed, counts, ARIA_PRESSED_ALLOW), "choose a value with SegmentedControl, radio boxes or a labelled select; keep intentional filter toggles in the allow list").toEqual([]);
+    expect(stale, "lower or remove fixed entries from ARIA_PRESSED_ALLOW so the allow list only shrinks").toEqual([]);
+  });
+
+  it("settings section headings use SettingsSection", () => {
+    const counts = countBy(headings, (x) => x.file);
+    const { extra, stale } = diffAllowList(counts, SECTION_HEADING_ALLOW);
+    expect(detailsBy(headings, counts, SECTION_HEADING_ALLOW), "render the section through SettingsSection instead of copying its heading classes").toEqual([]);
+    expect(stale, "lower or remove fixed entries from SECTION_HEADING_ALLOW so the allow list only shrinks").toEqual([]);
+  });
+
+  it("spacing and radius come from the scale, not arbitrary values", () => {
+    const counts = runsBy((s) => s.spacing);
+    const { extra, stale } = diffAllowList(counts, ARBITRARY_SPACING_ALLOW);
+    expect(detailsBy(spacing, counts, ARBITRARY_SPACING_ALLOW), "use the spacing and radius scale instead of p-[...], gap-[...], mt-[...] or rounded-[...]").toEqual([]);
+    expect(stale, "lower or remove fixed entries from ARBITRARY_SPACING_ALLOW so the allow list only shrinks").toEqual([]);
+  });
+
+  it("design.json matches the current font and color tokens", () => {
+    const css = readFileSync(join(SRC, "app.css"), "utf8");
+    const design = JSON.parse(readFileSync(join(SRC, "..", ".impeccable", "design.json"), "utf8")) as {
+      extensions?: { colorMeta?: Record<string, { canonical?: string; dark?: string }> };
+    };
+    const light = tokenBlock(css, ":root");
+    const dark = tokenBlock(css, ".dark");
+    const colorMeta = design.extensions?.colorMeta ?? {};
+    const problems: string[] = [];
+    if (!/--font-sans:\s*"Inter Variable"/.test(css)) problems.push("app.css --font-sans is not Inter Variable");
+    const text = JSON.stringify(design);
+    if (!text.includes("Inter Variable")) problems.push("design.json does not name Inter Variable");
+    if (/Archivo/.test(text)) problems.push("design.json still names Archivo");
+    for (const name of ["accent", "accent-soft", "bg", "surface"]) {
+      if (!colorMeta[name]) problems.push(`design.json colorMeta is missing ${name}`);
+    }
+    for (const name of new Set([...Object.keys(light), ...Object.keys(dark)])) {
+      if (!colorMeta[name]) problems.push(`design.json colorMeta is missing token ${name}`);
+    }
+    for (const [name, color] of Object.entries(colorMeta)) {
+      if (light[name] && (color.canonical ?? "").toLowerCase() !== light[name]) {
+        problems.push(`colorMeta.${name}.canonical is ${color.canonical}, app.css has ${light[name]}`);
+      }
+      if (dark[name] && (color.dark ?? "").toLowerCase() !== dark[name]) {
+        problems.push(`colorMeta.${name}.dark is ${color.dark}, app.css has ${dark[name]}`);
+      }
+    }
+    expect(problems, "regenerate apps/dashboard/.impeccable/design.json from app.css and knowledge/DESIGN.md").toEqual([]);
+  });
+});
+
+describe("design rule scanner", () => {
+  it("spots header buttons, aria-pressed pickers, copied heading classes and arbitrary spacing", () => {
+    const sample = `
+      <div class="flex justify-between">
+        <h2 class="text-base font-semibold tracking-tight md:text-lg">Title</h2>
+        <button type="button" class="btn btn-primary btn-sm">Add</button>
+      </div>
+      <div class="p-[13px] gap-[3px] rounded-[4px]">
+        <button type="button" class="btn" aria-pressed={on}>Pick</button>
+      </div>
+    `;
+    const s = scanSvelteSource("/tmp/Sample.svelte", sample, "Sample.svelte");
+    expect(s.headerBtnSm.length).toBe(1);
+    expect(s.headerPrimarySm.length).toBe(1);
+    expect(s.ariaPressed.length).toBe(1);
+    expect(s.headingClass.length).toBe(1);
+    expect(s.spacing.map((r) => r.text)).toEqual(expect.arrayContaining(["p-[13px]", "gap-[3px]", "rounded-[4px]"]));
   });
 });
