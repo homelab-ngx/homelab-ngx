@@ -53,10 +53,7 @@ func (s *Store) Snapshot(ctx context.Context, dir string, keep int) (string, err
 		os.Remove(tmp)
 		return "", err
 	}
-	if d, err := os.Open(dir); err == nil {
-		_ = d.Sync()
-		d.Close()
-	}
+	_ = syncDir(dir)
 	if err := pruneSnapshots(dir, keep); err != nil {
 		return final, err
 	}

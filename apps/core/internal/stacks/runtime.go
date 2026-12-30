@@ -360,6 +360,11 @@ func (s *Service) startCheck(ctx context.Context, name string) func(store.Stack)
 			}
 			return s.disabledGate(r)
 		}
+		// Here too, not only in start: a restart or a reset must not stop
+		// what it cannot start again.
+		if err := s.profileGate(name, r.Generation); err != nil {
+			return err
+		}
 		m, err := s.runningManifest(ctx, r)
 		if err != nil {
 			return err
@@ -477,7 +482,7 @@ func (s *Service) updateCheck(ctx context.Context, name string) func(store.Stack
 		}
 		if g, err := s.generation(ctx, r); err != nil {
 			return err
-		} else if g != nil && !pending(r, *g) {
+		} else if g != nil && !pending(r, *g) && s.profileGate(name, g.ID) == nil {
 			return httpx.Conflict("up_to_date", "stack %q already runs the approved commit %s", name, r.ApprovedRev)
 		}
 		return nil
@@ -1041,6 +1046,9 @@ func (s *Service) start(ctx context.Context, o *operation, name string) error {
 		return err
 	}
 	if !s.isRunning(ctx, name) {
+		if err := s.profileGate(name, g.ID); err != nil {
+			return err
+		}
 		s.at(o, StackStepStart)
 		s.phase(o, "starting the container")
 		if err := s.prepare(ctx, name, subnet); err != nil {

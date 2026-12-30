@@ -13,7 +13,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/pressly/goose/v3"
 	_ "modernc.org/sqlite" // registers the pure-Go "sqlite" driver
 
 	"homelab-ngx.com/core/db"
@@ -21,9 +20,10 @@ import (
 
 // Options configures Open.
 type Options struct {
-	// Migrate runs pending goose migrations. Only the daemon sets this. When
-	// false (the CLI), Open fails if the schema is not exactly at the version
-	// this binary was built for, and never creates a missing database file.
+	// Migrate runs pending goose migrations, after copying the database, and
+	// deals with a database a newer daemon left behind (rollback.go). Only the
+	// daemon sets this. When false (the CLI), Open fails if the schema is not
+	// one this binary can use, and never creates a missing database file.
 	Migrate bool
 	// BusyTimeout is how long a connection waits on a locked database.
 	// Zero means 5s.
@@ -38,6 +38,7 @@ var ErrSchemaMismatch = errors.New("store: database schema version does not matc
 // processes (daemon, CLI) may each hold their own Store on the same file.
 type Store struct {
 	db               *sql.DB
+	path             string
 	q                *Queries
 	now              func() time.Time
 	txCommits        atomic.Int64
@@ -99,6 +100,14 @@ func isWriteSQL(query string) bool {
 
 // Open opens (and optionally migrates) the database at path.
 func Open(ctx context.Context, path string, o Options) (*Store, error) {
+	sub, err := fs.Sub(db.Migrations, "migrations")
+	if err != nil {
+		return nil, err
+	}
+	return open(ctx, path, o, sub)
+}
+
+func open(ctx context.Context, path string, o Options, migrations fs.FS) (*Store, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -122,9 +131,8 @@ func Open(ctx context.Context, path string, o Options) (*Store, error) {
 	if !o.Migrate {
 		qv.Set("mode", "rw") // never create a file from a non-migrating handle
 	}
-	u := url.URL{Scheme: "file", Path: abs, RawQuery: qv.Encode()}
 
-	sdb, err := sql.Open("sqlite", u.String())
+	sdb, err := sql.Open("sqlite", fileURI(abs, qv.Encode()))
 	if err != nil {
 		return nil, err
 	}
@@ -132,38 +140,39 @@ func Open(ctx context.Context, path string, o Options) (*Store, error) {
 		sdb.Close()
 		return nil, fmt.Errorf("store: open %s: %w", abs, err)
 	}
-	if err := checkSchema(ctx, sdb, o.Migrate); err != nil {
+	if err := checkSchema(ctx, sdb, abs, o.Migrate, migrations); err != nil {
 		sdb.Close()
 		return nil, err
 	}
-	st := &Store{db: sdb, now: time.Now}
+	st := &Store{db: sdb, path: abs, now: time.Now}
 	st.q = New(&countingDB{db: sdb, writes: &st.autocommitWrites})
 	return st, nil
 }
 
-func checkSchema(ctx context.Context, sdb *sql.DB, migrate bool) error {
-	sub, err := fs.Sub(db.Migrations, "migrations")
+// fileURI is the SQLite URI of the file at path, an absolute path.
+func fileURI(path, query string) string {
+	return (&url.URL{Scheme: "file", Path: path, RawQuery: query}).String()
+}
+
+func checkSchema(ctx context.Context, sdb *sql.DB, path string, mayMigrate bool, migrations fs.FS) error {
+	s, err := newSchema(sdb, migrations)
 	if err != nil {
 		return err
 	}
-	p, err := goose.NewProvider(goose.DialectSQLite3, sdb, sub)
-	if err != nil {
-		return fmt.Errorf("store: migrations: %w", err)
+	if mayMigrate {
+		return migrate(ctx, sdb, path, s)
 	}
-	if migrate {
-		if _, err := p.Up(ctx); err != nil {
-			return fmt.Errorf("store: migrate: %w", err)
-		}
-		return nil
-	}
-	srcs := p.ListSources()
-	want := srcs[len(srcs)-1].Version
-	have, err := p.GetDBVersion(ctx)
+	have, err := s.p.GetDBVersion(ctx)
 	if err != nil {
 		return fmt.Errorf("store: read schema version: %w", err)
 	}
-	if have != want {
-		return fmt.Errorf("%w (database at %d, binary expects %d)", ErrSchemaMismatch, have, want)
+	if have > s.newest {
+		if ok, err := s.reads(ctx, sdb, have); err != nil || ok {
+			return err
+		}
+	}
+	if have != s.newest {
+		return fmt.Errorf("%w (database at %d, binary expects %d)", ErrSchemaMismatch, have, s.newest)
 	}
 	return nil
 }

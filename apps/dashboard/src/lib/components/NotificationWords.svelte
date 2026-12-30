@@ -1,5 +1,6 @@
 <script module lang="ts">
   import type { Schema } from "#lib/api/client.ts";
+  import { fullStamp } from "#lib/format.ts";
 
   type Code = Schema<"NotificationLogEntry">["code"];
 
@@ -160,6 +161,16 @@
         return plain("Boot check failed", f.check ? `Failed check: ${f.check}` : "");
       case "core_fell_back":
         return plain(`Live Extension ${f.from ?? ""} failed to start`, `Active Version: ${f.to ?? ""} (previous version).`);
+      case "database_restored":
+        return plain(
+          "Database restored after a rollback",
+          `${f.restored_to ? `Changes made after ${fullStamp(f.restored_to)} are not active. ` : ""}Review the settings, stacks and dashboard password. Newer database: ${f.copy ?? ""}`,
+        );
+      case "database_newer":
+        return plain(
+          "Database is newer than the Live Extension",
+          `Some settings can be missing or incorrect until the Live Extension is updated. ${err ? `An earlier copy was not restored: ${err}.` : "No earlier copy was available."}`,
+        );
       case "unit_restarting":
         return plain(`${f.unit ?? ""} is restarting repeatedly`, `Starts in the last hour: ${f.starts ?? 0}`);
       case "check_failed":

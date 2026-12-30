@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -748,6 +749,26 @@ func (s *Service) setProfile(ctx context.Context, name, system string) (int64, e
 		return 0, errors.New("reading the profile: no current generation")
 	}
 	return strconv.ParseInt(m[1], 10, 64)
+}
+
+var profileLinkRE = regexp.MustCompile(`^system-(\d+)-link$`)
+
+// profileGate refuses to boot a stack whose profile is at another generation
+// than the database: its binds, grants and variables would be those of a
+// different system. That happens when the database was restored after a
+// rollback of the Live Extension (store/rollback.go).
+func (s *Service) profileGate(name string, generation int64) error {
+	link, err := os.Readlink(s.profile(name))
+	if err != nil {
+		return nil // no profile to compare; booting says what is wrong
+	}
+	m := profileLinkRE.FindStringSubmatch(filepath.Base(link))
+	if m == nil || m[1] == strconv.FormatInt(generation, 10) {
+		return nil
+	}
+	return httpx.Conflict("generation_mismatch",
+		"the stack has generation %s installed, and the database records generation %d; check the stack for updates, or roll it back to another generation",
+		m[1], generation)
 }
 
 // switchProfile points the stack's profile at an earlier generation.

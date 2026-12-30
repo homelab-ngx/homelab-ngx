@@ -84,6 +84,11 @@ func main() {
 // before it says so.
 const crashNoticeAfter = time.Minute
 
+// healthyAfter is how long a daemon must stay up to count as healthy for the
+// database copies: longer than an update (sysupdates) and the boot check wait
+// before they put the previous Live Extension back.
+const healthyAfter = 15 * time.Minute
+
 func run(configPath string) error {
 	log := logging.Logger("api")
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
@@ -460,6 +465,32 @@ func run(configPath string) error {
 			return nil
 		})
 	}
+	if rb, err := st.UnreportedRollback(ctx); err != nil {
+		log.Warn("database rollback not read", "error", err)
+	} else if rb != nil {
+		g.Go(func() error {
+			select {
+			case <-gctx.Done():
+				return nil
+			case <-time.After(crashNoticeAfter):
+			}
+			notify.Emit(gctx, rollbackMessage(*rb))
+			if err := st.RollbackReported(gctx, *rb); err != nil {
+				log.Warn("database rollback notice not marked as sent", "error", err)
+			}
+			return nil
+		})
+	}
+	g.Go(func() error {
+		select {
+		case <-gctx.Done():
+		case <-time.After(healthyAfter):
+			if err := st.ForgetOlderCopies(); err != nil {
+				log.Warn("old database copies not removed", "error", err)
+			}
+		}
+		return nil
+	})
 	g.Go(func() error { met.Run(gctx); return nil })
 	// Gate Jobs per feature until each feature finishes its own startup
 	// recovery (stack attempt cleanup, backup runner adoption, storage removal
@@ -525,6 +556,40 @@ func run(configPath string) error {
 	}
 	log.Info("homelab-daemon shutting down")
 	return werr
+}
+
+// rollbackMessage tells the user what a rollback did to the database.
+func rollbackMessage(rb store.Rollback) notifications.Message {
+	m := notifications.Message{
+		Severity: notifications.Alert,
+		Level:    notifications.LevelError,
+		Path:     "/settings/updates",
+		Event:    "core.update",
+		Key:      "database-rollback",
+	}
+	m.Fields = notifications.Fields{}
+	if rb.Copy != "" {
+		m.Fields["copy"] = rb.Copy
+	}
+	if rb.RestoredTo == 0 {
+		m.Title = "Database is newer than the Live Extension"
+		m.Body = "Some settings can be missing or incorrect until the Live Extension is updated. "
+		if rb.Error != "" {
+			m.Body += "An earlier copy was not restored: " + rb.Error + "."
+			m.Fields["error"] = rb.Error
+		} else {
+			m.Body += "No earlier copy was available."
+		}
+		m.Code = notifications.CodeDatabaseNewer
+		return m
+	}
+	at := time.UnixMilli(rb.RestoredTo)
+	m.Title = "Database restored after a rollback"
+	m.Body = "Changes made after " + at.Format("2006-01-02 15:04") +
+		" are not active. Review the settings, stacks and dashboard password. Newer database: " + rb.Copy
+	m.Code = notifications.CodeDatabaseRestored
+	m.Fields["restored_to"] = at.UTC().Format(time.RFC3339)
+	return m
 }
 
 // runCoreDeploy is the process an update runs in: the daemon starts it in a

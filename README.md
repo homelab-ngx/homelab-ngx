@@ -96,7 +96,8 @@ OS Image Version and Live Extension Version separately.
 A compatible Live Extension update applies without rebooting the host or
 restarting stacks. The daemon and Caddy restart during the update, so the
 dashboard can briefly disconnect. If the health check fails, the host restores
-the previous Live Extension version.
+the previous Live Extension version. [docs/rollback.md](docs/rollback.md) says
+what happens to the settings database then.
 
 An OS Image update writes to the inactive root slot and stays pending reboot
 until you reboot the host. A Live Extension that requires a newer OS Image
@@ -241,6 +242,7 @@ make image-check   # boot the built image in a VM
 - [docs/manifest.md](docs/manifest.md): stack manifest version 1.4 and its compatibility promise.
 - [docs/marketplace.md](docs/marketplace.md): the marketplace format and how a host reads it.
 - [docs/routes.md](docs/routes.md): domains, host routes, Cloudflare tunnel publishing and route sign-in.
+- [docs/rollback.md](docs/rollback.md): the database after a rollback, and how to get the newer one back.
 - [Issues](https://github.com/homelab-ngx/homelab-ngx/issues): report a
   problem or ask a question.
 
