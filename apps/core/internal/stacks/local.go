@@ -2,7 +2,6 @@ package stacks
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
@@ -13,6 +12,7 @@ import (
 	"syscall"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/source"
 )
 
@@ -39,41 +39,24 @@ func fileOwner(path string) string {
 	return u.Username
 }
 
-// prefetched is what `nix flake prefetch --json` prints.
-type prefetched struct {
-	Hash      string `json:"hash"`
-	StorePath string `json:"storePath"`
-	Locked    struct {
-		Type  string `json:"type"`
-		Owner string `json:"owner"`
-		Repo  string `json:"repo"`
-		URL   string `json:"url"`
-		Ref   string `json:"ref"`
-		Rev   string `json:"rev"`
-		Dir   string `json:"dir"`
-	} `json:"locked"`
-}
+type prefetched = iets.Prefetched
 
 // prefetchWithEnv copies ref into the store, as the folder's owner for a local
 // source. ownerFn resolves a local path's non-root owner; nil uses fileOwner.
 func prefetchWithEnv(ctx context.Context, r cmdrunner.Runner, ref string, env []string, ownerFn func(string) string) (prefetched, error) {
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	c := ietsNix("flake", "prefetch", "--json", "--refresh", "--", ref)
-	c.Env = append([]string{"GIT_TERMINAL_PROMPT=0"}, env...)
+	client := iets.Client{Runner: r, Env: append([]string{"GIT_TERMINAL_PROMPT=0"}, env...)}
+	fetch := iets.Fetch{Ref: ref, Refresh: true}
 	if p := source.RefPath(ref); p != "" {
 		if ownerFn == nil {
 			ownerFn = fileOwner
 		}
-		c.AsUser = ownerFn(p)
+		fetch.AsUser = ownerFn(p)
 	}
-	res, err := runIets(ctx, r, c)
+	out, err := client.Prefetch(ctx, fetch)
 	if err != nil {
 		return prefetched{}, fmt.Errorf("nix flake prefetch: %w", err)
-	}
-	var out prefetched
-	if err := json.Unmarshal([]byte(res.Stdout), &out); err != nil {
-		return prefetched{}, fmt.Errorf("nix flake prefetch: unreadable output: %w", err)
 	}
 	return out, nil
 }

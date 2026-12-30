@@ -102,10 +102,11 @@ not fail when iets hands a command to Nix.
 
 The log of a stack update or build shows each Nix command before it runs, on a
 line that starts with `run:`. When iets hands a command to Nix, a second line
-shows the command that Nix gets. For a build, that line appears at once. For
-the other commands, it appears when the command ends. The daemon redacts
-arguments that look like secrets, and it never logs the environment. Run a new
-iets command in `internal/stacks` through `runIets`, which writes these lines.
+shows the command that Nix gets. The daemon requests JSON fallback events from iets.
+During a stack operation, it reports a fallback immediately for builds,
+locks and prefetches. For other commands, it reports the fallback when the
+command ends. The daemon redacts arguments that look like secrets and never
+logs the environment. Add new commands to `internal/iets`.
 
 When iets does not work, there are three ways back:
 

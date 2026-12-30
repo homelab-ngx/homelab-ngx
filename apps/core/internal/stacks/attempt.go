@@ -14,6 +14,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/store"
 	"homelab-ngx.com/core/internal/sysupdates"
@@ -127,21 +128,11 @@ func (s *Service) attemptBuilt(ctx context.Context, o *operation, to int64, from
 func (s *Service) packageChanges(ctx context.Context, fromSystem, toSystem string) ([]sysupdates.UpdateChange, error) {
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	// iets exits 1 when the closures differ and 2 when it fails.
-	res, err := runIets(ctx, s.r, cmdrunner.Cmd{
-		Module: "stacks", Name: iets,
-		Args:       []string{"diff", "--closure", "--json", fromSystem, toSystem},
-		ExpectExit: []int{1},
-	})
-	if err != nil && res.ExitCode != 1 {
+	packages, err := (iets.Client{Runner: s.r}).Diff(ctx, fromSystem, toSystem)
+	if err != nil {
 		return nil, err
 	}
-	changes, perr := sysupdates.ParseClosureDiff(res.Stdout)
-	if perr != nil && err != nil {
-		// Exit 1 without a diff: iets did not start.
-		return nil, err
-	}
-	return changes, perr
+	return sysupdates.ClosureChanges(packages), nil
 }
 
 // recordAttempt stores how the attempt id ended, as part of the end of the job
@@ -282,14 +273,6 @@ func killed(err error) bool {
 // runBuild runs one nix build of target, with its scratch in buildDir
 // when that is not "".
 func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, buildDir string) (string, error) {
-	flags := []string{"--no-link", "--print-out-paths", "--print-build-logs", "--log-format", "internal-json"}
-	if buildDir != "" {
-		flags = append(flags, "--option", "build-dir", buildDir)
-	}
-	c := ietsBuild(target, flags...)
-	c.Env = s.nixEnvFor(sshKey)
-	// The log is read a line at a time; kept whole it is many megabytes.
-	c.DropStderr = true
 	nix := &nixLog{}
 	s.mu.Lock()
 	o.nix = nix
@@ -300,7 +283,7 @@ func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, bu
 		s.mu.Unlock()
 	}()
 	noSpace := false
-	c.OnLine = func(stream, line string) {
+	onLine := func(stream, line string) {
 		ev, ok := parseNixEvent(line)
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -326,7 +309,10 @@ func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, bu
 			s.mu.Lock()
 		}
 	}
-	res, err := runIets(ctx, s.r, c)
+	system, err := (iets.Client{Runner: s.r, Env: s.nixEnvFor(sshKey)}).Build(ctx, iets.Build{Target: target, BuildDir: buildDir, OnLine: onLine})
+	if errors.Is(err, iets.ErrBuildPath) {
+		return "", err
+	}
 	if err != nil {
 		s.mu.Lock()
 		why := nix.errorText()
@@ -347,7 +333,7 @@ func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, bu
 		}
 		return "", err
 	}
-	return buildPath(res.Stdout)
+	return system, nil
 }
 
 // Updates lists attempts, newest first; stack "" lists every stack's.

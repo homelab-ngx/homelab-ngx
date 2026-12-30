@@ -18,6 +18,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -711,15 +712,6 @@ func (s *Service) halt(ctx context.Context, name string) error {
 	return s.reap(ctx, name)
 }
 
-// buildPath is the one store path `nix build --print-out-paths` prints.
-func buildPath(stdout string) (string, error) {
-	path := strings.TrimSpace(stdout)
-	if !strings.HasPrefix(path, "/nix/store/") || strings.ContainsAny(path, " \n") {
-		return "", errors.New("building: nix did not print one store path")
-	}
-	return path, nil
-}
-
 var currentGenRE = regexp.MustCompile(`(?m)^\s*(\d+)\s.*\(current\)\s*$`)
 
 // runProfile runs nix-env with args on the stack's profile, and writes it to
@@ -727,7 +719,7 @@ var currentGenRE = regexp.MustCompile(`(?m)^\s*(\d+)\s.*\(current\)\s*$`)
 func (s *Service) runProfile(ctx context.Context, timeout time.Duration, name string, args ...string) (cmdrunner.Result, error) {
 	const cmd = "nix-env"
 	args = append([]string{"--profile", s.profile(name)}, args...)
-	logCommand(ctx, cmd, args)
+	iets.LogCommand(ctx, cmd, args)
 	return s.run(ctx, timeout, cmd, args...)
 }
 

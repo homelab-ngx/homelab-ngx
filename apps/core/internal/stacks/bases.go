@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/iets"
 )
 
 const (
@@ -473,38 +473,28 @@ func (s *Service) nixBuildBase(ctx context.Context, rev string) ([]string, error
 	if err := writeLockedFlake(ctx, s.r, dir, files, env); err != nil {
 		return nil, err
 	}
-	run := func(timeout time.Duration, c cmdrunner.Cmd) (string, error) {
-		ctx, cancel := context.WithTimeout(ctx, timeout)
-		defer cancel()
-		c.Env = env
-		res, err := runIets(ctx, s.r, c)
-		return res.Stdout, err
+	client := iets.Client{Runner: s.r, Env: env}
+	buildCtx, cancel := context.WithTimeout(ctx, buildTimeout)
+	system, err := client.Build(buildCtx, iets.Build{Target: "path:" + dir + "#" + BaseSystem, OutLink: s.baseLink()})
+	cancel()
+	if errors.Is(err, iets.ErrBuildPath) {
+		return nil, err
 	}
-	query := func(args ...string) cmdrunner.Cmd {
-		return cmdrunner.Cmd{Module: "stacks", Name: iets, Args: append([]string{"store", "query"}, args...)}
-	}
-	// The link keeps the system until its roots are written (prepareBase).
-	out, err := run(buildTimeout, ietsBuild("path:"+dir+"#"+BaseSystem, "--out-link", s.baseLink(), "--print-out-paths"))
 	if err != nil {
 		return nil, fmt.Errorf("building: %w", err)
 	}
-	system, err := buildPath(out)
-	if err != nil {
-		return nil, err
-	}
 	keep := []string{system}
-	drv, err := run(time.Minute, query("--deriver", system))
-	drv = strings.TrimSpace(drv)
+	drv, err := client.Deriver(ctx, system)
 	if err != nil || !strings.HasSuffix(drv, ".drv") {
 		s.log.Warn("stack base's build tools not kept", "rev", short(rev), "error", err)
 		return keep, nil
 	}
-	reqs, err := run(5*time.Minute, query("--requisites", "--include-outputs", drv))
+	reqs, err := client.Requisites(ctx, drv)
 	if err != nil {
 		s.log.Warn("stack base's build tools not kept", "rev", short(rev), "error", err)
 		return keep, nil
 	}
-	for p := range strings.SplitSeq(reqs, "\n") {
+	for _, p := range reqs {
 		p = strings.TrimSpace(p)
 		if !strings.HasPrefix(p, "/nix/store/") || strings.HasSuffix(p, ".drv") || p == system {
 			continue

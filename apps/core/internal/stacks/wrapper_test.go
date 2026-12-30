@@ -9,15 +9,16 @@ import (
 	"testing"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/store"
 )
 
 func TestLockFailureStopsStackAndBaseBuilds(t *testing.T) {
 	t.Parallel()
 	svc, _, h := newV7Runtime(t)
-	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock").Fail("iets: falling back to nix: subcommand 'flake'\nPermission denied (publickey).\nerror: cannot fetch input")
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "flake", "lock").Fail(fallbackNotice + "\nPermission denied (publickey).\nerror: cannot fetch input")
 	finished(t, svc, svc.Start)
-	if up := attempts(t, svc)[0]; up.Result != "build_failed" || !strings.Contains(up.Reason, "Permission denied (publickey).\nerror: cannot fetch input") || strings.Contains(up.Reason, "exited with code") || strings.Contains(up.Reason, "falling back") {
+	if up := attempts(t, svc)[0]; up.Result != "build_failed" || !strings.Contains(up.Reason, "Permission denied (publickey).\nerror: cannot fetch input") || strings.Contains(up.Reason, "exited with code") || strings.Contains(up.Reason, "@iets") {
 		t.Errorf("attempt = %+v", up)
 	}
 	if _, err := svc.nixBuildBase(context.Background(), fakeNixpkgs("nixos-unstable")); err == nil || !strings.Contains(err.Error(), "cannot fetch input") {
@@ -72,9 +73,9 @@ func TestWrapperLockTracksInputs(t *testing.T) {
 		if err := writeLockedFlake(ctx, client, dir, files, nil); err != nil {
 			t.Fatal(err)
 		}
-		res, err := runIets(ctx, client, ietsNix("eval", "--no-update-lock-file", "--raw", "path:"+dir+"#nixosConfigurations.stack"))
-		if err != nil || res.Stdout != step.want {
-			t.Fatalf("locked %+v: got %q, %v", step, res.Stdout, err)
+		res, err := (iets.Client{Runner: client}).EvalLocked(ctx, "path:"+dir+"#nixosConfigurations.stack")
+		if err != nil || res != step.want {
+			t.Fatalf("locked %+v: got %q, %v", step, res, err)
 		}
 	}
 }

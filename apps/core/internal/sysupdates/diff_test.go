@@ -4,7 +4,17 @@ import (
 	"os"
 	"slices"
 	"testing"
+
+	"homelab-ngx.com/core/internal/iets"
 )
+
+func parseClosureDiff(out string) ([]UpdateChange, error) {
+	packages, err := iets.ParseClosureDiff(out)
+	if err != nil {
+		return nil, err
+	}
+	return ClosureChanges(packages), nil
+}
 
 func TestParseClosureDiff(t *testing.T) {
 	t.Parallel()
@@ -19,7 +29,7 @@ func TestParseClosureDiff(t *testing.T) {
 		{"change":"changed","name":"openssl","a":["3.0.1","3.5.1"],"b":["3.0.1","3.5.2"]},
 		{"change":"changed","name":"python3","a":["3.12.1"],"b":["3.12.1","3.13.0"]}
 	]}`
-	got, err := ParseClosureDiff(out)
+	got, err := parseClosureDiff(out)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +55,7 @@ func TestParseClosureDiffOfTwoSystems(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := ParseClosureDiff(string(out))
+	got, err := parseClosureDiff(string(out))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +74,7 @@ func TestParseClosureDiffOfTwoSystems(t *testing.T) {
 
 func TestParseClosureDiffOfEqualClosures(t *testing.T) {
 	t.Parallel()
-	got, err := ParseClosureDiff(`{"a":"/nix/store/a-system","b":"/nix/store/b-system","equal":true,"packages":[]}`)
+	got, err := parseClosureDiff(`{"a":"/nix/store/a-system","b":"/nix/store/b-system","equal":true,"packages":[]}`)
 	if err != nil || got == nil || len(got) != 0 {
 		t.Errorf("got %+v, %v, want an empty list", got, err)
 	}
@@ -73,7 +83,7 @@ func TestParseClosureDiffOfEqualClosures(t *testing.T) {
 func TestParseClosureDiffRefusesOtherOutput(t *testing.T) {
 	t.Parallel()
 	for _, out := range []string{"", "hello: 1.0 → 1.1\n", `{"error":"x"}`, `{"packages":null}`, `{"packages":[{"name":"hello"`} {
-		if got, err := ParseClosureDiff(out); err == nil {
+		if got, err := parseClosureDiff(out); err == nil {
 			t.Errorf("ParseClosureDiff(%q) = %+v, want an error", out, got)
 		}
 	}

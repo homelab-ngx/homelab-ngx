@@ -1,9 +1,7 @@
 package stacks
 
 import (
-	"bytes"
 	"context"
-	"log/slog"
 	"os/exec"
 	"slices"
 	"strings"
@@ -11,13 +9,14 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
+	"homelab-ngx.com/core/internal/iets"
 )
 
 // realClient runs iets where it is installed. Elsewhere it runs nix with the
 // same arguments, as iets does for what it hands on; with neither, it skips.
 func realClient(t *testing.T) cmdrunner.Runner {
 	t.Helper()
-	if _, err := exec.LookPath(iets); err == nil {
+	if _, err := exec.LookPath(iets.Name); err == nil {
 		t.Log("client: iets")
 		return cmdrunner.OS{}
 	}
@@ -38,88 +37,7 @@ func (nixForIets) Run(ctx context.Context, c cmdrunner.Cmd) (cmdrunner.Result, e
 	return cmdrunner.OS{}.Run(ctx, c)
 }
 
-func TestIetsBuildKeepsNoRootOfItsOwn(t *testing.T) {
-	t.Parallel()
-	got := strings.Join(ietsBuild("path:/x#system", "--no-link").Args, " ")
-	want := "nix --extra-experimental-features nix-command flakes build --no-link --iets-option build-gc-root false -- path:/x#system"
-	if got != want {
-		t.Errorf("build runs iets %s\nwant iets %s", got, want)
-	}
-}
-
-func captureIetsLogs(t *testing.T) *bytes.Buffer {
-	t.Helper()
-	prev := slog.Default()
-	var buf bytes.Buffer
-	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-	return &buf
-}
-
-func TestIetsErrorsLeaveOutTheFallbackLine(t *testing.T) {
-	t.Parallel()
-	f := cmdrunnertest.NewFake()
-	f.On("iets", "nix").Fail("iets: falling back to nix: subcommand 'flake'\nerror: unable to download")
-	_, err := runIets(context.Background(), f, ietsNix("flake", "prefetch"))
-	if err == nil || strings.Contains(err.Error(), "falling back") || !strings.Contains(err.Error(), "error: unable to download") {
-		t.Errorf("error = %v", err)
-	}
-}
-
-func TestIetsFailureLogsTheFallback(t *testing.T) {
-	buf := captureIetsLogs(t)
-	f := cmdrunnertest.NewFake()
-	f.On("iets", "nix").Fail("iets: falling back to nix: subcommand 'flake'\nerror: unable to download")
-	_, err := runIets(context.Background(), f, ietsNix("flake", "prefetch"))
-	if err == nil || !strings.Contains(err.Error(), "error: unable to download") {
-		t.Fatalf("error = %v", err)
-	}
-	logged := buf.String()
-	for _, want := range []string{`"level":"WARN"`, `iets fell back to Nix: nix flake prefetch`, `"reason":"subcommand 'flake'"`} {
-		if !strings.Contains(logged, want) {
-			t.Errorf("log does not contain %q: %s", want, logged)
-		}
-	}
-}
-
-func TestIetsSuccessLogsTheFallbackWithoutFailing(t *testing.T) {
-	for _, tc := range []struct {
-		name   string
-		result cmdrunner.Result
-	}{
-		{"stderr", cmdrunner.Result{Stdout: `{"storePath":"/nix/store/x"}`,
-			Stderr: "iets: falling back to nix: subcommand 'flake'\nwarning: something else\n"}},
-		{"stdout", cmdrunner.Result{Stdout: "iets: falling back to nix: subcommand 'flake'\n{\"storePath\":\"/nix/store/x\"}\n"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			buf := captureIetsLogs(t)
-			f := cmdrunnertest.NewFake()
-			f.On("iets", "nix").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
-				return tc.result, nil
-			})
-			res, err := runIets(context.Background(), f, ietsNix("flake", "prefetch", "--json"))
-			if err != nil {
-				t.Fatalf("successful fallback became an error: %v", err)
-			}
-			if strings.Contains(res.Stderr, "falling back") || strings.Contains(res.Stdout, "falling back") {
-				t.Errorf("result still has the fallback line: %+v", res)
-			}
-			if !strings.Contains(res.Stdout, `"storePath":"/nix/store/x"`) {
-				t.Errorf("result stdout = %q", res.Stdout)
-			}
-			if tc.name == "stderr" && !strings.Contains(res.Stderr, "warning: something else") {
-				t.Errorf("result stderr = %q", res.Stderr)
-			}
-			logged := buf.String()
-			if !strings.Contains(logged, `"level":"WARN"`) || !strings.Contains(logged, `iets fell back to Nix: nix flake prefetch`) {
-				t.Errorf("fallback not logged: %s", logged)
-			}
-			if strings.Count(logged, "iets fell back to Nix:") != 1 {
-				t.Errorf("fallback logged more than once: %s", logged)
-			}
-		})
-	}
-}
+const fallbackNotice = `@iets {"event":"fallback","program":"nix","reason":"subcommand 'flake'"}`
 
 // The base keeps the build inputs its derivation used, read from the store;
 // without its derivation, the system alone.
@@ -166,7 +84,7 @@ func TestOperationTracksNixFallbacksWhileBuilding(t *testing.T) {
 			t.Fatal("missing live fallback handler")
 		}
 		if !c.DropStderr {
-			const notice = "iets: falling back to nix: subcommand 'flake'"
+			const notice = fallbackNotice
 			c.OnLine("stderr", notice)
 			if got := svc.operationView(context.Background(), "x").Nix.Fallbacks; !slices.Equal(got, []string{"nix flake lock"}) {
 				t.Errorf("while locking: %q", got)
@@ -178,14 +96,19 @@ func TestOperationTracksNixFallbacksWhileBuilding(t *testing.T) {
 		if got := svc.operationView(context.Background(), "x").Nix.Fallbacks; !slices.Equal(got, []string{"nix flake lock"}) {
 			t.Errorf("before the build message: %q", got)
 		}
-		c.OnLine("stderr", `@nix {"action":"msg","level":3,"msg":"iets: falling back to nix: unsupported feature"}`)
+		c.OnLine("stderr", "iets: falling back to nix: package output")
+		c.OnLine("stderr", `@iets {"event":"other","program":"nix"}`)
+		if got := svc.operationView(context.Background(), "x").Nix.Fallbacks; len(got) != 1 {
+			t.Errorf("spurious fallback: %q", got)
+		}
+		c.OnLine("stderr", fallbackNotice)
 		if got := svc.operationView(context.Background(), "x").Nix.Fallbacks; !slices.Equal(got, []string{"nix flake lock", "nix build"}) {
 			t.Errorf("during the build: %q", got)
 		}
 		return cmdrunner.Result{Stdout: "/nix/store/system\n"}, nil
 	})
 	for range 2 {
-		if _, err := runIets(ctx, f, ietsNix("flake", "lock", "path:/x")); err != nil {
+		if err := (iets.Client{Runner: f}).Lock(ctx, "/x"); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -201,23 +124,22 @@ func TestOperationTracksNixFallbacksWhileBuilding(t *testing.T) {
 func TestIetsCommandsAreWrittenToTheCommandLog(t *testing.T) {
 	t.Parallel()
 	const run = "run: iets nix --extra-experimental-features 'nix-command flakes' "
-	fellBack := "iets: falling back to nix: IETS_NIX_FALLBACK is always"
-	c := ietsBuild("path:/x#system", "--no-link")
-	c.Env = []string{"NIX_CONFIG=access-tokens = github.com=sesame"}
-	handedOn := "run: nix --extra-experimental-features 'nix-command flakes' build --no-link -- path:/x#system"
+	const fellBack = "iets: falling back to nix: subcommand 'flake'"
+	const flags = "build --no-link --print-out-paths "
 	for name, tc := range map[string]struct {
 		stream bool // the build's stderr goes to OnLine only
 		stderr string
 		want   []string
 	}{
-		"iets alone":                      {false, "", nil},
-		"fallback in the result":          {false, fellBack + "\n", []string{handedOn}},
-		"fallback line by line":           {true, fellBack, []string{handedOn, fellBack}},
-		"fallback as a log event":         {true, nixLogPrefix + `{"action":"msg","level":0,"msg":"` + fellBack + `"}`, []string{handedOn, nixLogPrefix + `{"action":"msg","level":0,"msg":"` + fellBack + `"}`}},
-		"only the start of a line counts": {true, "x> " + fellBack, []string{"x> " + fellBack}},
+		"iets alone":             {false, "", nil},
+		"fallback in the result": {false, fallbackNotice + "\n", []string{"run: nix --extra-experimental-features 'nix-command flakes' " + flags + "-- path:/x#system"}},
+		"fallback line by line":  {true, fallbackNotice, []string{"run: nix --extra-experimental-features 'nix-command flakes' " + flags + "--print-build-logs --log-format internal-json -- path:/x#system", fellBack}},
+		"package output":         {true, "x> " + fallbackNotice, []string{"x> " + fallbackNotice}},
+		"text is not an event":   {true, fellBack, []string{fellBack}},
+		"invalid JSON":           {true, "@iets {", []string{"@iets {"}},
 	} {
 		var got []string
-		c := c
+		c := iets.Build{Target: "path:/x#system"}
 		if tc.stream {
 			c.OnLine = func(_, line string) { got = append(got, line) }
 		}
@@ -228,15 +150,19 @@ func TestIetsCommandsAreWrittenToTheCommandLog(t *testing.T) {
 			}
 			if tc.stream {
 				c.OnLine("stderr", tc.stderr)
-				return cmdrunner.Result{}, nil
+				return cmdrunner.Result{Stdout: "/nix/store/x"}, nil
 			}
-			return cmdrunner.Result{Stderr: tc.stderr}, nil
+			return cmdrunner.Result{Stdout: "/nix/store/x", Stderr: tc.stderr}, nil
 		})
 		ctx := withCommandLog(context.Background(), func(l string) { got = append(got, l) })
-		if _, err := runIets(ctx, f, c); err != nil {
+		if _, err := (iets.Client{Runner: f, Env: []string{"NIX_CONFIG=access-tokens = github.com=sesame"}}).Build(ctx, c); err != nil {
 			t.Fatal(err)
 		}
-		want := append([]string{run + "build --no-link --iets-option build-gc-root false -- path:/x#system"}, tc.want...)
+		extra := ""
+		if tc.stream {
+			extra = "--print-build-logs --log-format internal-json "
+		}
+		want := append([]string{run + flags + extra + "--iets-option build-gc-root false -- path:/x#system"}, tc.want...)
 		if !slices.Equal(got, want) {
 			t.Errorf("%s: log\n%s\nwant\n%s", name, strings.Join(got, "\n"), strings.Join(want, "\n"))
 		}

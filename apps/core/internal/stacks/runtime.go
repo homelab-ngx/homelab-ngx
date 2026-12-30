@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/journal"
 	"homelab-ngx.com/core/internal/notifications"
@@ -340,7 +341,7 @@ func (s *Service) operationView(ctx context.Context, name string) *StackOperatio
 		v.JobId = &id
 	}
 	if o.nixFallbacks != nil {
-		v.Nix = &StackOperationNix{Client: iets, CPULimit: s.host.NixCPULimit, Fallbacks: slices.Clone(o.nixFallbacks)}
+		v.Nix = &StackOperationNix{Client: iets.Name, CPULimit: s.host.NixCPULimit, Fallbacks: slices.Clone(o.nixFallbacks)}
 	}
 	if !o.finished.IsZero() {
 		t := o.finished
@@ -1692,4 +1693,19 @@ func (s *Service) probeStack(ctx context.Context, r store.Stack) error {
 		return err
 	}
 	return s.checkHealth(ctx, r.Name, stackAddr(r.Subnet), viewEnabledRow(r, m))
+}
+
+// trackNix records which commands iets hands to Nix during this build.
+// An empty list means the operation builds a stack but has no fallbacks.
+func (s *Service) trackNix(ctx context.Context, o *operation) context.Context {
+	s.mu.Lock()
+	o.nixFallbacks = []string{}
+	s.mu.Unlock()
+	return iets.WithFallback(ctx, func(command string) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if !slices.Contains(o.nixFallbacks, command) {
+			o.nixFallbacks = append(o.nixFallbacks, command)
+		}
+	})
 }

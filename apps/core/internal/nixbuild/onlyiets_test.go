@@ -40,8 +40,6 @@ var goDirectCalls = []directCall{
 	{"apps/core/internal/nixbuild/nixbuild.go", "clientCommands", "nix-build", "names the clients to limit, and runs none"},
 	{"apps/core/internal/nixbuild/nixbuild.go", "clientCommands", "nix-instantiate", "names the clients to limit, and runs none"},
 	{"apps/core/internal/nixbuild/nixbuild.go", "clientCommands", "nix-store", "names the clients to limit, and runs none"},
-	{"apps/core/internal/stacks/iets.go", "ietsNix", "nix", "the first argument of iets"},
-	{"apps/core/internal/stacks/iets.go", "ietsNixName", "nix", "the word nix in a fallback note, not a command to run"},
 	{"apps/core/internal/iets/client.go", "nixName", "nix", "the first argument of iets and the program in its fallback event"},
 	{"apps/core/internal/stacks/container.go", "runProfile", "nix-env", "profiles: iets has no nix-env"},
 	{"apps/core/internal/stacks/nixstore.go", "prune", "nix-env", "profiles: iets has no nix-env"},

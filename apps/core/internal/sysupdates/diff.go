@@ -1,39 +1,22 @@
 package sysupdates
 
 import (
-	"encoding/json"
-	"errors"
-	"fmt"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+
+	"homelab-ngx.com/core/internal/iets"
 )
 
 // outputSuffixRe matches the output name that ends a store path's version,
 // "-lib" in "2.15.0-lib". A word such as "-unstable" looks the same.
 var outputSuffixRe = regexp.MustCompile(`-([a-z]+|lib32|lib64)$`)
 
-// ParseClosureDiff turns the output of `iets diff --closure --json` into
-// version changes. A version both sides have is left out, and so is a
-// package whose versions are then the same, such as one that only gained an
-// output or has no version.
-func ParseClosureDiff(out string) ([]UpdateChange, error) {
-	var diff struct {
-		Packages *[]struct {
-			Name string   `json:"name"`
-			A    []string `json:"a"`
-			B    []string `json:"b"`
-		} `json:"packages"`
-	}
-	if err := json.Unmarshal([]byte(out), &diff); err != nil {
-		return nil, fmt.Errorf("reading the closure diff: %w", err)
-	}
-	if diff.Packages == nil {
-		return nil, errors.New("reading the closure diff: it has no packages list")
-	}
+// ClosureChanges leaves out shared versions and packages that only gained an output.
+func ClosureChanges(packages []iets.Package) []UpdateChange {
 	changes := []UpdateChange{}
-	for _, p := range *diff.Packages {
+	for _, p := range packages {
 		a, b := packageVersions(p.A), packageVersions(p.B)
 		from, to := versionsNotIn(a, b), versionsNotIn(b, a)
 		if from == "" && to == "" {
@@ -46,7 +29,7 @@ func ParseClosureDiff(out string) ([]UpdateChange, error) {
 			Kind: UpdateChangeKind(changeKind(from, to)),
 		})
 	}
-	return changes, nil
+	return changes
 }
 
 // packageVersions are the versions in vs without their output names, sorted,

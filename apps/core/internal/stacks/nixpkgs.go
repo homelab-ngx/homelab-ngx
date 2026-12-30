@@ -3,7 +3,6 @@ package stacks
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -15,6 +14,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -291,18 +291,11 @@ func prefetchNixpkgs(ctx context.Context, r cmdrunner.Runner, rev string) (strin
 	}
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	res, err := runIets(ctx, r, ietsNix("flake", "prefetch", "--json", "--", "github:NixOS/nixpkgs/"+rev))
+	meta, err := (iets.Client{Runner: r}).Prefetch(ctx, iets.Fetch{Ref: "github:NixOS/nixpkgs/" + rev})
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("reading nixpkgs %s: %w", short(rev), err)
 	}
-	var meta struct {
-		StorePath string `json:"storePath"`
-		Locked    struct {
-			LastModified int64 `json:"lastModified"`
-		} `json:"locked"`
-	}
-	if err := json.Unmarshal([]byte(res.Stdout), &meta); err != nil ||
-		!strings.HasPrefix(meta.StorePath, "/nix/store/") || meta.Locked.LastModified == 0 {
+	if !strings.HasPrefix(meta.StorePath, "/nix/store/") || meta.Locked.LastModified == 0 {
 		return "", time.Time{}, fmt.Errorf("reading nixpkgs %s: unreadable nix output", short(rev))
 	}
 	return meta.StorePath, time.Unix(meta.Locked.LastModified, 0), nil

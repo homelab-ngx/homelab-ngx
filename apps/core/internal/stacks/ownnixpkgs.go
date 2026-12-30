@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -227,13 +228,6 @@ func githubCompare(tokenFiles []string) func(ctx context.Context, base, head str
 	}
 }
 
-// flakeArchive is where nix keeps a flake's inputs, as nix flake archive
-// prints it.
-type flakeArchive struct {
-	Path   string                  `json:"path"`
-	Inputs map[string]flakeArchive `json:"inputs"`
-}
-
 // readVersions fills in the NixOS release of each nixpkgs from its source
 // in the store, which the build fetched. One that cannot be read stays "".
 func (s *Service) readVersions(ctx context.Context, dir, sshKey string, own []OwnNixpkgs) {
@@ -242,11 +236,8 @@ func (s *Service) readVersions(ctx context.Context, dir, sshKey string, own []Ow
 	}
 	ctx, cancel := context.WithTimeout(ctx, fetchTimeout)
 	defer cancel()
-	c := ietsNix("flake", "archive", "--json", "--", "path:"+dir)
-	c.Env = s.nixEnvFor(sshKey)
-	res, err := runIets(ctx, s.r, c)
-	var root flakeArchive
-	if err != nil || json.Unmarshal([]byte(res.Stdout), &root) != nil {
+	root, err := (iets.Client{Runner: s.r, Env: s.nixEnvFor(sshKey)}).Archive(ctx, "path:"+dir)
+	if err != nil {
 		return
 	}
 	for i := range own {

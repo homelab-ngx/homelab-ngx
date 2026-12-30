@@ -7,29 +7,19 @@ import (
 	"strings"
 	"unicode"
 
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/jobs"
 )
-
-type commandLogKey struct{}
 
 // withCommandLog returns a context under which each Nix command is written
 // to line before it runs, as "run: " and its command line.
 func withCommandLog(ctx context.Context, line func(string)) context.Context {
-	return context.WithValue(ctx, commandLogKey{}, line)
+	return iets.WithCommandLog(ctx, func(name string, args []string) { line("run: " + commandLine(name, args)) })
 }
 
 // logCommandsTo is withCommandLog for the operation's log.
 func (s *Service) logCommandsTo(ctx context.Context, o *operation) context.Context {
 	return withCommandLog(ctx, func(l string) { s.logf(o, "%s", l) })
-}
-
-// logCommand writes the command line of name with args to the context's
-// command log, if it has one. The environment is never part of it: it may
-// hold the host's GitHub token.
-func logCommand(ctx context.Context, name string, args []string) {
-	if line, ok := ctx.Value(commandLogKey{}).(func(string)); ok {
-		line("run: " + commandLine(name, args))
-	}
 }
 
 const redacted = "[redacted]"

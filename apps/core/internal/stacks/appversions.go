@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -183,16 +184,9 @@ func (s *Service) evalStackVersions(ctx context.Context, r store.Stack, url, nix
 	if err := w.Write(ctx, s.r, dir, env); err != nil {
 		return nil, err
 	}
-	c := ietsNix("eval", "--json", "--option", "allow-import-from-derivation", "false",
-		"--apply", versionsExpr(pkgs), "--", "path:"+dir+"#nixosConfigurations.stack")
-	c.Env = env
-	res, err := runIets(ctx, s.r, c)
+	got, err := (iets.Client{Runner: s.r, Env: env}).EvalVersions(ctx, "path:"+dir+"#nixosConfigurations.stack", versionsExpr(pkgs))
 	if err != nil {
 		return nil, err
-	}
-	var got map[string]*string
-	if err := json.Unmarshal([]byte(res.Stdout), &got); err != nil {
-		return nil, errors.New("unreadable nix output")
 	}
 	out := make(map[string]string, len(pkgs))
 	for _, p := range pkgs {
