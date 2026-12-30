@@ -229,15 +229,15 @@ func TestABuildInRAMThatRunsOutOfRoomIsBuiltAgainOnDisk(t *testing.T) {
 			return fail(1, "")
 		}, true},
 		{"killed", func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
-			c.OnLine("stderr", nixLogPrefix+`{"action":"msg","level":0,"msg":"error: builder for '/nix/store/x.drv' failed due to signal 9 (Killed)"}`)
+			c.OnLine("stderr", "@nix "+`{"action":"msg","level":0,"msg":"error: builder for '/nix/store/x.drv' failed due to signal 9 (Killed)"}`)
 			return fail(100, "")
 		}, true},
 		{"nix-daemon killed", func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
-			c.OnLine("stderr", nixLogPrefix+`{"action":"msg","level":0,"msg":"error: Nix daemon disconnected unexpectedly (maybe it crashed?)"}`)
+			c.OnLine("stderr", "@nix "+`{"action":"msg","level":0,"msg":"error: Nix daemon disconnected unexpectedly (maybe it crashed?)"}`)
 			return fail(1, "")
 		}, true},
 		{"iets's connection to a killed nix-daemon", func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
-			c.OnLine("stderr", nixLogPrefix+`{"action":"msg","level":0,"msg":"error: daemon connection: failed to fill whole buffer"}`)
+			c.OnLine("stderr", "@nix "+`{"action":"msg","level":0,"msg":"error: daemon connection: failed to fill whole buffer"}`)
 			return fail(1, "")
 		}, true},
 		{"exit 137", func(c cmdrunner.Cmd) (cmdrunner.Result, error) { return fail(137, "") }, true},

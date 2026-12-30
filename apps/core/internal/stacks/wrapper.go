@@ -14,6 +14,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/iets"
+	"homelab-ngx.com/core/internal/nixbuild"
 )
 
 // BaseModule is the NixOS module every version 7 stack is built on.
@@ -191,7 +192,7 @@ func writeLockedFlake(ctx context.Context, r cmdrunner.Runner, dir string, files
 			return err
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
+	ctx, cancel := context.WithTimeout(ctx, nixbuild.Timeout)
 	defer cancel()
 	err := (iets.Client{Runner: r, Env: env}).Lock(ctx, dir)
 	// All of stderr but not the command: git and ssh say why a fetch failed

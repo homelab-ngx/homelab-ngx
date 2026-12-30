@@ -37,15 +37,6 @@ func (s *Service) mem() Memory {
 	return s.memory
 }
 
-// buildScratch is where the next build's scratch goes: "" is Nix's own
-// build directory on disk.
-func (s *Service) buildScratch() (dir, why string, release func()) {
-	if m := s.mem(); m != nil {
-		return m.BuildScratch()
-	}
-	return "", "", func() {}
-}
-
 const (
 	// maxScratch is how many scratch folders a manifest may declare.
 	maxScratch = 8

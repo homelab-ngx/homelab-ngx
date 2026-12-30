@@ -164,7 +164,7 @@ func TestFileBuildReportsWhyItFailed(t *testing.T) {
 			`{"action":"result","fields":["compile broke"],"id":7,"type":101}`,
 			`{"action":"msg","code":"build-failed","level":0,"msg":"error: Cannot build '/nix/store/bg34py1zcfwxgmk20kcdpi8qf7r0papq-bad.drv'.\nReason: builder failed with exit code 3."}`,
 		} {
-			c.OnLine("stderr", nixLogPrefix+l)
+			c.OnLine("stderr", "@nix "+l)
 		}
 		return fail(1, "")
 	})

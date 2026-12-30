@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/iets"
+	"homelab-ngx.com/core/internal/nixbuild"
 )
 
 const (
@@ -474,7 +475,7 @@ func (s *Service) nixBuildBase(ctx context.Context, rev string) ([]string, error
 		return nil, err
 	}
 	client := iets.Client{Runner: s.r, Env: env}
-	buildCtx, cancel := context.WithTimeout(ctx, buildTimeout)
+	buildCtx, cancel := context.WithTimeout(ctx, nixbuild.Timeout)
 	system, err := client.Build(buildCtx, iets.Build{Target: "path:" + dir + "#" + BaseSystem, OutLink: s.baseLink()})
 	cancel()
 	if errors.Is(err, iets.ErrBuildPath) {

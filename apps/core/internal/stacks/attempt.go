@@ -6,16 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
-	"regexp"
-	"strings"
-	"syscall"
 	"time"
 
-	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/nixbuild"
 	"homelab-ngx.com/core/internal/store"
 	"homelab-ngx.com/core/internal/sysupdates"
 )
@@ -37,44 +33,7 @@ const (
 // attemptRecord is the kind of a job's link to the attempt it made.
 const attemptRecord = "stack_update"
 
-// maxBuildLog caps the log kept per build or attempt. A failed nix build prints
-// its last lines; the cap keeps the head, which names the step, and the tail,
-// which has the error.
-const maxBuildLog = 256 << 10
-
-// BuildLog is a capped build or attempt log: every phase and build output line.
-// It keeps the first half of maxBuildLog and the most recent rest.
-type BuildLog struct {
-	head, tail strings.Builder
-	dropped    int
-}
-
-// Line appends one line to the log, dropping middle lines on a line boundary
-// once the log exceeds maxBuildLog.
-func (l *BuildLog) Line(s string) {
-	s += "\n"
-	if l.head.Len()+len(s) <= maxBuildLog/2 {
-		l.head.WriteString(s)
-		return
-	}
-	l.tail.WriteString(s)
-	if over := l.tail.Len() - maxBuildLog/2; over > 0 {
-		rest := l.tail.String()[over:]
-		if i := strings.IndexByte(rest, '\n'); i >= 0 {
-			rest = rest[i+1:]
-		}
-		l.dropped += l.tail.Len() - len(rest)
-		l.tail.Reset()
-		l.tail.WriteString(rest)
-	}
-}
-
-func (l *BuildLog) String() string {
-	if l.dropped == 0 {
-		return l.head.String() + l.tail.String()
-	}
-	return fmt.Sprintf("%s[… %d bytes left out …]\n%s", l.head.String(), l.dropped, l.tail.String())
-}
+type BuildLog = nixbuild.BuildLog
 
 // startAttempt stores the attempt an operation makes. A failure to store it
 // is logged, not fatal: the operation is what matters.
@@ -195,145 +154,38 @@ func (s *Service) setResult(o *operation, result string) {
 }
 
 // logf adds a line to the operation's attempt log.
-func (s *Service) logf(o *operation, format string, a ...any) {
-	s.mu.Lock()
-	o.log.Line(time.Now().Format("15:04:05 ") + fmt.Sprintf(format, a...))
-	s.mu.Unlock()
-}
+func (s *Service) logf(o *operation, format string, a ...any) { o.log.Logf(format, a...) }
 
-// buildLogged builds the output fragment (#attr.path) of the flake
-// reference url. It reads nix's structured log: the operation shows how far
-// the build is while it runs, and the attempt's log gets the lines nix
-// would have printed, a build's output after its package's name.
-//
-// When the memory profile lends the build tmpfs (scratch.go) the build's
-// scratch goes there. A build that runs out of room in it, or is killed,
-// is built once more in Nix's own build directory on disk.
+// buildLogged includes the local source copy in the build deadline.
 func (s *Service) buildLogged(ctx context.Context, o *operation, sshKey, url, fragment string) (string, error) {
-	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
+	ctx, cancel := context.WithTimeout(ctx, nixbuild.Timeout)
 	defer cancel()
 	ref, err := s.buildRef(ctx, url)
 	if err != nil {
 		return "", fmt.Errorf("building: %w", err)
 	}
-	dir, why, release := s.buildScratch()
-	defer release()
-	if dir != "" {
-		s.logf(o, "build scratch in RAM (%s)", dir)
-	} else if why != "" {
-		s.logf(o, "build scratch on disk: %s", why)
+	build := &nixbuild.Build{
+		Client: iets.Client{Runner: s.r, Env: s.nixEnvFor(sshKey)},
+		Memory: s.mem(), Now: s.now, Log: &o.log,
+		Progress: func(view *StackBuildProgress) {
+			s.mu.Lock()
+			onProgress := o.onProgress
+			steps, step := append([]StackStep(nil), o.steps...), o.step
+			s.mu.Unlock()
+			if onProgress != nil {
+				onProgress(steps, step, view, false)
+			}
+		},
 	}
-	out, err := s.runBuild(ctx, o, sshKey, ref+fragment, dir)
-	if dir == "" || err == nil || ctx.Err() != nil || !scratchFailed(err) {
-		return out, err
-	}
-	release()
-	s.logf(o, "the build failed in RAM (%v); building again on disk", err)
-	return s.runBuild(ctx, o, sshKey, ref+fragment, "")
-}
-
-// errScratchFull is a build that ran out of room or was killed: one the
-// build tmpfs may have caused.
-type errScratchFull struct{ error }
-
-func (e errScratchFull) Unwrap() error { return e.error }
-
-// scratchFailed reports whether err is a build the build tmpfs may have
-// failed.
-func scratchFailed(err error) bool {
-	var e errScratchFull
-	return errors.As(err, &e)
-}
-
-// noSpaceRE matches ENOSPC as a builder or nix prints it; killedRE nix's
-// word for a builder the kernel or systemd-oomd killed. When systemd-oomd
-// kills nix-daemon.service whole, nix says only that the daemon went away,
-// and iets that its connection to the daemon failed.
-var (
-	noSpaceRE = regexp.MustCompile(`(?i)no space left on device`)
-	killedRE  = regexp.MustCompile(`signal 9\b|\(Killed\)|daemon disconnected unexpectedly|daemon connection:`)
-)
-
-// killed reports whether the command was killed by SIGKILL, or exited 137
-// (a shell's report of the same).
-func killed(err error) bool {
-	var ce *cmdrunner.Error
-	if errors.As(err, &ce) && ce.Result.ExitCode == 137 {
-		return true
-	}
-	var ee *exec.ExitError
-	if errors.As(err, &ee) {
-		if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Signaled() && ws.Signal() == syscall.SIGKILL {
-			return true
-		}
-	}
-	return false
-}
-
-// runBuild runs one nix build of target, with its scratch in buildDir
-// when that is not "".
-func (s *Service) runBuild(ctx context.Context, o *operation, sshKey, target, buildDir string) (string, error) {
-	nix := &nixLog{}
 	s.mu.Lock()
-	o.nix = nix
+	o.nix = build
 	s.mu.Unlock()
 	defer func() {
 		s.mu.Lock()
 		o.nix = nil
 		s.mu.Unlock()
 	}()
-	noSpace := false
-	onLine := func(stream, line string) {
-		ev, ok := parseNixEvent(line)
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		if noSpaceRE.MatchString(line) {
-			noSpace = true
-		}
-		if !ok || stream == "stdout" {
-			o.log.Line(line)
-			return
-		}
-		prevBuilt, prevToBuild := nix.buildCounts()
-		for _, l := range nix.apply(ev, s.now()) {
-			o.log.Line(l)
-		}
-		curBuilt, curToBuild := nix.buildCounts()
-		onProg := o.onProgress
-		if onProg != nil && (curBuilt != prevBuilt || curToBuild != prevToBuild) {
-			steps := append([]StackStep(nil), o.steps...)
-			step := o.step
-			view := nix.view()
-			s.mu.Unlock()
-			onProg(steps, step, view, false)
-			s.mu.Lock()
-		}
-	}
-	system, err := (iets.Client{Runner: s.r, Env: s.nixEnvFor(sshKey)}).Build(ctx, iets.Build{Target: target, BuildDir: buildDir, OnLine: onLine})
-	if errors.Is(err, iets.ErrBuildPath) {
-		return "", err
-	}
-	if err != nil {
-		s.mu.Lock()
-		why := nix.errorText()
-		full := noSpace || noSpaceRE.MatchString(why) || killedRE.MatchString(why) || killed(err)
-		s.mu.Unlock()
-		// nix's errors are events too; the command's own error has none of them.
-		var ce *cmdrunner.Error
-		if errors.As(err, &ce) && ce.Result.ExitCode > 0 {
-			if why == "" {
-				why = fmt.Sprintf("nix build failed (exit %d)", ce.Result.ExitCode)
-			}
-			err = fmt.Errorf("building: %s", why)
-		} else {
-			err = fmt.Errorf("building: %w", err)
-		}
-		if full {
-			err = errScratchFull{err}
-		}
-		return "", err
-	}
-	return system, nil
+	return build.Run(ctx, ref+fragment)
 }
 
 // Updates lists attempts, newest first; stack "" lists every stack's.

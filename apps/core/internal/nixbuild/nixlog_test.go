@@ -1,4 +1,4 @@
-package stacks
+package nixbuild
 
 import (
 	"slices"

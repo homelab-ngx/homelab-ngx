@@ -186,7 +186,6 @@ func DefaultHost(r cmdrunner.Runner, cacheDir string) Host {
 }
 
 const (
-	buildTimeout = 2 * time.Hour
 	startTimeout = 5 * time.Minute
 	linkPoll     = 200 * time.Millisecond // how often a booting stack's veth is looked for
 	stopTimeout  = 5 * time.Minute

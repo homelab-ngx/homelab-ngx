@@ -7,10 +7,10 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/iets"
+	"homelab-ngx.com/core/internal/nixbuild"
 	"homelab-ngx.com/core/internal/source"
 )
 
@@ -159,36 +159,9 @@ func (b FileBuild) Run(ctx context.Context) (string, error) {
 	if err := w.Write(ctx, b.Runner, dir, env); err != nil {
 		return "", err
 	}
-	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
-	defer cancel()
-	// Without the structured log, iets holds a build's output until it ends
-	// and prints a failed one with no error message.
-	log := &nixLog{}
-	onLine := func(stream, line string) {
-		if b.OnLine == nil || stream == "stdout" {
-			return
-		}
-		ev, ok := parseNixEvent(line)
-		if !ok {
-			b.OnLine(line)
-			return
-		}
-		for _, l := range log.apply(ev, time.Now()) {
-			b.OnLine(l)
-		}
-	}
-	system, err := (iets.Client{Runner: b.Runner, Env: env}).Build(ctx, iets.Build{Target: "path:" + dir + "#" + WrapperSystem, OnLine: onLine})
-	if errors.Is(err, iets.ErrBuildPath) {
-		return "", err
-	}
+	system, err := nixbuild.BuildFiles(ctx, iets.Client{Runner: b.Runner, Env: env}, "path:"+dir+"#"+WrapperSystem, b.OnLine)
 	if err != nil {
-		// nix's error is in the lines OnLine was given; the command's own
-		// error repeats all of it.
-		var ce *cmdrunner.Error
-		if errors.As(err, &ce) && ce.Result.ExitCode > 0 {
-			return "", fmt.Errorf("nix build failed (exit %d)", ce.Result.ExitCode)
-		}
-		return "", fmt.Errorf("nix build: %w", err)
+		return "", err
 	}
 	if err := CheckBackupUnits(system, m); err != nil {
 		return "", err

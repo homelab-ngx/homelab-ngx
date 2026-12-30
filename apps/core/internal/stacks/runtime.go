@@ -15,6 +15,7 @@ import (
 	"homelab-ngx.com/core/internal/iets"
 	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/journal"
+	"homelab-ngx.com/core/internal/nixbuild"
 	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/store"
 )
@@ -74,7 +75,7 @@ type operation struct {
 	result  string
 	log     BuildLog
 	// nix follows the build while it runs; nil otherwise.
-	nix *nixLog
+	nix *nixbuild.Build
 	// Commands iets handed to Nix, or nil if no build was started.
 	nixFallbacks []string
 	// check: the monitor holds the slot for a health check, not for work
@@ -347,7 +348,7 @@ func (s *Service) operationView(ctx context.Context, name string) *StackOperatio
 		t := o.finished
 		v.FinishedAt = &t
 	} else if o.nix != nil {
-		v.Build = o.nix.view()
+		v.Build = o.nix.View()
 	}
 	if job != nil {
 		v.FinishedAt, v.Error = nil, ""

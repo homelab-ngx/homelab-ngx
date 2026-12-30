@@ -113,7 +113,7 @@ func TestOperationTracksNixFallbacksWhileBuilding(t *testing.T) {
 		}
 	}
 	svc.r = f
-	if _, err := svc.runBuild(ctx, o, "", "path:/x#system", ""); err != nil {
+	if _, err := svc.buildLogged(ctx, o, "", "github:o/r", "#system"); err != nil {
 		t.Fatal(err)
 	}
 	if len(initial.Fallbacks) != 0 {
