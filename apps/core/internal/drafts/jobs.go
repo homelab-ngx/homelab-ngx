@@ -57,6 +57,8 @@ func (s *Service) registerJobHandlers() {
 	})
 }
 
+func buildJobKey(name string) string { return "draft.build:" + name }
+
 func (s *Service) enqueueBuildJob(ctx context.Context, name string) (Draft, error) {
 	job, err := s.jobs.Enqueue(ctx, jobs.EnqueueRequest{
 		Feature: "drafts",
@@ -65,7 +67,7 @@ func (s *Service) enqueueBuildJob(ctx context.Context, name string) (Draft, erro
 		Links: jobs.JobLinks{
 			FeaturePath: "/drafts/" + name,
 		},
-		DedupeKey: "draft.build:" + name,
+		DedupeKey: buildJobKey(name),
 		Payload:   map[string]any{"draft": name},
 	})
 	if err != nil {

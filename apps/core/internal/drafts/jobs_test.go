@@ -163,3 +163,42 @@ func TestDraftBuildJobsLifecycleCancelRetryAndRestart(t *testing.T) {
 		t.Fatalf("draft build result after restart = %+v, want %s", gotDraft.Build, BuildInterrupted)
 	}
 }
+
+func TestQueuedBuildReturnsItsOwnJob(t *testing.T) {
+	t.Parallel()
+	s, j, stop := newDraftJobsService(t)
+	ctx := context.Background()
+	if _, err := s.Create(ctx, "site"); err != nil {
+		t.Fatal(err)
+	}
+	first, err := s.Build(ctx, "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.Build == nil || first.Build.JobId == nil {
+		t.Fatalf("first build missing job: %+v", first.Build)
+	}
+	previous := waitDraftJobTerminal(t, j, *first.Build.JobId)
+	// Keep the next job queued past Build's brief wait for a worker.
+	stop()
+	next, err := s.Build(ctx, "site")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if next.Build == nil || next.Build.JobId == nil || *next.Build.JobId == previous.ID ||
+		next.Build.Result != BuildRunning || next.Build.System != "" || next.Build.FinishedAt != nil {
+		t.Fatalf("queued build returned %+v after job %d", next.Build, previous.ID)
+	}
+	current, err := s.Get(ctx, "site")
+	if err != nil || current.Build == nil || current.Build.JobId == nil || *current.Build.JobId != *next.Build.JobId {
+		t.Fatalf("get queued build: %+v, %v", current.Build, err)
+	}
+	canceled, err := j.Cancel(ctx, *next.Build.JobId)
+	if err != nil || canceled.State != jobs.StateCanceled {
+		t.Fatalf("cancel queued job: %+v, %v", canceled, err)
+	}
+	last, err := s.Get(ctx, "site")
+	if err != nil || last.Build == nil || last.Build.JobId == nil || *last.Build.JobId != previous.ID || last.Build.Result != BuildBuilt {
+		t.Fatalf("last build after cancellation: %+v, %v", last.Build, err)
+	}
+}

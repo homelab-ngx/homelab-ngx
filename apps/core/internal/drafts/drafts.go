@@ -191,6 +191,13 @@ func (s *Service) view(ctx context.Context, r store.StackDraft) (Draft, error) {
 			d.Check = &c
 		}
 	}
+	// A queued build can outlast the brief wait in enqueueBuildJob. Read
+	// the job first so a build that starts or finishes during this read
+	// takes precedence over the queue below.
+	job, err := s.st.Queries().GetActiveJobByDedupeKey(ctx, buildJobKey(r.Name))
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return Draft{}, err
+	}
 	s.mu.Lock()
 	b := s.builds[r.Name]
 	if b != nil {
@@ -214,6 +221,11 @@ func (s *Service) view(ctx context.Context, r store.StackDraft) (Draft, error) {
 			}
 			d.Build = &v
 		}
+	}
+	if b == nil && job.ID != 0 && (d.Build == nil || d.Build.JobId == nil || *d.Build.JobId < job.ID) {
+		// Keep the queued view out of the stored result. Cancellation
+		// before the worker starts leaves the last build intact.
+		d.Build = &DraftBuild{Rev: rev, JobId: &job.ID, StartedAt: time.UnixMilli(job.CreatedAt), Result: BuildRunning}
 	}
 	return d, nil
 }
