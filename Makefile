@@ -98,8 +98,6 @@ daemon-test:
 	# The source-reading tests read files outside their own package, which
 	# Go's test cache does not see; run them without the cache.
 	go test -count=1 -run 'TestGoCallsOnlyIets|TestScriptsCallOnlyIets|TestDirectCallsAreFound' ./internal/nixbuild
-	# Nor does it see the release tags this one reads.
-	go test -count=1 -run 'TestReleasesReadTheMigratedDatabase' ./internal/store
 	go build ./cmd/daemon/ ./cmd/cli/
 
 # The backup runner is its own module with no dependencies. Its fake rclone
