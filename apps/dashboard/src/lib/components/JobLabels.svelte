@@ -214,7 +214,7 @@
       case "audit":
         return "Open Security";
       case "system":
-        return "Open System Settings";
+        return "Open Settings";
       default:
         return "Open Feature";
     }

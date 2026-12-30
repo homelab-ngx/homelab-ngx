@@ -1,4 +1,4 @@
-/** The memory profile: the pure logic behind System Settings › Memory profile. */
+/** The memory profile: the pure logic behind Settings › Performance. */
 import { api, call, type Schema } from "./api/client.ts";
 import type { Tone } from "./components/Pill.svelte";
 import { keys } from "#lib/api/sync.ts";

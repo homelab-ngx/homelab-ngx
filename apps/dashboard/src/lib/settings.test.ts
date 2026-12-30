@@ -15,8 +15,6 @@ const byKey = (k: string): Tile => SECTIONS.flatMap((s) => s.tiles).find((t) => 
 
 describe("tileLabel", () => {
   it("names the state and the count", () => {
-    expect(tileLabel(byKey("notifications"), { state: "bad", count: 1 })).toBe("Notifications, failing, 1 channel");
-    expect(tileLabel(byKey("notifications"), { state: "ok", count: 2 })).toBe("Notifications, on, 2 channels");
     expect(tileLabel(byKey("tailscale"), { state: "ok", count: 4 })).toBe("VPN, connected, 4 devices");
     expect(tileLabel(byKey("tailscale"), { state: "warn", count: 1 })).toBe("VPN, needs attention, 1 device");
     expect(tileLabel(byKey("tailscale"), { state: "bad" })).toBe("VPN, needs attention");
@@ -34,11 +32,12 @@ describe("tileLabel", () => {
     expect(tileLabel(byKey("performance"), {})).toBe("Performance");
   });
 
-  it("describes General badges for apply errors, clock sync warnings, and scheduled power", () => {
+  it("describes General badges for attention, clock sync warnings, and scheduled power", () => {
     const general = byKey("system");
-    expect(tileLabel(general, { state: "bad" })).toBe("General, not applied");
+    expect(tileLabel(general, { state: "bad" })).toBe("General, needs attention");
     expect(tileLabel(general, { state: "info" })).toBe("General, scheduled");
     expect(tileLabel(general, tileStatus(general, { tiles: { clock: { state: "warn" } } }))).toBe("General, not synced");
+    expect(tileLabel(general, tileStatus(general, { tiles: { notifications: { state: "bad", count: 1 } } }))).toBe("General, needs attention");
   });
 });
 
@@ -64,9 +63,8 @@ describe("tileStatus and notableState", () => {
     expect(tileStatus(general, { tiles: { system: { state: "info" }, clock: { state: "warn" }, console: { state: "ok" }, account: { state: "off" } } })).toEqual({ state: "warn" });
     expect(tileStatus(general, { tiles: { system: { state: "bad" }, clock: { state: "warn" } } })).toEqual({ state: "bad" });
 
-    const notes = byKey("notifications");
-    expect(tileStatus(notes, { tiles: { notifications: { state: "off", count: 0 }, mail: { state: "ok" } } })).toEqual({ state: "ok", count: 0 });
-    expect(tileStatus(notes, { tiles: { notifications: { state: "ok", count: 2 }, mail: { state: "bad" } } })).toEqual({ state: "bad", count: 2 });
+    expect(tileStatus(general, { tiles: { notifications: { state: "off", count: 0 }, mail: { state: "ok" } } })).toEqual({ state: "ok" });
+    expect(tileStatus(general, { tiles: { notifications: { state: "ok", count: 2 }, mail: { state: "bad" } } })).toEqual({ state: "bad" });
   });
 
   it("treats off and missing states as not notable", () => {
@@ -81,61 +79,58 @@ describe("tileStatus and notableState", () => {
 });
 
 describe("SECTIONS", () => {
-  it("groups Settings into 4 Network and 6 System pages", () => {
-    expect(SECTIONS.map((s) => s.title)).toEqual(["Network", "System"]);
-    expect(SECTIONS[0]!.tiles.map((t) => [t.key, t.href, t.name])).toEqual([
-      ["proxy-rules", "/settings/proxy-rules", "Proxy Rules"],
-      ["domain", "/settings/domain", "Domains"],
-      ["tailscale", "/settings/vpn", "VPN"],
-      ["lan", "/settings/lan", "LAN"],
-    ]);
-    expect(SECTIONS[1]!.tiles.map((t) => [t.key, t.href, t.name])).toEqual([
-      ["system", "/settings/system", "General"],
-      ["performance", "/settings/performance", "Performance"],
-      ["updates", "/settings/updates", "Updates"],
-      ["logs", "/settings/logs", "Logs"],
-      ["notifications", "/settings/notifications", "Notifications"],
-      ["security", "/settings/security", "Security"],
+  it("groups every Settings page into one sidebar section", () => {
+    expect(SECTIONS.map((s) => [s.id, s.title])).toEqual([["settings", "Settings"]]);
+    expect(SECTIONS[0]!.tiles.map((t) => [t.key, t.href, t.name, t.area])).toEqual([
+      ["system", "/settings/system", "General", "general"],
+      ["proxy-rules", "/settings/proxy-rules", "Proxy Rules", "network"],
+      ["domain", "/settings/domain", "Domains", "network"],
+      ["tailscale", "/settings/vpn", "VPN", "network"],
+      ["lan", "/settings/lan", "LAN", "network"],
+      ["performance", "/settings/performance", "Performance", "system"],
+      ["updates", "/settings/updates", "Updates", "system"],
+      ["logs", "/settings/logs", "Logs", "system"],
+      ["security", "/settings/security", "Security", "system"],
     ]);
     const tiles = SECTIONS.flatMap((s) => s.tiles);
-    expect(tiles).toHaveLength(10);
+    expect(tiles).toHaveLength(9);
+    expect(tiles.map((t) => t.key)).not.toContain("notifications");
+    expect(tiles.map((t) => t.href)).not.toContain("/settings/notifications");
     expect(new Set(tiles.map((t) => t.key)).size).toBe(tiles.length);
     expect(new Set(tiles.map((t) => t.href)).size).toBe(tiles.length);
   });
 });
 
 describe("groupAttentionTone and settingsGroupFor", () => {
-  it("aggregates bad > warn > updates info per group including extraKeys", () => {
-    const [network, system] = SECTIONS as [typeof SECTIONS[number], typeof SECTIONS[number]];
-    expect(groupAttentionTone(network, undefined)).toBeNull();
-    expect(groupAttentionTone(network, { tiles: { domain: { state: "ok" }, tailscale: { state: "info" } } })).toBeNull();
-    expect(groupAttentionTone(network, { tiles: { tailscale: { state: "warn" } } })).toBe("warn");
-    expect(groupAttentionTone(network, { tiles: { tailscale: { state: "warn" }, tunnel: { state: "bad" } } })).toBe("bad");
-    expect(groupAttentionTone(network, { tiles: { signin: { state: "bad" } } })).toBe("bad");
-
-    expect(groupAttentionTone(system, { tiles: { system: { state: "info" } } })).toBeNull();
-    expect(groupAttentionTone(system, { tiles: { updates: { state: "info" } } })).toBe("info");
-    expect(groupAttentionTone(system, { tiles: { updates: { state: "info" }, clock: { state: "warn" } } })).toBe("warn");
-    expect(groupAttentionTone(system, { tiles: { updates: { state: "bad" }, mail: { state: "warn" } } })).toBe("bad");
+  it("aggregates bad > warn > updates info across the Settings group including extraKeys", () => {
+    const [settings] = SECTIONS as [typeof SECTIONS[number]];
+    expect(groupAttentionTone(settings, undefined)).toBeNull();
+    expect(groupAttentionTone(settings, { tiles: { domain: { state: "ok" }, tailscale: { state: "info" } } })).toBeNull();
+    expect(groupAttentionTone(settings, { tiles: { tailscale: { state: "warn" } } })).toBe("warn");
+    expect(groupAttentionTone(settings, { tiles: { tailscale: { state: "warn" }, tunnel: { state: "bad" } } })).toBe("bad");
+    expect(groupAttentionTone(settings, { tiles: { system: { state: "info" } } })).toBeNull();
+    expect(groupAttentionTone(settings, { tiles: { updates: { state: "info" } } })).toBe("info");
+    expect(groupAttentionTone(settings, { tiles: { updates: { state: "info" }, clock: { state: "warn" } } })).toBe("warn");
+    expect(groupAttentionTone(settings, { tiles: { updates: { state: "bad" }, mail: { state: "warn" } } })).toBe("bad");
   });
 
-  it("maps consolidated paths to Network or System group and section label", () => {
-    expect(settingsGroupFor("/settings/proxy-rules")).toBe("network");
-    expect(settingsGroupFor("/settings/domain")).toBe("network");
-    expect(settingsGroupFor("/settings/vpn")).toBe("network");
-    expect(settingsGroupFor("/settings/lan")).toBe("network");
-    expect(settingsGroupFor("/settings/system")).toBe("system");
-    expect(settingsGroupFor("/settings/performance")).toBe("system");
-    expect(settingsGroupFor("/settings/updates")).toBe("system");
-    expect(settingsGroupFor("/settings/logs")).toBe("system");
-    expect(settingsGroupFor("/settings/notifications")).toBe("system");
-    expect(settingsGroupFor("/settings/security")).toBe("system");
+  it("maps every Settings path to the single group and Settings section label", () => {
+    expect(settingsGroupFor("/settings/proxy-rules")).toBe("settings");
+    expect(settingsGroupFor("/settings/domain")).toBe("settings");
+    expect(settingsGroupFor("/settings/vpn")).toBe("settings");
+    expect(settingsGroupFor("/settings/lan")).toBe("settings");
+    expect(settingsGroupFor("/settings/system")).toBe("settings");
+    expect(settingsGroupFor("/settings/performance")).toBe("settings");
+    expect(settingsGroupFor("/settings/updates")).toBe("settings");
+    expect(settingsGroupFor("/settings/logs")).toBe("settings");
+    expect(settingsGroupFor("/settings/security")).toBe("settings");
+    expect(settingsGroupFor("/settings/notifications")).toBeNull();
     expect(settingsGroupFor("/stacks")).toBeNull();
 
-    expect(settingsSectionLabel("/settings/vpn")).toBe("Network");
-    expect(settingsSectionLabel("/settings/lan")).toBe("Network");
-    expect(settingsSectionLabel("/settings/performance")).toBe("System");
-    expect(settingsSectionLabel("/settings/logs")).toBe("System");
+    expect(settingsSectionLabel("/settings/vpn")).toBe("Settings");
+    expect(settingsSectionLabel("/settings/lan")).toBe("Settings");
+    expect(settingsSectionLabel("/settings/performance")).toBe("Settings");
+    expect(settingsSectionLabel("/settings/logs")).toBe("Settings");
   });
 });
 

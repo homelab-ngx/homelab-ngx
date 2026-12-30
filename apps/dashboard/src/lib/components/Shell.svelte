@@ -56,11 +56,11 @@
   function loadGroups(): GroupOpenState {
     try {
       const raw = localStorage.getItem(GROUPS_KEY);
-      if (!raw) return { network: false, system: false };
-      const parsed = JSON.parse(raw) as Partial<Record<SettingsGroupId, unknown>>;
-      return { network: parsed.network === true, system: parsed.system === true };
+      if (!raw) return { settings: false };
+      const parsed = JSON.parse(raw) as Partial<Record<SettingsGroupId | "network" | "system", unknown>>;
+      return { settings: parsed.settings === true || parsed.network === true || parsed.system === true };
     } catch {
-      return { network: false, system: false };
+      return { settings: false };
     }
   }
 
@@ -282,10 +282,13 @@
 
           {#if open}
             <ul id={listId} class="mt-0.5 ml-4 flex flex-col gap-0.5 border-l border-line pl-2.5">
-              {#each section.tiles as t (t.key)}
+              {#each section.tiles as t, i (t.key)}
                 {@const isActive = active === t.href}
                 {@const st = tileStatus(t, settingsStatus.data)}
                 {@const dot = notableState(st)}
+                {#if i > 0 && section.tiles[i - 1]?.area !== t.area}
+                  <li aria-hidden="true" class="mx-1 my-0.5 border-t border-line"></li>
+                {/if}
                 <li>
                   <a
                     href={t.href}

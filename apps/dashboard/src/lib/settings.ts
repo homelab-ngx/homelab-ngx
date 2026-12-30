@@ -2,14 +2,15 @@
  * Settings' index: its pages and their badges, which the daemon reports in
  * one answer (GET /settings/status).
  */
-import { ArrowLeftRight, Bell, Gauge, Globe, Network, RefreshCw, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Waypoints } from "@lucide/svelte";
+import { ArrowLeftRight, Gauge, Globe, Network, RefreshCw, ScrollText, Settings, ShieldCheck, SlidersHorizontal, Waypoints } from "@lucide/svelte";
 import { api, call, type Schema } from "./api/client.ts";
 import { keys } from "#lib/api/sync.ts";
 
 /** A tile's badge: a tone, a count, both, or neither. */
 export type TileStatus = Schema<"TileStatus">;
 export type TileState = NonNullable<TileStatus["state"]>;
-export type SettingsGroupId = "network" | "system";
+export type SettingsGroupId = "settings";
+export type SettingsArea = "general" | "network" | "system";
 
 export const settingsStatusKey = keys.settingsStatus;
 export const fetchSettingsStatus = () => call<Schema<"SettingsStatus">>(api.GET("/settings/status"));
@@ -28,6 +29,8 @@ export interface Tile {
   core?: boolean;
   /** The state in words, for the link's spoken name, where the default word does not fit. */
   words?: Partial<Record<TileState, string>>;
+  /** Which settings area the page belongs to, for grouping in the sidebar and tests. */
+  area: SettingsArea;
   /** What the count counts: one, and more than one. */
   noun?: [string, string];
 }
@@ -40,46 +43,34 @@ export interface Section {
 }
 
 const notApplied = { bad: "not applied" };
-const tile = (key: string, name: string, icon: Icon, more: Partial<Tile> = {}): Tile => ({ key, name, icon, href: `/settings/${key}`, ...more });
+const tile = (key: string, name: string, icon: Icon, area: SettingsArea, more: Partial<Tile> = {}): Tile => ({ key, name, icon, href: `/settings/${key}`, area, ...more });
 
 export const SECTIONS: Section[] = [
   {
-    id: "network",
-    title: "Network",
-    icon: Network,
+    id: "settings",
+    title: "Settings",
+    icon: Settings,
     tiles: [
-      tile("proxy-rules", "Proxy Rules", ArrowLeftRight),
-      tile("domain", "Domains", Globe, {
+      tile("system", "General", SlidersHorizontal, "general", {
+        extraKeys: ["account", "clock", "console", "assistant", "notifications", "mail"],
+        words: { bad: "needs attention", warn: "not synced", info: "scheduled" },
+      }),
+      tile("proxy-rules", "Proxy Rules", ArrowLeftRight, "network"),
+      tile("domain", "Domains", Globe, "network", {
         extraKeys: ["tunnel", "signin"],
         words: { off: "not set", ok: "connected", warn: "needs attention", bad: "needs attention", info: "starting" },
       }),
-      tile("tailscale", "VPN", Waypoints, {
+      tile("tailscale", "VPN", Waypoints, "network", {
         href: "/settings/vpn",
         extraKeys: ["wireguard"],
         words: { ok: "connected", warn: "needs attention", bad: "needs attention", info: "starting" },
         noun: ["device", "devices"],
       }),
-      tile("lan", "LAN", Network, { extraKeys: ["firewall", "ssh"], words: { off: "not set", ...notApplied } }),
-    ],
-  },
-  {
-    id: "system",
-    title: "System",
-    icon: Settings,
-    tiles: [
-      tile("system", "General", SlidersHorizontal, {
-        extraKeys: ["account", "clock", "console", "assistant"],
-        words: { ...notApplied, warn: "not synced", info: "scheduled" },
-      }),
-      tile("performance", "Performance", Gauge),
-      tile("updates", "Updates", RefreshCw, { core: true, words: { info: "update waiting", bad: "rolled back" } }),
-      tile("logs", "Logs", ScrollText),
-      tile("notifications", "Notifications", Bell, {
-        extraKeys: ["mail"],
-        words: { ok: "on", bad: "failing", off: "no channels" },
-        noun: ["channel", "channels"],
-      }),
-      tile("security", "Security", ShieldCheck, { words: { ok: "good", info: "fair", warn: "weak", bad: "poor", off: "never run" } }),
+      tile("lan", "LAN", Network, "network", { extraKeys: ["firewall", "ssh"], words: { off: "not set", ...notApplied } }),
+      tile("performance", "Performance", Gauge, "system"),
+      tile("updates", "Updates", RefreshCw, "system", { core: true, words: { info: "update waiting", bad: "rolled back" } }),
+      tile("logs", "Logs", ScrollText, "system"),
+      tile("security", "Security", ShieldCheck, "system", { words: { ok: "good", info: "fair", warn: "weak", bad: "poor", off: "never run" } }),
     ],
   },
 ];
@@ -125,7 +116,7 @@ export function groupAttentionTone(section: Section, status: Schema<"SettingsSta
   }
   if (states.includes("bad")) return "bad";
   if (states.includes("warn")) return "warn";
-  if (section.id === "system" && tiles.updates?.state === "info") return "info";
+  if (tiles.updates?.state === "info") return "info";
   return null;
 }
 
@@ -138,8 +129,8 @@ export function settingsGroupFor(pathname: string): SettingsGroupId | null {
 }
 
 /** Quiet section prefix shown above a settings page heading. */
-export function settingsSectionLabel(pathname: string): "Network" | "System" {
-  return settingsGroupFor(pathname) === "network" ? "Network" : "System";
+export function settingsSectionLabel(_pathname: string): "Settings" {
+  return "Settings";
 }
 
 const WORDS: Record<TileState, string> = { ok: "ok", warn: "warning", bad: "failed", info: "pending", off: "off" };

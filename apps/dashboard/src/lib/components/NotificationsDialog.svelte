@@ -131,7 +131,7 @@
         <Dialog.Title class="min-w-0 flex-1 text-base font-semibold">Notifications</Dialog.Title>
         <a
           class="rounded-sm px-1.5 py-0.5 text-xs text-muted hover:text-fg hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-          href="/settings/notifications"
+          href="/settings/system#channels"
           onclick={onClose}
         >Edit Channels</a>
         <Dialog.Close class="rounded-md p-1 text-muted hover:bg-sunken hover:text-fg focus-visible:outline-2 focus-visible:outline-accent" aria-label="Close">
@@ -144,7 +144,7 @@
           <section aria-labelledby="tray-failing-h">
             <div class="flex items-center justify-between gap-2 bg-sunken px-4 py-1.5">
               <h2 id="tray-failing-h" class="label py-0.5">Failing Channels</h2>
-              <a class="link text-xs" href="/settings/notifications" onclick={onClose}>Go to Channels</a>
+              <a class="link text-xs" href="/settings/system#channels" onclick={onClose}>Go to Channels</a>
             </div>
             <ul class="divide-y divide-line border-y border-line">
               {#each failing as f (f.name)}

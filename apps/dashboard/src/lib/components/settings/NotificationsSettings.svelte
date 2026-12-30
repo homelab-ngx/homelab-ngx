@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { page } from "$app/state";
   import { createQuery, useQueryClient } from "@tanstack/svelte-query";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import { markStale, poll } from "#lib/api/queries.ts";
@@ -9,11 +8,9 @@
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import Switch from "#lib/components/Switch.svelte";
-  import AppliedStatus from "#lib/components/host/AppliedStatus.svelte";
   import MailCard from "#lib/components/host/MailCard.svelte";
-  import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import { stamp } from "#lib/format.ts";
-  import { fetchHostSettings, hostKeys, type HostSettings } from "#lib/host.ts";
+  import type { HostSettings } from "#lib/host.ts";
   import { liveNotifications } from "#lib/live-notifications.svelte.ts";
   import {
     channelDraft,
@@ -29,6 +26,13 @@
     type Snapshot,
   } from "#lib/notifications.ts";
 
+  interface Props {
+    settings?: HostSettings;
+    readOnly: boolean;
+    onSaved: (s: HostSettings) => void;
+  }
+  let { settings, readOnly, onSaved }: Props = $props();
+
   const client = useQueryClient();
 
   const channels = createQuery(() => ({
@@ -43,29 +47,6 @@
     refetchInterval: () => (liveNotifications.connected ? false : poll.normal),
   }));
   const failing = $derived(failingOf(snapshot.data));
-
-  const host = createQuery(() => ({
-    queryKey: hostKeys.settings,
-    queryFn: fetchHostSettings,
-  }));
-  const h = $derived(host.data);
-  const readOnly = $derived(h?.managed === "nixos");
-
-  function onHostSaved(next: HostSettings) {
-    client.setQueryData(hostKeys.settings, next);
-    void markStale(client, "settings");
-  }
-
-  let scrolledFor = "";
-  $effect(() => {
-    const hash = page.url.hash.slice(1);
-    if (!hash || (!channels.data && !h) || scrolledFor === hash) return;
-    const target = document.getElementById(hash);
-    if (target) {
-      scrolledFor = hash;
-      target.scrollIntoView?.({ block: "start" });
-    }
-  });
 
   /** The channel form: a channel to edit, or null to add one. */
   let form = $state<{ channel: Channel | null } | null>(null);
@@ -105,21 +86,18 @@
   }
 </script>
 
-<SettingsHead title="Notifications" />
+<section id="notifications" class="scroll-mt-16 py-8" aria-labelledby="notifications-h">
+  <div class="min-w-0">
+    <h2 id="notifications-h" class="text-base font-semibold tracking-tight md:text-lg">Notifications</h2>
+    <p class="mt-1 text-xs text-muted">External channels and the host's mail relay.</p>
+  </div>
 
-{#if host.error}
-  <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(host.error)}</p>
-{:else if h}
-  <AppliedStatus settings={h} />
-{/if}
-
-<div class="mt-6 divide-y divide-line">
-  <section id="channels" class="scroll-mt-16 space-y-4 pb-8" aria-labelledby="channels-h">
+  <section id="channels" class="mt-4 scroll-mt-16 space-y-4" aria-labelledby="channels-h">
     <div class="flex flex-wrap items-start justify-between gap-3">
       <div class="min-w-0">
-        <h2 id="channels-h" class="text-base font-semibold tracking-tight md:text-lg">
-          <Help label="Notification Channels">Each enabled channel receives notifications allowed by its filter. Open problems and resolutions always deliver.</Help>
-        </h2>
+        <h3 id="channels-h" class="font-semibold tracking-tight">
+          <Help label="Channels">Each enabled channel receives notifications allowed by its filter. Open problems and resolutions always deliver.</Help>
+        </h3>
         <p class="mt-1 text-xs text-muted">External topics and webhooks that receive host notifications.</p>
       </div>
       <button type="button" class="btn btn-primary" onclick={() => (form = { channel: null })}>Add Channel</button>
@@ -211,14 +189,12 @@
     {#if actionError}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError}</p>{/if}
   </section>
 
-  <div id="mail" class="scroll-mt-16 pt-8">
-    {#if h}
-      <MailCard settings={h} {readOnly} onSaved={onHostSaved} />
-    {:else if !host.error}
-      <p class="text-muted">Loading…</p>
-    {/if}
-  </div>
-</div>
+  {#if settings}
+    <div id="mail" class="mt-8 scroll-mt-16 border-t border-line pt-8">
+      <MailCard {settings} {readOnly} onSaved={onSaved} />
+    </div>
+  {/if}
+</section>
 
 {#if form}
   <ChannelForm

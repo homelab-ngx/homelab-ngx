@@ -12,7 +12,7 @@ Each domain gets its own wildcard certificate, either through DNS-01 (Cloudflare
 
 ## WireGuard VPN endpoint
 
-In **Settings › Network › VPN**, enable **Dynamic DNS** to use the Dynamic DNS name and **Listen Port** in WireGuard device configurations.
+In **Settings › VPN**, enable **Dynamic DNS** to use the Dynamic DNS name and **Listen Port** in WireGuard device configurations.
 Dynamic DNS requires a primary domain with a DNS provider and credentials. The dashboard hides **Public Endpoint** while Dynamic DNS is enabled.
 
 With Dynamic DNS disabled, enter a hostname or IP address and port in **Public Endpoint**, such as `vpn.example.com:51820`.

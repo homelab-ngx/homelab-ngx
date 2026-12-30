@@ -70,7 +70,7 @@ func (n Nets) whyCode(w string) StackIdleReasonCode {
 func (n Nets) why(w string) string {
 	switch w {
 	case WordLAN:
-		return "the host has no LAN subnet (Settings › Network)"
+		return "the host has no LAN subnet (Settings › LAN)"
 	case WordVPN:
 		return "the VPN is off"
 	case WordTailnet:

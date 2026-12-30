@@ -62,7 +62,7 @@ describe("NotificationsDialog", () => {
     const problemLink = await screen.findByRole("link", { name: "Backup 4 failed" });
     expect(problemLink.getAttribute("href")).toBe("/backups/4");
     const channelsLink = screen.getByRole("link", { name: "Edit Channels" });
-    expect(channelsLink.getAttribute("href")).toBe("/settings/notifications");
+    expect(channelsLink.getAttribute("href")).toBe("/settings/system#channels");
 
     // History rows link directly instead of showing a separate "Open" link.
     const mediaLink = await screen.findByRole("link", { name: /Stack media failed with a very long headline/ });

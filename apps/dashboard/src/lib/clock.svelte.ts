@@ -1,5 +1,5 @@
 /**
- * The host's clock format (System Settings › General) and time zone, for
+ * The host's clock format (Settings › General) and time zone, for
  * every time the dashboard shows. The shell sets them from the host's
  * settings; until then times are 24-hour in the browser's zone.
  */

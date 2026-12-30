@@ -1,4 +1,4 @@
-/** Host settings (#96): the pure logic behind System Settings › General and › Network. */
+/** Host settings (#96): the pure logic behind Settings › General and › Domains/LAN/VPN. */
 import { api, call, type Schema } from "./api/client.ts";
 import type { Tone } from "./components/Pill.svelte";
 import { keys, poll } from "#lib/api/sync.ts";

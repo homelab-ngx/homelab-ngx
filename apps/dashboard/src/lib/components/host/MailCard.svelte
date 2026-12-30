@@ -138,7 +138,7 @@
 <section aria-labelledby="{id}-h">
   <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
     <div class="min-w-0">
-      <h2 id="{id}-h" class="text-base font-semibold tracking-tight md:text-lg">Mail Relay</h2>
+      <h3 id="{id}-h" class="font-semibold tracking-tight">Mail Relay</h3>
       <p class="mt-1 text-xs text-muted">Relays outbound mail for the host and stacks on port 25.</p>
     </div>
     <Pill tone={active ? "ok" : "idle"}>{active ? "On" : "Off"}</Pill>

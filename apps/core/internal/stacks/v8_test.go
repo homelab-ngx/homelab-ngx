@@ -370,7 +370,7 @@ func TestIdleGrants(t *testing.T) {
 	// nothing, and says which.
 	vars = []storedVar{{Name: "MQTT_HOST", Value: "lan,vpn"}}
 	got = reasons(idleGrants(m, vars, Nets{}))
-	want := "the host has no LAN subnet (Settings › Network); MQTT_HOST is lan, and the host has no LAN subnet (Settings › Network); MQTT_HOST is vpn, and the VPN is off"
+	want := "the host has no LAN subnet (Settings › LAN); MQTT_HOST is lan, and the host has no LAN subnet (Settings › LAN); MQTT_HOST is vpn, and the VPN is off"
 	if got[both].Reason != want || got[both].ReasonCode != IdleReasonNoLAN {
 		t.Errorf("port 32400: %+v, want %q", got[both], want)
 	}

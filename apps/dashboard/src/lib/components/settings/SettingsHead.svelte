@@ -6,7 +6,7 @@
   interface Props {
     /** The page's name, as in the sidebar. */
     title: string;
-    /** Optional section context ("Network", "System", "Storage", "Backups"); inferred from the route by default. */
+    /** Optional section context ("Settings", "Storage", "Backups"); inferred from the route by default. */
     section?: string;
     /** Optional link target for the section breadcrumb (e.g. "/storage" or "/backups"). */
     sectionHref?: string;

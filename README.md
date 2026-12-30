@@ -63,7 +63,7 @@
   Cloudflare tunnel, Tailscale.
 - Backups to S3, rclone or restic. Notifications through ntfy or a webhook.
 - Logs of System Services, backups and each stack in the dashboard.
-- A memory profile, in Settings › System, adds zram swap. Generous also
+- A memory profile, in Settings › Performance, adds zram swap. Generous also
   caches stack files in RAM and builds there when RAM is spare.
 - No screen or keyboard: install from a USB stick, run it from a browser.
 - 264 packages. A 1.3 GB installer.

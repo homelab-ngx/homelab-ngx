@@ -403,7 +403,7 @@ func (c *Channels) Test(ctx context.Context, id int64, linkBase string) (Channel
 	}
 	p := Payload{Title: "Test notification", Message: "Test notification from homelab-ngx.", Severity: Info, SentAt: c.now().Unix()}
 	if linkBase != "" {
-		p.URL = strings.TrimRight(linkBase, "/") + "/settings/notifications"
+		p.URL = strings.TrimRight(linkBase, "/") + "/settings/system#channels"
 	}
 	if err := c.sender(row).Send(ctx, p); err != nil {
 		return ChannelTest{Error: err.Error()}, nil

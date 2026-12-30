@@ -24,7 +24,7 @@
 
 <svelte:head><title>Logs · Settings · Homelab-ngx</title></svelte:head>
 
-<p class="text-muted">System /</p>
+<p class="text-muted">Settings /</p>
 <h1 class="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Logs</h1>
 
 <div class="mt-4">

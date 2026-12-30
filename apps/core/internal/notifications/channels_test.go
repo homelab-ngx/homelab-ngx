@@ -218,7 +218,7 @@ func TestChannelTestLinksToSettings(t *testing.T) {
 	if res, err := ch.Test(ctx, c.ID, "https://homelab.example/"); err != nil || !res.OK {
 		t.Fatalf("test: %+v %v", res, err)
 	}
-	if len(*got) != 1 || (*got)[0].url != "https://homelab.example/settings/notifications" {
+	if len(*got) != 1 || (*got)[0].url != "https://homelab.example/settings/system#channels" {
 		t.Fatalf("pushed %+v", *got)
 	}
 }

@@ -12,6 +12,7 @@
   import BasicsCard from "#lib/components/host/BasicsCard.svelte";
   import ClockCard from "#lib/components/host/ClockCard.svelte";
   import ConsoleCard from "#lib/components/host/ConsoleCard.svelte";
+  import NotificationsSettings from "#lib/components/settings/NotificationsSettings.svelte";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
   import { clockTime } from "#lib/format.ts";
   import { fetchHostSettings, hostKeys, type HostSettings } from "#lib/host.ts";
@@ -187,6 +188,8 @@
       {#key JSON.stringify(h.console)}<ConsoleCard settings={h} {readOnly} onSaved={onHostSaved} />{/key}
     </section>
   {/if}
+
+  <NotificationsSettings settings={h} {readOnly} onSaved={onHostSaved} />
 
   <section id="assistant" class="scroll-mt-16 py-8" aria-labelledby="assistant-h">
     <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">

@@ -1,4 +1,4 @@
 import { redirect } from "@sveltejs/kit";
 
-// Settings lives in the sidebar's Network and System groups; old links still point here.
-export const load = () => redirect(308, "/settings/system");
+// Settings lives in the sidebar's Settings group; old links still point here.
+export const load = ({ url }: { url: URL }) => redirect(308, `/settings/system${url.search}${url.hash}`);

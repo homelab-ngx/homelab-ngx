@@ -16,7 +16,7 @@ describe("current", () => {
     expect(current("/settings/performance")).toBe("/settings/performance");
     expect(current("/settings/updates")).toBe("/settings/updates");
     expect(current("/settings/logs")).toBe("/settings/logs");
-    expect(current("/settings/notifications")).toBe("/settings/notifications");
+    expect(current("/settings/notifications")).toBe("");
     expect(current("/settings/security")).toBe("/settings/security");
     expect(current("/jobs")).toBe("");
     expect(NAV.map((n) => n.href)).not.toContain("/notifications");
@@ -25,12 +25,14 @@ describe("current", () => {
 });
 
 describe("activeSettingsGroup", () => {
-  it("identifies Network and System routes for auto-expansion", () => {
-    expect(activeSettingsGroup("/settings/domain")).toBe("network");
-    expect(activeSettingsGroup("/settings/vpn")).toBe("network");
-    expect(activeSettingsGroup("/settings/lan")).toBe("network");
-    expect(activeSettingsGroup("/settings/updates")).toBe("system");
-    expect(activeSettingsGroup("/settings/performance")).toBe("system");
+  it("identifies Settings routes for auto-expansion", () => {
+    expect(activeSettingsGroup("/settings/system")).toBe("settings");
+    expect(activeSettingsGroup("/settings/domain")).toBe("settings");
+    expect(activeSettingsGroup("/settings/vpn")).toBe("settings");
+    expect(activeSettingsGroup("/settings/lan")).toBe("settings");
+    expect(activeSettingsGroup("/settings/updates")).toBe("settings");
+    expect(activeSettingsGroup("/settings/performance")).toBe("settings");
+    expect(activeSettingsGroup("/settings/notifications")).toBeNull();
     expect(activeSettingsGroup("/stacks")).toBeNull();
   });
 });
