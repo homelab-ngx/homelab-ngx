@@ -133,6 +133,7 @@ When iets does not work, there are three ways back:
 - Errors are `*httpx.Problem` (problem+json).
 - **Schema changes** go in `apps/core/db/{migrations,queries}`. `metrics.db`
   is the one exception: its single table is created by `internal/metrics`.
+  A migration follows the rule under "Database migrations".
 - **After changing an operation or the SQL**, run `make gen` and commit its
   output with the change. `make gen-check` fails on drift.
 - The output is `api/openapi.json`, `schema.gen.ts` and the sqlc `*.gen.go`.
@@ -180,6 +181,49 @@ Hosts then apply that Live Extension only on an OS Image of that level, and
 install the OS Image first (both stay pending reboot until the host reboots).
 The Live Extension does not build when `minImageLevel` is above the level in
 the tree.
+
+### Database migrations
+
+An update that fails its health check is rolled back. The previous Live
+Extension then opens a database that the newer one has migrated. A migration
+must therefore leave a database that the newest release can still use:
+
+- **A release only adds.** It can add a table, an index, a column with a
+  default, or a key in stored JSON. It keeps the old form, writes both, and
+  still reads the old one: after a rollback the older daemon writes only the old
+  form, and the next update does not run the migration again.
+- **A later release removes.** Rename, reshape or drop the old form only after
+  a release that no longer reads it. This includes JSON inside a column.
+
+State the result in the migration, on a line of its own:
+
+```sql
+-- +goose Up
+-- Readable from: 68
+ALTER TABLE routes ADD COLUMN note TEXT NOT NULL DEFAULT '';
+```
+
+The number is the oldest schema version whose release can use the database
+after the migration. For a migration that only adds, use the schema version of
+the newest release: `git ls-tree --name-only <tag> apps/core/db/migrations/`
+lists its migrations. The daemon stores the highest number in the database, and
+a rolled-back daemon reads it to decide what to do
+([docs/rollback.md](docs/rollback.md)).
+
+`internal/store/release_compat_test.go` checks the number against the release
+tags. For each release that the number includes, it stores rows with that
+release's schema and migrates them. It fails when one of that release's
+queries no longer compiles, when a stored value has changed, or when a number
+excludes the newest release. The rows are in
+`internal/store/storetest/release_seed.sql`. When you add a table, a column or
+a JSON key, add a value there. Give a new column of an existing table its value
+in an `UPDATE` at the end of the file, because the older schema lacks the column.
+For a new JSON type, add a
+`storetest.SeedHas` line to the `release_seed_test.go` of its package.
+
+The test cannot find a new unique index that refuses rows from the older
+release, or a new value that the older release does not know. It covers only the
+values in the `meta` table that the rows include. Check those by hand.
 
 ## Writing
 
