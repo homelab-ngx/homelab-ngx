@@ -34,6 +34,17 @@
     { label: "Ubuntu", servers: ["ntp.ubuntu.com"] },
   ];
 
+  // Empty NTP servers use the image's default, the Arch pool.
+  const preset = $derived.by(() => {
+    if (splitList(ntp).length === 0) return "Arch Pool";
+    return TIME_SERVERS.find((s) => presetActive(s.servers))?.label ?? "custom";
+  });
+
+  function choosePreset(label: string) {
+    const chosen = TIME_SERVERS.find((s) => s.label === label);
+    if (chosen) ntp = joinList(chosen.servers);
+  }
+
   async function syncNow() {
     if (busy || !sync.can_sync) return;
     syncPending = true;
@@ -47,18 +58,16 @@
     }
   }
 
-  // Each choice shows a quarter to four in its own form.
-  const sample = (hourCycle: "h12" | "h23") => new Date(2000, 0, 1, 15, 45).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit", hourCycle });
-  const FORMATS: { value: Clock; label: string; example: string }[] = [
-    { value: "24h", label: "24-Hour", example: sample("h23") },
-    { value: "12h", label: "12-Hour", example: sample("h12") },
+  const FORMATS: { value: Clock; label: string }[] = [
+    { value: "24h", label: "24-Hour" },
+    { value: "12h", label: "12-Hour" },
   ];
 </script>
 
 <HostCard
   flat
   title="Clock"
-  subtitle="How times read, and where the host gets the time."
+  subtitle="How times are shown, and where the host gets the time."
   {readOnly}
   dirty={format !== saved || changed(splitList(ntp), settings.time.ntp ?? [])}
   apply={async () => onSaved(await call(api.PUT("/host-settings/time", { body: { clock: format, ntp: splitList(ntp) } })))}
@@ -67,68 +76,104 @@
     ntp = joinList(settings.time.ntp);
   }}
 >
-  {#snippet status()}
-    {#if busy}<Pill tone="running">Syncing</Pill>
-    {:else if sync.failed}<Pill tone="bad">Sync failed</Pill>
-    {:else}<Pill tone={sync.synced ? "ok" : "warn"}>{sync.synced ? "Synced" : "Not synced"}</Pill>{/if}
+  {#snippet banner()}
+    <div class="rounded-lg border border-line bg-surface">
+      <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4">
+        <div class="min-w-0">
+          <p class="font-medium">Time Sync</p>
+          <p class="text-xs text-muted">Sync the host clock with a network time server.</p>
+          {#if sync.server || sync.last_sync}
+            <dl class="mt-1 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
+              {#if sync.server}
+                <div class="flex items-baseline gap-1.5">
+                  <dt class="text-muted">Current Server</dt>
+                  <dd class="tabular-nums">{sync.server}</dd>
+                </div>
+              {/if}
+              {#if sync.last_sync}
+                <div class="flex items-baseline gap-1.5">
+                  <dt class="text-muted">Last Sync</dt>
+                  <dd class="tabular-nums">{stamp(sync.last_sync)}</dd>
+                </div>
+              {/if}
+            </dl>
+          {/if}
+          {#if !sync.can_sync}<p class="mt-1 text-xs text-muted">Time sync is unavailable on this host.</p>{/if}
+        </div>
+        <div class="flex shrink-0 flex-wrap items-center gap-3">
+          {#if busy}<Pill tone="running">Syncing</Pill>
+          {:else if sync.failed}<Pill tone="bad">Sync failed</Pill>
+          {:else}<Pill tone={sync.synced ? "ok" : "warn"}>{sync.synced ? "Synced" : "Not synced"}</Pill>{/if}
+          <button
+            type="button"
+            class="btn"
+            disabled={busy || !sync.can_sync}
+            title={!sync.can_sync ? "Time sync is unavailable on this host." : busy ? "Sync in progress." : undefined}
+            onclick={syncNow}
+          >
+            {#if busy}<LoaderCircle class="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />{/if}
+            {busy ? "Syncing…" : "Sync Now"}
+          </button>
+        </div>
+      </div>
+    </div>
+    {#if syncError}
+      <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{syncError}</p>
+    {/if}
   {/snippet}
-  {#snippet headerActions()}
-    <button
-      type="button"
-      class="btn btn-sm"
-      disabled={busy || !sync.can_sync}
-      title={!sync.can_sync ? "Time sync is unavailable on this host." : busy ? "Sync in progress." : undefined}
-      onclick={syncNow}
-    >
-      {#if busy}<LoaderCircle class="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />{/if}
-      {busy ? "Syncing…" : "Sync Now"}
-    </button>
-  {/snippet}
-  <div class="grid gap-4">
-    <fieldset class="grid gap-1.5">
-      <legend class="text-muted">Format</legend>
-      <div class="grid max-w-xs grid-cols-2 gap-2">
+
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4">
+      <div class="min-w-0">
+        <p id="{id}-format-label" class="font-medium">Time Format</p>
+        <p class="text-xs text-muted">How times are shown across the dashboard.</p>
+      </div>
+      <div class="flex shrink-0 overflow-hidden rounded-md border border-line" role="radiogroup" aria-labelledby="{id}-format-label">
         {#each FORMATS as f (f.value)}
           <label
-            class="flex cursor-pointer items-start gap-2 rounded-md border px-3 py-2 transition-colors {format === f.value
-              ? 'border-accent bg-accent-soft'
-              : 'border-line bg-surface hover:bg-sunken'}"
+            class="border-line px-3 py-1.5 font-medium transition-colors not-first:border-l not-first:border-line has-[input:focus-visible]:outline-2 has-[input:focus-visible]:-outline-offset-2 has-[input:focus-visible]:outline-accent {readOnly
+              ? 'cursor-not-allowed opacity-50'
+              : 'cursor-pointer hover:bg-sunken'} {format === f.value ? 'bg-accent-soft text-accent' : ''}"
           >
-            <input type="radio" class="mt-0.5 accent-accent" name="{id}-format" value={f.value} bind:group={format} />
-            <span class="min-w-0">
-              <span class="block font-medium">{f.label}</span>
-              <span class="block text-xs tabular-nums text-muted">{f.example}</span>
-            </span>
+            <input
+              type="radio"
+              class="sr-only"
+              name="{id}-format"
+              value={f.value}
+              disabled={readOnly}
+              bind:group={format}
+            />
+            {f.label}
           </label>
         {/each}
       </div>
-    </fieldset>
-    <div class="grid max-w-md gap-1">
-      <div class="flex items-baseline gap-1.5">
-        <label for="{id}-ntp" class="text-muted">NTP Servers</label>
-        <span class="text-xs text-muted">(optional)</span>
-      </div>
-      <input id="{id}-ntp" class="input" autocomplete="off" placeholder="Arch's pool" bind:value={ntp} />
-      {#if sync.server}<p class="text-xs text-muted">Current server: {sync.server}</p>{/if}
-      {#if sync.last_sync}<p class="text-xs text-muted">Last sync: {stamp(sync.last_sync)}</p>{/if}
     </div>
-    <fieldset class="grid gap-1.5">
-      <legend class="text-muted">Well-Known Servers</legend>
-      <div class="flex flex-wrap gap-2">
-        {#each TIME_SERVERS as s (s.label)}
-          <button
-            type="button"
-            class="btn btn-sm aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent"
-            aria-pressed={presetActive(s.servers)}
-            title={s.servers.join(", ")}
-            onclick={() => (ntp = joinList(s.servers))}
-          >
-            {s.label}{" "}{#if s.note}<span class="text-muted">{s.note}</span>{/if}
-          </button>
-        {/each}
+
+    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4">
+      <div class="min-w-0">
+        <label for="{id}-preset" class="block font-medium">Server Preset</label>
+        <p class="text-xs text-muted">Choose a public time server to fill the NTP Servers field.</p>
       </div>
-    </fieldset>
-    {#if !sync.can_sync}<p class="text-xs text-muted">Time sync is unavailable on this host.</p>{/if}
-    {#if syncError}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{syncError}</p>{/if}
+      <select
+        id="{id}-preset"
+        class="input w-full sm:w-56"
+        disabled={readOnly}
+        value={preset}
+        onchange={(e) => choosePreset(e.currentTarget.value)}
+      >
+        {#each TIME_SERVERS as s (s.label)}
+          <option value={s.label}>{s.label}{s.note ? ` (${s.note})` : ""}</option>
+        {/each}
+        {#if preset === "custom"}<option value="custom">Custom</option>{/if}
+      </select>
+    </div>
+
+    <div class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-4 py-4">
+      <div class="min-w-0">
+        <label for="{id}-ntp" class="block font-medium">NTP Servers</label>
+        <p class="text-xs text-muted">Separate servers with commas, or leave empty for the Arch pool.</p>
+      </div>
+      <input id="{id}-ntp" class="input w-full sm:w-96" autocomplete="off" placeholder="Arch's pool" disabled={readOnly} bind:value={ntp} />
+    </div>
   </div>
 </HostCard>

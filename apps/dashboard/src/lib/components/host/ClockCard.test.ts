@@ -31,12 +31,23 @@ function makeSettings(timeSync: Partial<HostSettings["time_sync"]> = {}, ntp: st
 }
 
 describe("ClockCard", () => {
-  it("fills the NTP servers field from a well-known server choice", async () => {
+  it("fills the NTP servers field from a server preset", async () => {
     render(ClockCard, { props: { settings: makeSettings(), readOnly: false, onSaved: () => {} } });
-    expect(screen.getByRole("button", { name: /Arch Pool/ }).getAttribute("aria-pressed")).toBe("false");
-    await fireEvent.click(screen.getByRole("button", { name: "Cloudflare" }));
-    expect((screen.getByLabelText("NTP Servers") as HTMLInputElement).value).toBe("time.cloudflare.com");
-    expect(screen.getByRole("button", { name: "Cloudflare" }).getAttribute("aria-pressed")).toBe("true");
+    const preset = screen.getByLabelText("Server Preset") as HTMLSelectElement;
+    const servers = screen.getByLabelText("NTP Servers") as HTMLInputElement;
+    expect(preset.value).toBe("Arch Pool");
+    await fireEvent.change(preset, { target: { value: "Cloudflare" } });
+    expect(servers.value).toBe("time.cloudflare.com");
+    expect(preset.value).toBe("Cloudflare");
+    await fireEvent.input(servers, { target: { value: "time.example.com" } });
+    expect(preset.value).toBe("custom");
+  });
+
+  it("shows the stored preset and disables the controls when read-only", () => {
+    render(ClockCard, { props: { settings: makeSettings({}, ["time.google.com"]), readOnly: true, onSaved: () => {} } });
+    expect((screen.getByLabelText("Server Preset") as HTMLSelectElement).value).toBe("Google");
+    expect((screen.getByLabelText("NTP Servers") as HTMLInputElement).disabled).toBe(true);
+    expect((screen.getByRole("radio", { name: "12-Hour" }) as HTMLInputElement).disabled).toBe(true);
   });
 
   it("syncs now and disables the action while syncing or unavailable", async () => {
