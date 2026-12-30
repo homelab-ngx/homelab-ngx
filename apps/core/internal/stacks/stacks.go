@@ -538,7 +538,7 @@ func (s *Service) Remove(ctx context.Context, name string) error {
 	}
 	// The removal holds the stack's operation slot, so no start can begin
 	// while its rules, profile and row are going away.
-	o, err := s.begin(name, "remove")
+	o, err := s.begin(ctx, name, "remove")
 	if err != nil {
 		return err
 	}
@@ -972,7 +972,7 @@ func (s *Service) baseStackView(ctx context.Context, r store.Stack, l *live, uni
 		Running: cst.running, Frozen: cst.frozen, StartedAt: startedAt, WantRunning: r.WantRunning != 0, Autostart: r.Autostart != 0,
 		Generation: int(r.Generation), Generations: []StackGeneration{},
 		Address:       stackAddr(r.Subnet),
-		Operation:     s.operationView(r.Name),
+		Operation:     s.operationView(ctx, r.Name),
 		UpdateReasons: []StackUpdateReason{},
 		UpdateState:   UpToDate, Commits: []StackCommit{},
 		Usage:        s.usageOf(r.Name),

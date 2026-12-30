@@ -14,6 +14,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/store"
 	"homelab-ngx.com/core/internal/sysupdates"
 )
@@ -29,7 +30,11 @@ const (
 	resultRolledBack  = "rolled_back"
 	resultBuildFailed = "build_failed"
 	resultFailed      = "failed"
+	resultInterrupted = "interrupted"
 )
+
+// attemptRecord is the kind of a job's link to the attempt it made.
+const attemptRecord = "stack_update"
 
 // maxBuildLog caps the log kept per build or attempt. A failed nix build prints
 // its last lines; the cap keeps the head, which names the step, and the tail,
@@ -139,13 +144,40 @@ func (s *Service) packageChanges(ctx context.Context, fromSystem, toSystem strin
 	return changes, perr
 }
 
-// endAttempt stores how the operation's attempt ended. A daemon that is
-// shutting down leaves it running; the next one marks it interrupted.
+// recordAttempt stores how the attempt id ended, as part of the end of the job
+// that made it.
+func recordAttempt(id int64, log string) jobs.RecordFunc {
+	if id == 0 {
+		return nil
+	}
+	return func(ctx context.Context, q *store.Queries, j store.Job) error {
+		result := resultFailed
+		switch jobs.JobState(j.State) {
+		case jobs.StateCompleted:
+			result = resultHealthy
+		case jobs.StateRolledBack:
+			result = resultRolledBack
+		case jobs.StateInterrupted:
+			result = resultInterrupted
+		case jobs.StateFailed:
+			if j.OutcomeCode == resultBuildFailed {
+				result = resultBuildFailed
+			}
+		}
+		return q.FinishStackUpdate(ctx, store.FinishStackUpdateParams{
+			ID: id, Now: j.UpdatedAt, Result: result, Reason: j.ErrorMessage, Log: log,
+		})
+	}
+}
+
+// endAttempt stores how the attempt of an operation without a job of its own
+// ended: one of a grouped job, or of a restore. A daemon that is shutting down
+// leaves it running; the next one marks it interrupted.
 func (s *Service) endAttempt(ctx context.Context, o *operation, err error) {
 	s.mu.Lock()
-	id, result, log := o.attempt, o.result, o.log.String()
+	id, result, log, ownJob := o.attempt, o.result, o.log.String(), o.ownJob
 	s.mu.Unlock()
-	if id == 0 || ctx.Err() != nil {
+	if id == 0 || ownJob || ctx.Err() != nil {
 		return
 	}
 	reason := ""

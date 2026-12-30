@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
-	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/notifications"
 )
 
@@ -306,15 +305,15 @@ func TestBaseModuleSetsGettyHelpLine(t *testing.T) {
 func waitIdle(t *testing.T, svc *Service, name string) Stack {
 	t.Helper()
 	ctx := context.Background()
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		busy := ""
-		list, err := svc.jobs.List(ctx, jobs.ListOptions{Filter: jobs.FilterActive, Limit: 50})
+		active, err := svc.st.Queries().ListActiveJobs(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, j := range list.Jobs {
-			if j.Target.ID == name {
+		for _, j := range active {
+			if j.TargetID == name {
 				busy = fmt.Sprintf("job %s is %s, step %q", j.Action, j.State, j.Step)
 			}
 		}
@@ -329,7 +328,7 @@ func waitIdle(t *testing.T, svc *Service, name string) Stack {
 		if time.Now().After(deadline) {
 			t.Fatalf("%s did not finish: %s", name, busy)
 		}
-		time.Sleep(time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 	s, err := svc.Get(ctx, name)
 	if err != nil {

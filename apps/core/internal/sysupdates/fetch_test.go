@@ -643,7 +643,7 @@ func TestScheduledCheckAutoUpdatesOnDownloadsAndInstalls(t *testing.T) {
 		t.Fatalf("SetAutoInstall: %v", err)
 	}
 	m.releaseTick(ctx)
-	calls := f.CallsMatching("systemd-run")
+	calls := waitStarts(t, f, 1)
 	if len(calls) != 1 || !strings.Contains(strings.Join(calls[0].Args, " "), "--kind download") {
 		t.Fatalf("auto-updates on did not start download: %+v", calls)
 	}
@@ -660,7 +660,7 @@ func TestScheduledCheckAutoUpdatesOnDownloadsAndInstalls(t *testing.T) {
 	}
 	waitSysupdateJobTerminal(t, m.jobs, list.Jobs[0].ID)
 	m.releaseTick(ctx)
-	calls = f.CallsMatching("systemd-run")
+	calls = waitStarts(t, f, 2)
 	if len(calls) != 2 || !strings.Contains(strings.Join(calls[1].Args, " "), "--kind install") {
 		t.Fatalf("auto-updates on did not start install in window: %+v", calls)
 	}
@@ -705,7 +705,7 @@ func TestDownloadPinnedVersionWhenNewerReleaseAppears(t *testing.T) {
 	if started.Version != "0.7.19" {
 		t.Fatalf("started deploy version = %q, want 0.7.19", started.Version)
 	}
-	calls := f.CallsMatching("systemd-run")
+	calls := waitStarts(t, f, 1)
 	if len(calls) != 1 || !strings.Contains(strings.Join(calls[0].Args, " "), "--version 0.7.19") {
 		t.Fatalf("systemd-run args = %+v, want --version 0.7.19", calls)
 	}

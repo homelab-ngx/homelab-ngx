@@ -160,7 +160,7 @@ func TestStartStartsTheUnitAndInterruptedIsClosed(t *testing.T) {
 	if err != nil || d.Result != DeployRunning {
 		t.Fatalf("%+v %v", d, err)
 	}
-	run := f.CallsMatching("systemd-run")
+	run := waitStarts(t, f, 1)
 	if len(run) != 1 || !strings.Contains(strings.Join(run[0].Args, " "), "--unit="+deployUnit+" --collect --no-block") ||
 		!strings.Contains(strings.Join(run[0].Args, " "), "-- /bin/daemon core-deploy --id") {
 		t.Fatalf("systemd-run args: %+v", run)
@@ -190,7 +190,7 @@ func TestStartCapsABuildsMemory(t *testing.T) {
 		if _, err := m.StartImage(context.Background(), kind, ""); err != nil {
 			t.Fatal(err)
 		}
-		run := f.CallsMatching("systemd-run")
+		run := waitStarts(t, f, 1)
 		if len(run) != 1 {
 			t.Fatalf("%s: systemd-run calls: %+v", kind, run)
 		}

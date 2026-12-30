@@ -2,12 +2,14 @@ package stacks
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"io/fs"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,12 +38,29 @@ func newService(t *testing.T) (*Service, *fakeSource) {
 	return svc, src
 }
 
+// storePaths holds the database file of each service's store, for rawDB.
+var storePaths sync.Map
+
+// rawDB is a second connection to the service's database, for a test that
+// changes it behind the service's back.
+func rawDB(t *testing.T, svc *Service) *sql.DB {
+	t.Helper()
+	path, _ := storePaths.Load(svc.st)
+	db, err := sql.Open("sqlite", "file:"+path.(string)+"?_pragma=busy_timeout(5000)")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
 // newServiceOn returns a service on a fake host, with its directories under
 // the test's temp dir.
 func newServiceOn(t *testing.T) (*Service, *fakeSource, *fakeHost) {
 	t.Helper()
 	dir := t.TempDir()
-	st, _ := storetest.Open(t)
+	st, path := storetest.Open(t)
+	storePaths.Store(st, path)
 	src, h := &fakeSource{}, newFakeHost()
 	svc := New(st, jobstest.Start(t, st), src, Host{
 		Runner: h, Domain: "example.com",

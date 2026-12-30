@@ -1,11 +1,13 @@
 package jobs
 
 import (
+	"context"
 	"errors"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
 	"homelab-ngx.com/core/internal/httpx"
+	"homelab-ngx.com/core/internal/store"
 )
 
 // Sentinel errors returned by Service methods.
@@ -544,7 +546,14 @@ type FinishRequest struct {
 	Error       *JobError
 	Links       *JobLinks
 	ProblemKey  *string
+	Record      RecordFunc
 }
+
+// RecordFunc writes a job's end into the feature's own record. It runs in the
+// transaction that ends the job, so the two cannot disagree. job is the row as
+// it ends. It must use q only, and it runs again when the transaction is
+// retried.
+type RecordFunc func(ctx context.Context, q *store.Queries, job store.Job) error
 
 // ListOptions filters GET /jobs and Service.List.
 type ListOptions struct {

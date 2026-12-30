@@ -263,7 +263,7 @@ func (s *Service) RemovePreviousCopy(ctx context.Context, name string) (Stack, e
 	if _, err := s.row(ctx, name); err != nil {
 		return Stack{}, err
 	}
-	o, err := s.begin(name, opPreviousCopy)
+	o, err := s.begin(ctx, name, opPreviousCopy)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -322,7 +322,7 @@ func (s *Service) SwapPreviousCopy(ctx context.Context, name string) (Stack, err
 	if err != nil {
 		return Stack{}, err
 	}
-	o, err := s.begin(name, opPreviousCopy)
+	o, err := s.begin(ctx, name, opPreviousCopy)
 	if err != nil {
 		return Stack{}, err
 	}

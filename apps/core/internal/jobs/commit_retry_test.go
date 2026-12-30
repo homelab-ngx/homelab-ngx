@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/jobs"
+	"homelab-ngx.com/core/internal/store"
 	"homelab-ngx.com/core/internal/store/storetest"
 )
 
@@ -424,4 +425,114 @@ func TestRetryDeduplicationPolicyAndGroupedSubset(t *testing.T) {
 			}
 		}
 	})
+}
+
+// A feature's own record ends in the transaction that ends the job: neither is
+// stored without the other, and a failed attempt is retried whole.
+func TestRecordEndsWithTheJob(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, _ := storetest.Open(t)
+	svc := jobs.New(st, nil)
+	jobs.SetTestRetryDelay(svc, time.Millisecond, time.Millisecond)
+
+	id, err := st.Queries().InsertStackUpdate(ctx, store.InsertStackUpdateParams{Stack: "immich", Kind: "update", Now: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tries atomic.Int32
+	failed := make(chan struct{})
+	storable := make(chan struct{})
+	svc.RegisterAction("stack.update", jobs.ActionHandler{
+		Feature: "stacks",
+		Run: func(context.Context, *jobs.RunContext) jobs.RunResult {
+			return jobs.RunResult{State: jobs.StateFailed, OutcomeCode: "build_failed", ErrorCode: "build_failed", Error: "no such flake",
+				Record: func(ctx context.Context, q *store.Queries, j store.Job) error {
+					if err := q.FinishStackUpdate(ctx, store.FinishStackUpdateParams{ID: id, Now: j.UpdatedAt, Result: j.OutcomeCode, Reason: j.ErrorMessage}); err != nil {
+						return err
+					}
+					select {
+					case <-storable:
+						return nil
+					default:
+					}
+					if tries.Add(1) == 1 {
+						close(failed)
+					}
+					return errors.New("not now")
+				}}
+		},
+	})
+	startQueue(t, svc)
+	job, err := svc.Enqueue(ctx, jobs.EnqueueRequest{Action: "stack.update", Target: jobs.JobTarget{Kind: "stack", ID: "immich"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-failed
+	if j, err := svc.Get(ctx, job.ID); err != nil || j.State != jobs.StateRunning {
+		t.Errorf("job without its record = %s, %v, want running", j.State, err)
+	}
+	if u, err := st.Queries().GetStackUpdate(ctx, id); err != nil || u.Result != "running" {
+		t.Errorf("record without its job = %q, %v, want running", u.Result, err)
+	}
+
+	close(storable)
+	j := waitForJobState(t, svc, job.ID, jobs.StateFailed)
+	u, err := st.Queries().GetStackUpdate(ctx, id)
+	if err != nil || u.Result != "build_failed" || u.Reason != "no such flake" || u.FinishedAt != j.FinishedAt.UnixMilli() {
+		t.Errorf("record = %+v, %v; job = %+v", u, err, j)
+	}
+}
+
+// A handler that ended its job and still cleans up counts as active work for a
+// job that waits for the others: that one waits, and is not tried over and
+// over until the handler returns.
+func TestWaitForJobsWaitsForACleanup(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st, _ := storetest.Open(t)
+	svc := jobs.New(st, nil)
+
+	cleaning, cleaned := make(chan struct{}), make(chan struct{})
+	svc.RegisterAction("stack.update", jobs.ActionHandler{
+		Feature: "stacks",
+		Run: func(_ context.Context, rc *jobs.RunContext) jobs.RunResult {
+			rc.Finish(jobs.RunResult{State: jobs.StateRolledBack, OutcomeCode: "rolled_back"})
+			close(cleaning)
+			<-cleaned
+			return jobs.RunResult{State: jobs.StateCompleted}
+		},
+	})
+	var checks, runs atomic.Int32
+	svc.RegisterAction("host.reboot", jobs.ActionHandler{
+		Feature:     "power",
+		WaitForJobs: func(jobs.JobInitiator, map[string]any) *jobs.JobWait { return &jobs.JobWait{Code: "reboot"} },
+		Validate:    func(context.Context, jobs.EnqueueRequest) error { checks.Add(1); return nil },
+		Run:         func(context.Context, *jobs.RunContext) jobs.RunResult { runs.Add(1); return jobs.RunResult{} },
+	})
+	startQueue(t, svc)
+	update, err := svc.Enqueue(ctx, jobs.EnqueueRequest{Action: "stack.update", Target: jobs.JobTarget{Kind: "stack", ID: "immich"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-cleaning
+	waitForJobState(t, svc, update.ID, jobs.StateRolledBack)
+	reboot, err := svc.Enqueue(ctx, jobs.EnqueueRequest{Action: "host.reboot", Target: jobs.JobTarget{Kind: "host", ID: "host"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(200 * time.Millisecond)
+	j, err := svc.Get(ctx, reboot.ID)
+	if err != nil || j.State != jobs.StateQueued || j.Wait == nil || j.Wait.Code != "jobs_running" || *j.Wait.BlockingJobID != update.ID {
+		t.Errorf("job during the cleanup = %+v, %v", j, err)
+	}
+	if n := checks.Load(); n > 2 || runs.Load() != 0 {
+		t.Errorf("checked %d times, ran %d times during the cleanup", n, runs.Load())
+	}
+	close(cleaned)
+	waitForJobState(t, svc, reboot.ID, jobs.StateCompleted)
+	// What the handler returned after it ended the job changes nothing.
+	if j, err := svc.Get(ctx, update.ID); err != nil || j.State != jobs.StateRolledBack {
+		t.Errorf("ended job = %+v, %v", j, err)
+	}
 }

@@ -98,7 +98,7 @@ func (s *Service) ResetAppData(ctx context.Context, name string, takeBackup bool
 	if _, err := s.row(ctx, name); err != nil {
 		return StackResetAppDataResult{}, err
 	}
-	o, err := s.begin(name, opResetAppData)
+	o, err := s.begin(ctx, name, opResetAppData)
 	if err != nil {
 		return StackResetAppDataResult{}, err
 	}

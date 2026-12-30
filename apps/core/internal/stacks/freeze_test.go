@@ -247,7 +247,7 @@ func TestStartWantedStartsAStackThatWasBusy(t *testing.T) {
 	svc, _, h := newRuntime(t)
 	ctx := context.Background()
 	svc.bootID = func() string { return "boot-1" }
-	o, err := svc.begin("immich", opUpdate)
+	o, err := svc.begin(ctx, "immich", opUpdate)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,13 +287,13 @@ func TestOperationsAreWrittenAsStackEvents(t *testing.T) {
 		got = append(got, fmt.Sprintf("%d %s %s", priority, fields[StackField], message))
 		return nil
 	})
-	o, err := svc.begin("immich", opUpdate)
+	o, err := svc.begin(context.Background(), "immich", opUpdate)
 	if err != nil {
 		t.Fatal(err)
 	}
 	svc.phase(o, "building %s", "abc")
 	svc.finish("immich", o, errors.New("building: boom"))
-	check, err := svc.begin("immich", opStart)
+	check, err := svc.begin(context.Background(), "immich", opStart)
 	if err != nil {
 		t.Fatal(err)
 	}

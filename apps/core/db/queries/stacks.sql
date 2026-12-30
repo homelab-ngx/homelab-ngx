@@ -137,16 +137,22 @@ RETURNING id;
 UPDATE stack_updates SET to_generation = sqlc.arg(to_generation), changes = sqlc.arg(changes)
 WHERE id = sqlc.arg(id);
 
+-- An outcome that is stored stands.
 -- name: FinishStackUpdate :exec
 UPDATE stack_updates SET finished_at = sqlc.arg(now), result = sqlc.arg(result),
     reason = sqlc.arg(reason), log = sqlc.arg(log)
-WHERE id = sqlc.arg(id);
+WHERE id = sqlc.arg(id) AND result = 'running';
 
 -- Attempts a daemon restart cut off; the next daemon cannot know their end.
+-- One that a running job made is left out: it ends with the job.
 -- name: InterruptStackUpdates :exec
 UPDATE stack_updates SET finished_at = sqlc.arg(now), result = 'interrupted',
     reason = 'the daemon restarted during it'
-WHERE result = 'running';
+WHERE result = 'running' AND NOT EXISTS (
+    SELECT 1 FROM jobs
+    WHERE jobs.state = 'running' AND jobs.feature_record_kind = 'stack_update'
+        AND jobs.feature_record_id = CAST(stack_updates.id AS TEXT)
+);
 
 -- name: ListStackUpdates :many
 SELECT id, stack, kind, rev, from_generation, to_generation, started_at, finished_at, result, reason, changes

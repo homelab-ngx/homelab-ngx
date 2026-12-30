@@ -304,7 +304,7 @@ func (s *Service) bootJobSetReady(name string, attemptID int64) {
 		}
 		it.FinishedAt = &now
 		if attemptID != 0 {
-			it.FeatureRecordKind = "stack_update"
+			it.FeatureRecordKind = attemptRecord
 			it.FeatureRecordID = strconv.FormatInt(attemptID, 10)
 		}
 		return true
@@ -325,7 +325,7 @@ func (s *Service) bootJobSetFailed(name, code, msg string, attemptID int64) {
 		}
 		it.FinishedAt = &now
 		if attemptID != 0 {
-			it.FeatureRecordKind = "stack_update"
+			it.FeatureRecordKind = attemptRecord
 			it.FeatureRecordID = strconv.FormatInt(attemptID, 10)
 		}
 		return true

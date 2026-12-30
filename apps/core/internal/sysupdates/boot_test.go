@@ -152,7 +152,7 @@ func TestAutoInstall(t *testing.T) {
 	now = time.Date(2026, 11, 20, 3, 40, 0, 0, time.Local)
 	m.autoInstall(ctx)
 	m.autoInstall(ctx)
-	calls := f.CallsMatching("systemd-run")
+	calls := waitStarts(t, f, 1)
 	if len(calls) != 1 {
 		t.Fatalf("%d starts, want one", len(calls))
 	}

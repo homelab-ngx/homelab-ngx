@@ -3,6 +3,7 @@ package stacks
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -144,7 +145,7 @@ func TestJobsInstallUpdateRollbackAndRoutineExcluded(t *testing.T) {
 	if updateJob.Links.FeatureRecordKind != "stack_update" || updateJob.Links.FeatureRecordID == "" {
 		t.Errorf("update job missing stack_update link: %+v", updateJob.Links)
 	}
-	if v := svc.operationView("immich"); v == nil || v.Nix == nil || v.Nix.Client != "iets" || len(v.Nix.Fallbacks) != 0 {
+	if v := svc.operationView(ctx, "immich"); v == nil || v.Nix == nil || v.Nix.Client != "iets" || len(v.Nix.Fallbacks) != 0 {
 		t.Errorf("update operation does not name its Nix client: %+v", v)
 	}
 
@@ -372,6 +373,9 @@ func TestJobsSafeCancelAndCommitBoundary(t *testing.T) {
 	if canceled.State != jobs.StateCanceled {
 		t.Fatalf("canceled job state = %s, want canceled", canceled.State)
 	}
+	if a := attempts(t, svc)[0]; a.Result != "failed" || a.Reason != canceled.Error.Message || a.FinishedAt == nil {
+		t.Errorf("attempt of the canceled job = %+v", a)
+	}
 	row, err := svc.row(ctx, "immich")
 	if err != nil {
 		t.Fatal(err)
@@ -584,6 +588,9 @@ func TestJobsDaemonRestartAndRebootRecovery(t *testing.T) {
 		if got.State != jobs.StateInterrupted {
 			t.Fatalf("after restart mid-build state = %s, want interrupted", got.State)
 		}
+		if a := attempts(t, svc)[0]; a.Result != "interrupted" || a.Reason != got.Error.Message || a.FinishedAt == nil {
+			t.Errorf("attempt = %+v, job error %+v", a, got.Error)
+		}
 	})
 
 	t.Run("daemon restart mid-activation finishes with StartWanted", func(t *testing.T) {
@@ -712,6 +719,9 @@ func TestJobsDaemonRestartAndRebootRecovery(t *testing.T) {
 		if got.State != jobs.StateInterrupted {
 			t.Fatalf("after reboot state = %s, want interrupted", got.State)
 		}
+		if a := attempts(t, svc)[0]; a.Result != "interrupted" || a.Reason != got.Error.Message || a.FinishedAt == nil {
+			t.Errorf("attempt = %+v, job error %+v", a, got.Error)
+		}
 	})
 }
 
@@ -742,5 +752,143 @@ func TestJobsDisconnectKeepsAcceptedWorkRunning(t *testing.T) {
 	got := waitForJobTerminal(t, j, list[0].ID)
 	if got.State != jobs.StateCompleted {
 		t.Fatalf("job after caller disconnect = %+v, want completed", got)
+	}
+}
+
+// The job is the record of an update: while its end cannot be stored, the
+// stack's operation and the update history have no end either, and all three
+// get the same one.
+func TestAnUpdateEndsWithItsJob(t *testing.T) {
+	t.Parallel()
+	svc, fs, _ := newRuntime(t)
+	ctx := context.Background()
+	finished(t, svc, svc.Start)
+
+	db := rawDB(t, svc)
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER no_end BEFORE UPDATE OF result ON stack_updates
+		BEGIN SELECT RAISE(ABORT, 'no end'); END`); err != nil {
+		t.Fatal(err)
+	}
+	release(t, svc, fs, "bbbbbbb2", immichManifest)
+	if _, err := svc.Update(ctx, "immich"); err != nil {
+		t.Fatal(err)
+	}
+	for {
+		svc.mu.Lock()
+		o := svc.ops["immich"]
+		done := o.kind == opUpdate && !o.finished.IsZero()
+		svc.mu.Unlock()
+		if done {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	// Long enough for the queue to try.
+	time.Sleep(50 * time.Millisecond)
+	v := svc.operationView(ctx, "immich")
+	j, err := svc.jobs.Get(ctx, *v.JobId)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := attempts(t, svc)[0]; v.FinishedAt != nil || j.State != jobs.StateRunning || a.Result != "running" || a.FinishedAt != nil {
+		t.Errorf("before the end is stored: operation = %+v, job = %s, attempt = %+v", v, j.State, a)
+	}
+
+	if _, err := db.ExecContext(ctx, `DROP TRIGGER no_end`); err != nil {
+		t.Fatal(err)
+	}
+	j = waitForJobTerminal(t, svc.jobs, j.ID)
+	v = svc.operationView(ctx, "immich")
+	a := attempts(t, svc)[0]
+	if j.State != jobs.StateCompleted || a.Result != "healthy" || v.Error != "" {
+		t.Errorf("job = %+v, attempt = %+v, operation = %+v", j, a, v)
+	}
+	if v.FinishedAt == nil || !v.FinishedAt.Equal(*j.FinishedAt) || a.FinishedAt == nil || !a.FinishedAt.Equal(*j.FinishedAt) || !v.StartedAt.Equal(*j.StartedAt) {
+		t.Errorf("job ended %v, attempt %v, operation %v", j.FinishedAt, a.FinishedAt, v.FinishedAt)
+	}
+}
+
+// Removing old generations after an update can take minutes. The outcome is
+// stored before that, so a daemon that stops meanwhile does not lose it. The
+// stack is not free, and its operation not over, until the removal is done.
+func TestAnUpdatesOutcomeIsStoredBeforeOldGenerationsGo(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newRuntime(t)
+	svc.healthTimeout = 0
+	finished(t, svc, svc.Start)
+
+	removing, remove := make(chan struct{}), make(chan struct{})
+	cr := &ctxRunner{base: h}
+	svc.r, svc.host.Runner = cr, cr
+	var once sync.Once
+	cr.setHook(func(_ context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
+		if c.Name == "nix-env" && slices.Contains(c.Args, "--delete-generations") {
+			once.Do(func() { close(removing) })
+			<-remove
+		}
+		return false, cmdrunner.Result{}, nil
+	})
+	h.unhealthy["/nix/store/bbbbbbb2-system"] = true
+	release(t, svc, fs, "bbbbbbb2", strings.Replace(immichManifest, `"port": 2283, "max_body": "50GB"`, `"port": 3001`, 1))
+	s, err := svc.Update(context.Background(), "immich")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-removing
+	j := updateJob(t, svc)
+	a, err := svc.UpdateAttempt(context.Background(), attempts(t, svc)[0].Id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if j.State != jobs.StateRolledBack || a.Result != "rolled_back" || a.Reason != j.Error.Message || !strings.Contains(a.Log, "error: ") {
+		t.Errorf("job = %+v, attempt = %+v", j, a)
+	}
+	if s, err = svc.Get(context.Background(), "immich"); err != nil || s.Operation.FinishedAt != nil || s.Operation.Error != "" {
+		t.Errorf("operation = %+v, %v, want it unfinished", s.Operation, err)
+	}
+	// Whoever waited for the job may stop the stack: that waits its turn.
+	stopped := make(chan error, 1)
+	go func() {
+		_, err := svc.Stop(context.Background(), "immich")
+		stopped <- err
+	}()
+	select {
+	case err := <-stopped:
+		t.Errorf("the stop did not wait: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(remove)
+	if err := <-stopped; err != nil {
+		t.Errorf("stop after the job = %v", err)
+	}
+	if s = waitIdle(t, svc, "immich"); s.Operation.Kind != "stop" || s.Running {
+		t.Errorf("running = %v, operation = %+v", s.Running, s.Operation)
+	}
+}
+
+// A daemon from before the job and the attempt ended together can have ended
+// only the attempt.
+func TestAJobTakesTheOutcomeAnOlderDaemonStored(t *testing.T) {
+	t.Parallel()
+	svc, _ := newService(t)
+	ctx := context.Background()
+	for _, c := range []struct {
+		result string
+		state  jobs.JobState
+	}{
+		{"healthy", jobs.StateCompleted}, {"rolled_back", jobs.StateRolledBack},
+		{"build_failed", jobs.StateFailed}, {"failed", jobs.StateFailed}, {"running", jobs.StateInterrupted},
+	} {
+		id, err := svc.st.Queries().InsertStackUpdate(ctx, store.InsertStackUpdateParams{Stack: "immich", Kind: opUpdate, Now: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := svc.st.Queries().FinishStackUpdate(ctx, store.FinishStackUpdateParams{ID: id, Now: 2, Result: c.result, Reason: "why"}); err != nil {
+			t.Fatal(err)
+		}
+		d := svc.reconcileStackJob(ctx, jobs.Job{Links: jobs.JobLinks{FeatureRecordKind: attemptRecord, FeatureRecordID: strconv.FormatInt(id, 10)}}, "immich", false)
+		if d.Action != jobs.ReconcileActionFinish || d.Result.State != c.state {
+			t.Errorf("%s: %+v", c.result, d)
+		}
 	}
 }

@@ -87,6 +87,7 @@ func (s *Service) hold(ctx context.Context, name string) (release func(), err er
 		case <-time.After(s.healthEvery):
 		}
 	}
+	s.waitCleanup(ctx, name)
 	_, release, err = s.beginCheck(name)
 	return release, err
 }

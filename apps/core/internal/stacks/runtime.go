@@ -80,7 +80,14 @@ type operation struct {
 	// the operator would miss.
 	check bool
 	// jobID is the durable Jobs ID tracking this operation, or 0 for non-job ops.
-	jobID        int64
+	jobID int64
+	// ownJob: the job is this operation alone, not a group of stacks. The job
+	// is then the record of when it ran and how it ended; ended is the job
+	// once it is over.
+	ownJob bool
+	// cleanup: the job is ending; what is left does not change the stack.
+	cleanup      bool
+	ended        *jobs.Job
 	onAttempt    func(int64)
 	beforeCommit func(context.Context) error
 	onProgress   func(steps []StackStep, step StackStep, build *StackBuildProgress, force bool)
@@ -101,10 +108,33 @@ func (s *Service) beginLocked(name, kind string, check bool) (*operation, error)
 }
 
 // begin registers an operation on the stack, or refuses when one is running.
-func (s *Service) begin(name, kind string) (*operation, error) {
+func (s *Service) begin(ctx context.Context, name, kind string) (*operation, error) {
+	s.waitCleanup(ctx, name)
+	return s.beginNow(name, kind)
+}
+
+// beginNow is begin for a caller that goes on with other stacks: it refuses
+// during a cleanup too.
+func (s *Service) beginNow(name, kind string) (*operation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.beginLocked(name, kind, false)
+}
+
+// waitCleanup waits while the stack's last operation has ended its job and only
+// removes old generations: to whoever followed the job, the stack is free.
+func (s *Service) waitCleanup(ctx context.Context, name string) {
+	s.mu.Lock()
+	o := s.ops[name]
+	wait := o != nil && o.cleanup && o.finished.IsZero()
+	s.mu.Unlock()
+	if !wait {
+		return
+	}
+	select {
+	case <-o.done:
+	case <-ctx.Done():
+	}
 }
 
 // beginCheck takes the stack's operation slot for a short check or lock and
@@ -235,7 +265,7 @@ func (s *Service) event(stack string, priority int, format string, a ...any) {
 }
 
 func (s *Service) finish(name string, o *operation, err error) {
-	if err != nil {
+	if err != nil && !o.ownJob {
 		s.logf(o, "error: %v", err)
 	}
 	s.mu.Lock()
@@ -276,13 +306,34 @@ func (s *Service) finish(name string, o *operation, err error) {
 	}
 }
 
-func (s *Service) operationView(name string) *StackOperation {
+// operationView is the stack's running or last operation. One with a job of
+// its own takes its times and its error from the job, so it ends with the
+// outcome the job and the update history have. It is over once the job has
+// ended and the stack is free for the next one.
+func (s *Service) operationView(ctx context.Context, name string) *StackOperation {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	o := s.ops[name]
 	if o == nil {
+		s.mu.Unlock()
 		return nil
 	}
+	var job *jobs.Job
+	if o.ownJob {
+		if job = o.ended; job == nil {
+			id := o.jobID
+			s.mu.Unlock()
+			j, err := s.jobs.Get(ctx, id)
+			if !errors.Is(err, jobs.ErrNotFound) {
+				// A job that cannot be read is not known to be over.
+				job = &j
+			}
+			s.mu.Lock()
+			if job != nil && job.State.IsTerminal() {
+				o.ended = job
+			}
+		}
+	}
+	defer s.mu.Unlock()
 	v := &StackOperation{Kind: StackOperationKind(o.kind), Phase: o.phase, StartedAt: o.started, Error: o.err, Step: o.step, Steps: slices.Clone(o.steps)}
 	if o.jobID != 0 {
 		id := o.jobID
@@ -296,6 +347,15 @@ func (s *Service) operationView(name string) *StackOperation {
 		v.FinishedAt = &t
 	} else if o.nix != nil {
 		v.Build = o.nix.view()
+	}
+	if job != nil {
+		v.FinishedAt, v.Error = nil, ""
+		if job.State.IsTerminal() && !o.finished.IsZero() {
+			v.FinishedAt = job.FinishedAt
+			if job.Error != nil {
+				v.Error = job.Error.Message
+			}
+		}
 	}
 	return v
 }
@@ -312,7 +372,7 @@ func (s *Service) launch(ctx context.Context, name, kind string, check func(stor
 			return Stack{}, err
 		}
 	}
-	o, err := s.begin(name, kind)
+	o, err := s.begin(ctx, name, kind)
 	if err != nil {
 		return Stack{}, err
 	}
@@ -412,6 +472,7 @@ func (s *Service) Stop(ctx context.Context, name string) (Stack, error) {
 		return Stack{}, err
 	}
 	for {
+		s.waitCleanup(ctx, name)
 		s.mu.Lock()
 		if s.goingDown {
 			s.mu.Unlock()
@@ -640,7 +701,7 @@ func (s *Service) StartWanted(ctx context.Context) {
 			s.event(r.Name, journal.Warning, "not resuming %s: storage is %s", r.OpKind, loc.Status)
 			continue
 		}
-		if o, err := s.begin(r.Name, r.OpKind); err == nil {
+		if o, err := s.begin(ctx, r.Name, r.OpKind); err == nil {
 			s.mu.Lock()
 			o.resumed = true
 			o.resumedStep = r.OpStep
@@ -719,7 +780,7 @@ func (s *Service) StartWanted(ctx context.Context) {
 			s.bootJobSetFailed(r.Name, "storage_missing", "State directory is missing.", 0)
 			continue
 		}
-		o, err := s.begin(r.Name, opStart)
+		o, err := s.beginNow(r.Name, opStart)
 		if err != nil {
 			// The operator got to the stack first, with an update of a stack
 			// not yet started. That update only builds; start the stack
@@ -779,7 +840,7 @@ func (s *Service) startOnceIdle(ctx context.Context, name string) {
 		s.bootJobMaybeFinish()
 		return
 	}
-	o, err := s.begin(name, opStart)
+	o, err := s.begin(ctx, name, opStart)
 	if err != nil {
 		return
 	}

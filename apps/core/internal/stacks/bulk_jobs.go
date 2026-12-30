@@ -322,14 +322,14 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 			if id == 0 {
 				return
 			}
-			items[i].FeatureRecordKind = "stack_update"
+			items[i].FeatureRecordKind = attemptRecord
 			items[i].FeatureRecordID = strconv.FormatInt(id, 10)
 			_ = rc.UpsertItems(context.Background(), []jobs.ItemSpec{items[i]})
 		})
 
 		doneAt := s.now()
 		if attemptID != 0 {
-			items[i].FeatureRecordKind = "stack_update"
+			items[i].FeatureRecordKind = attemptRecord
 			items[i].FeatureRecordID = strconv.FormatInt(attemptID, 10)
 		}
 
@@ -560,7 +560,7 @@ func (s *Service) reconcileBulkStackJob(ctx context.Context, job jobs.Job, reboo
 		}
 		changed := false
 		if !isTerminalItemState(it.State) {
-			if it.State == jobs.ItemRunning && it.FeatureRecordKind == "stack_update" && it.FeatureRecordID != "" {
+			if it.State == jobs.ItemRunning && it.FeatureRecordKind == attemptRecord && it.FeatureRecordID != "" {
 				if id, err := strconv.ParseInt(it.FeatureRecordID, 10, 64); err == nil && id > 0 {
 					if rec, err := s.st.Queries().GetStackUpdate(ctx, id); err == nil {
 						switch rec.Result {

@@ -444,10 +444,10 @@ func TestOneOperationPerStackAtATime(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for svc.operationView("immich") == nil {
+	for svc.operationView(ctx, "immich") == nil {
 		time.Sleep(time.Millisecond)
 	}
-	if o := svc.operationView("immich"); o.Kind != "start" || o.FinishedAt != nil {
+	if o := svc.operationView(ctx, "immich"); o.Kind != "start" || o.FinishedAt != nil {
 		t.Errorf("operation = %+v", o)
 	}
 	_, err = svc.Stop(ctx, "immich")
@@ -487,6 +487,9 @@ func TestUpdateRollsBackAnUnhealthyGeneration(t *testing.T) {
 	svc, fs, h := newRuntime(t)
 	svc.healthTimeout = 0
 	finished(t, svc, svc.Start)
+	h.mu.Lock()
+	h.sent = nil
+	h.mu.Unlock()
 
 	h.unhealthy["/nix/store/bbbbbbb2-system"] = true
 	release(t, svc, fs, "bbbbbbb2", strings.Replace(immichManifest, `"port": 2283, "max_body": "50GB"`, `"port": 3001`, 1))
@@ -507,6 +510,9 @@ func TestUpdateRollsBackAnUnhealthyGeneration(t *testing.T) {
 	}
 	if j := updateJob(t, svc); j.State != jobs.StateRolledBack {
 		t.Errorf("job = %+v", j)
+	}
+	if len(h.sent) != 1 || h.sent[0].Title != "Stack immich: update rolled back" || h.sent[0].Severity != notifications.Alert {
+		t.Errorf("notifications = %+v", h.sent)
 	}
 	// The host route stays in place after rollback.
 	if route, _ := os.ReadFile(domainRouteFile(svc)); !strings.Contains(string(route), "reverse_proxy 10.99.0.2:2283") {
@@ -1056,6 +1062,9 @@ func TestDaemonRestartRollsBackAnUpdateThatWasNeverHealthy(t *testing.T) {
 		t.Fatalf("stored operation = %q", got)
 	}
 
+	h.mu.Lock()
+	h.sent = nil
+	h.mu.Unlock()
 	next := restarted(t, svc, h)
 	next.StartWanted(context.Background())
 	s, err := next.Get(context.Background(), "immich")
@@ -1069,8 +1078,14 @@ func TestDaemonRestartRollsBackAnUpdateThatWasNeverHealthy(t *testing.T) {
 	if s.Operation == nil || s.Operation.Kind != "update" || !strings.Contains(s.Operation.Error, "rolled back to generation 1") {
 		t.Errorf("operation = %+v", s.Operation)
 	}
+	if len(h.sent) != 1 || h.sent[0].Title != "Stack immich: update rolled back" {
+		t.Errorf("notifications = %+v", h.sent)
+	}
 	if j := updateJob(t, next); j.State != jobs.StateRolledBack {
 		t.Errorf("job = %+v", j)
+	}
+	if a := attempts(t, next)[0]; a.Result != "rolled_back" || !strings.Contains(a.Reason, "rolled back to generation 1") || a.FinishedAt == nil {
+		t.Errorf("attempt = %+v", a)
 	}
 	if got := storedOp(t, next); got != "/" {
 		t.Errorf("stored operation after the restart = %q", got)
@@ -1095,8 +1110,14 @@ func TestDaemonRestartKeepsAnUpdateThatIsHealthy(t *testing.T) {
 	if j := updateJob(t, next); j.State != jobs.StateCompleted {
 		t.Errorf("job = %+v", j)
 	}
+	if a := attempts(t, next)[0]; a.Result != "healthy" || a.Reason != "" || a.FinishedAt == nil {
+		t.Errorf("attempt = %+v", a)
+	}
 	if got := storedOp(t, next); got != "/" {
 		t.Errorf("stored operation after the restart = %q", got)
+	}
+	if len(h.sent) != 0 {
+		t.Errorf("notifications = %+v", h.sent)
 	}
 }
 
@@ -1129,6 +1150,9 @@ func TestDaemonRestartAbandonsAnUpdateThatWasStillBuilding(t *testing.T) {
 	}
 	if got := storedOp(t, next); got != "/" {
 		t.Errorf("stored operation after the restart = %q", got)
+	}
+	if len(h.sent) != 0 {
+		t.Errorf("notifications = %+v", h.sent)
 	}
 }
 
@@ -1336,11 +1360,11 @@ func TestStopCancelsStartWaitingForHealth(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if v := svc.operationView("immich"); v != nil && v.Phase == "waiting for it to be healthy" {
+		if v := svc.operationView(ctx, "immich"); v != nil && v.Phase == "waiting for it to be healthy" {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("start did not reach health wait; view = %+v", svc.operationView("immich"))
+			t.Fatalf("start did not reach health wait; view = %+v", svc.operationView(ctx, "immich"))
 		}
 		time.Sleep(time.Millisecond)
 	}
@@ -1388,11 +1412,11 @@ func TestRestartRebootsContainerAndStopCancelsRestartWait(t *testing.T) {
 	}
 	deadline := time.Now().Add(5 * time.Second)
 	for {
-		if v := svc.operationView("immich"); v != nil && v.Phase == "waiting for it to be healthy" {
+		if v := svc.operationView(ctx, "immich"); v != nil && v.Phase == "waiting for it to be healthy" {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("restart did not reach health wait; view = %+v", svc.operationView("immich"))
+			t.Fatalf("restart did not reach health wait; view = %+v", svc.operationView(ctx, "immich"))
 		}
 		time.Sleep(time.Millisecond)
 	}

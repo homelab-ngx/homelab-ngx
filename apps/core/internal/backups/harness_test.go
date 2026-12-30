@@ -19,7 +19,6 @@ import (
 	"filippo.io/age"
 
 	"homelab-ngx.com/core/backup-runner/runfile"
-	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/jobs/jobstest"
 
 	"homelab-ngx.com/core/internal/cmdrunner"
@@ -727,17 +726,17 @@ func (h *harness) wait() {
 	h.t.Helper()
 	deadline := time.Now().Add(30 * time.Second)
 	for {
-		l, err := h.svc.jobs.List(context.Background(), jobs.ListOptions{Filter: jobs.FilterActive, Limit: 10})
+		active, err := h.q.ListActiveJobs(context.Background())
 		if err != nil {
 			h.t.Fatal(err)
 		}
-		if len(l.Jobs) == 0 {
+		if len(active) == 0 {
 			break
 		}
 		if time.Now().After(deadline) {
-			h.t.Fatalf("jobs did not finish: %+v", l.Jobs)
+			h.t.Fatalf("jobs did not finish: %+v", active)
 		}
-		time.Sleep(time.Millisecond)
+		time.Sleep(5 * time.Millisecond)
 	}
 	h.svc.Wait()
 }

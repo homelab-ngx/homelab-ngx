@@ -389,7 +389,7 @@ func (s *Service) StartAndWait(ctx context.Context, name string) error {
 	if err := s.startCheck(ctx, name)(r); err != nil {
 		return err
 	}
-	o, err := s.begin(name, opStart)
+	o, err := s.begin(ctx, name, opStart)
 	if err != nil {
 		return err
 	}

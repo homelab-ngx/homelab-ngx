@@ -64,6 +64,7 @@ type RunResult struct {
 	ProblemKey  *string
 	// Secrets lists known secret values to scrub from Error before persistence.
 	Secrets []string
+	Record  RecordFunc
 }
 
 // ReconcileAction tells the queue how to handle a job that was running when the
@@ -206,6 +207,17 @@ func (rc *RunContext) BindFeatureRecord(ctx context.Context, kind, id string) er
 // secrets from item labels, wait details, and error messages.
 func (rc *RunContext) UpsertItems(ctx context.Context, items []ItemSpec) error {
 	return rc.UpdateProgress(ctx, ProgressUpdate{Items: items})
+}
+
+// Finish ends the job before its handler returns, for a handler with cleanup
+// left that must not decide how the job ended. The job keeps its locks until
+// the handler returns. The handler returns res too: it has no effect once the
+// job has ended, and is the next try when this one could not be stored. During
+// a daemon shutdown the job stays running, as at the end of a handler.
+func (rc *RunContext) Finish(res RunResult) {
+	if !rc.svc.finishAfterRun(rc.jobID, rc.ar, res, rc.secrets) {
+		rc.svc.scheduleRetry()
+	}
 }
 
 // CancelRequested reports whether an explicit cancellation was requested for
@@ -846,6 +858,7 @@ func (s *Service) reconcileRunningRow(ctx context.Context, row store.Job) error 
 			Error:       jerr,
 			Links:       decision.Result.Links,
 			ProblemKey:  decision.Result.ProblemKey,
+			Record:      decision.Result.Record,
 		})
 
 	case ReconcileActionRequeue:
@@ -928,6 +941,7 @@ func (s *Service) persistFinishAttempt(ctx context.Context, id int64, req Finish
 			State:       req.State,
 			OutcomeCode: req.OutcomeCode,
 			Error:       req.Error,
+			Record:      req.Record,
 		}
 		if !fallback.State.IsTerminal() {
 			fallback.State = StateUnknown
@@ -1111,6 +1125,18 @@ func (s *Service) dispatchPass(ctx context.Context) {
 	for id := range s.pendingReconcile {
 		pendingReconcileIDs[id] = true
 	}
+	// Runs whose job has ended while the handler still cleans up
+	// (RunContext.Finish). The rows no longer have them as active.
+	activeRows := make(map[int64]bool, len(rows))
+	for _, row := range rows {
+		activeRows[row.ID] = !pendingFinishIDs[row.ID]
+	}
+	var endedRuns []lockClaim
+	for id, ar := range s.activeRuns {
+		if !activeRows[id] {
+			endedRuns = append(endedRuns, lockClaim{jobID: id, label: ar.label})
+		}
+	}
 	// Derive automatic scheduled-work holds from active WaitForJobs jobs so
 	// holds survive restarts and release automatically on cancel or finish.
 	waitForJobsRows := make(map[int64]*JobWait)
@@ -1279,8 +1305,11 @@ func (s *Service) dispatchPass(ctx context.Context) {
 		// deferred power actions). Never wait on self, held scheduled jobs, or
 		// later WaitForJobs jobs.
 		if waitForJobsRows[row.ID] != nil {
-			var firstBlocker store.Job
-			blockerCount := 0
+			var firstBlocker lockClaim
+			blockerCount := len(endedRuns)
+			if blockerCount > 0 {
+				firstBlocker = endedRuns[0]
+			}
 			for _, other := range rows {
 				if other.ID == row.ID || pendingFinishIDs[other.ID] {
 					continue
@@ -1288,7 +1317,7 @@ func (s *Service) dispatchPass(ctx context.Context) {
 				switch JobState(other.State) {
 				case StateRunning:
 					if blockerCount == 0 {
-						firstBlocker = other
+						firstBlocker = lockClaim{jobID: other.ID, label: jobLabel(other)}
 					}
 					blockerCount++
 				case StateQueued:
@@ -1299,17 +1328,17 @@ func (s *Service) dispatchPass(ctx context.Context) {
 						continue
 					}
 					if blockerCount == 0 {
-						firstBlocker = other
+						firstBlocker = lockClaim{jobID: other.ID, label: jobLabel(other)}
 					}
 					blockerCount++
 				}
 			}
 			if blockerCount > 0 {
-				detail := fmt.Sprintf("Waiting for %s to finish.", jobLabel(firstBlocker))
+				detail := fmt.Sprintf("Waiting for %s to finish.", firstBlocker.label)
 				if blockerCount > 1 {
 					detail = fmt.Sprintf("Waiting for %d active jobs to finish.", blockerCount)
 				}
-				bid := firstBlocker.ID
+				bid := firstBlocker.jobID
 				queueWait(row, &JobWait{
 					Code:          "jobs_running",
 					Detail:        detail,
@@ -1735,6 +1764,7 @@ func (s *Service) finishAfterRun(id int64, ar *activeRun, res RunResult, secrets
 		Error:       jerr,
 		Links:       res.Links,
 		ProblemKey:  res.ProblemKey,
+		Record:      res.Record,
 	}
 	if err := s.finishOrQueue(context.Background(), id, req); err != nil {
 		s.recordPersistFailure("finish_job", id, err)

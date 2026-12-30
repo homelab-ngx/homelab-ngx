@@ -98,7 +98,7 @@ func (q *Queries) DeleteStackUpdates(ctx context.Context, stack string) error {
 const finishStackUpdate = `-- name: FinishStackUpdate :exec
 UPDATE stack_updates SET finished_at = ?1, result = ?2,
     reason = ?3, log = ?4
-WHERE id = ?5
+WHERE id = ?5 AND result = 'running'
 `
 
 type FinishStackUpdateParams struct {
@@ -109,6 +109,7 @@ type FinishStackUpdateParams struct {
 	ID     int64
 }
 
+// An outcome that is stored stands.
 func (q *Queries) FinishStackUpdate(ctx context.Context, arg FinishStackUpdateParams) error {
 	_, err := q.db.ExecContext(ctx, finishStackUpdate,
 		arg.Now,
@@ -284,10 +285,15 @@ func (q *Queries) InsertStackUpdate(ctx context.Context, arg InsertStackUpdatePa
 const interruptStackUpdates = `-- name: InterruptStackUpdates :exec
 UPDATE stack_updates SET finished_at = ?1, result = 'interrupted',
     reason = 'the daemon restarted during it'
-WHERE result = 'running'
+WHERE result = 'running' AND NOT EXISTS (
+    SELECT 1 FROM jobs
+    WHERE jobs.state = 'running' AND jobs.feature_record_kind = 'stack_update'
+        AND jobs.feature_record_id = CAST(stack_updates.id AS TEXT)
+)
 `
 
 // Attempts a daemon restart cut off; the next daemon cannot know their end.
+// One that a running job made is left out: it ends with the job.
 func (q *Queries) InterruptStackUpdates(ctx context.Context, now int64) error {
 	_, err := q.db.ExecContext(ctx, interruptStackUpdates, now)
 	return err

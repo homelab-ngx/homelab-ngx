@@ -161,6 +161,8 @@ func (s *Service) enqueueStackJob(ctx context.Context, action, name string, to i
 	if s.hostStopping() {
 		return Stack{}, jobs.Job{}, shuttingDown()
 	}
+	// The answer has the new operation, not the one that still cleans up.
+	s.waitCleanup(ctx, name)
 	r, err := s.row(ctx, name)
 	if err != nil {
 		return Stack{}, jobs.Job{}, err
@@ -257,7 +259,7 @@ func (s *Service) hasJobOp(name string, jobID int64) bool {
 // monitor health check or previous non-job operation is finishing.
 func (s *Service) acquireOpForJob(ctx context.Context, name, kind string) (*operation, error) {
 	for {
-		o, err := s.begin(name, kind)
+		o, err := s.begin(ctx, name, kind)
 		if err == nil {
 			return o, nil
 		}
@@ -328,9 +330,12 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 	}
 
 	s.mu.Lock()
-	o.jobID = rc.Job.ID
+	o.jobID, o.ownJob = rc.Job.ID, true
+	if rc.Job.StartedAt != nil {
+		o.started = *rc.Job.StartedAt
+	}
 	o.onAttempt = func(attemptID int64) {
-		_ = rc.BindFeatureRecord(context.Background(), "stack_update", strconv.FormatInt(attemptID, 10))
+		_ = rc.BindFeatureRecord(context.Background(), attemptRecord, strconv.FormatInt(attemptID, 10))
 	}
 	o.beforeCommit = func(cctx context.Context) error {
 		return rc.SetCancellable(context.Background(), false)
@@ -348,223 +353,131 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 		runErr = s.rollback(ctx, o, name, to)
 	}
 
-	// On daemon shutdown, leave the stack_updates row running and op_kind in
-	// place so StartWanted and Jobs reconcile on the next startup.
+	// On daemon shutdown, leave the job, its attempt and op_kind as they are,
+	// for StartWanted and reconcileStackJob on the next startup.
 	if ctx.Err() != nil && !rc.CancelRequested() {
 		s.finish(name, o, runErr)
 		return jobs.RunResult{}
 	}
-
+	// The outcome is stored before finish removes old generations, which can
+	// take minutes: a daemon that stops meanwhile must not make a finished
+	// update an interrupted one.
+	res := s.stackJobResult(ctx, name, o, runErr)
+	s.mu.Lock()
+	o.cleanup = true
+	s.mu.Unlock()
+	rc.Finish(res)
 	s.finish(name, o, runErr)
+	return res
+}
 
+// stackJobResult is how a job ends whose operation o ended with runErr.
+func (s *Service) stackJobResult(ctx context.Context, name string, o *operation, runErr error) jobs.RunResult {
+	if runErr != nil {
+		s.logf(o, "error: %v", runErr)
+	}
 	s.mu.Lock()
 	resKind := o.result
 	attemptID := o.attempt
+	attemptLog := o.log.String()
 	finalStep := string(o.step)
 	finalSteps := slices.Clone(o.steps)
 	s.mu.Unlock()
 
-	links := &jobs.JobLinks{
-		FeaturePath: "/stacks/" + name,
-		LogUnit:     EventLogID(name),
+	res := jobs.RunResult{
+		Links:  &jobs.JobLinks{FeaturePath: "/stacks/" + name, LogUnit: EventLogID(name)},
+		Record: recordAttempt(attemptID, attemptLog),
 	}
 	if attemptID != 0 {
-		links.FeatureRecordKind = "stack_update"
-		links.FeatureRecordID = strconv.FormatInt(attemptID, 10)
+		res.Links.FeatureRecordKind = attemptRecord
+		res.Links.FeatureRecordID = strconv.FormatInt(attemptID, 10)
 	}
-
-	var finalProg *jobs.JobProgress
 	if len(finalSteps) > 0 {
 		t := int64(len(finalSteps))
-		cur := int64(len(finalSteps))
+		cur := t
 		if runErr != nil {
 			if idx := slices.Index(finalSteps, StackStep(finalStep)); idx >= 0 {
 				cur = int64(idx + 1)
 			}
 		}
-		finalProg = &jobs.JobProgress{Kind: jobs.ProgressSteps, Current: cur, Total: &t}
+		res.Progress = &jobs.JobProgress{Kind: jobs.ProgressSteps, Current: cur, Total: &t}
 	}
-
-	var stepPtr *string
 	if finalStep != "" {
-		stepPtr = &finalStep
+		res.Step = &finalStep
 	}
 
-	if runErr == nil {
-		return jobs.RunResult{
-			State:       jobs.StateCompleted,
-			OutcomeCode: resultHealthy,
-			Step:        stepPtr,
-			Progress:    finalProg,
-			Links:       links,
+	end := func(state jobs.JobState, code, msg string) jobs.RunResult {
+		res.State, res.OutcomeCode = state, code
+		if msg != "" {
+			res.ErrorCode, res.Error = code, msg
 		}
+		return res
 	}
-	if errors.Is(runErr, jobs.ErrCancelRequested) || (ctx.Err() != nil && resKind != resultRolledBack) {
-		return jobs.RunResult{
-			State:       jobs.StateCanceled,
-			OutcomeCode: "canceled",
-			Step:        stepPtr,
-			Progress:    finalProg,
-			ErrorCode:   "canceled",
-			Error:       "Canceled before switching generation.",
-			Links:       links,
-		}
-	}
-	if resKind == resultRolledBack {
-		return jobs.RunResult{
-			State:       jobs.StateRolledBack,
-			OutcomeCode: resultRolledBack,
-			Step:        stepPtr,
-			Progress:    finalProg,
-			ErrorCode:   resultRolledBack,
-			Error:       runErr.Error(),
-			Links:       links,
-		}
-	}
-	if resKind == resultBuildFailed {
-		return jobs.RunResult{
-			State:       jobs.StateFailed,
-			OutcomeCode: resultBuildFailed,
-			Step:        stepPtr,
-			Progress:    finalProg,
-			ErrorCode:   resultBuildFailed,
-			Error:       runErr.Error(),
-			Links:       links,
-		}
-	}
-	if s.hostStopping() {
-		return jobs.RunResult{
-			State:       jobs.StateInterrupted,
-			OutcomeCode: "interrupted",
-			Step:        stepPtr,
-			Progress:    finalProg,
-			ErrorCode:   "interrupted",
-			Error:       "Interrupted by host shutdown.",
-			Links:       links,
-		}
+	switch {
+	case runErr == nil:
+		return end(jobs.StateCompleted, resultHealthy, "")
+	case errors.Is(runErr, jobs.ErrCancelRequested) || (ctx.Err() != nil && resKind != resultRolledBack):
+		return end(jobs.StateCanceled, "canceled", "Canceled before switching generation.")
+	case resKind == resultRolledBack:
+		return end(jobs.StateRolledBack, resultRolledBack, runErr.Error())
+	case resKind == resultBuildFailed:
+		return end(jobs.StateFailed, resultBuildFailed, runErr.Error())
+	case s.hostStopping():
+		return end(jobs.StateInterrupted, resultInterrupted, "Interrupted by host shutdown.")
 	}
 	code, msg := stackErrorCode(runErr)
-	return jobs.RunResult{
-		State:       jobs.StateFailed,
-		OutcomeCode: code,
-		Step:        stepPtr,
-		Progress:    finalProg,
-		ErrorCode:   code,
-		Error:       msg,
-		Links:       links,
-	}
+	return end(jobs.StateFailed, code, msg)
 }
 
-// reconcileStackJob inspects the stack_updates feature record and any operation
-// StartWanted resumed during startup recovery. Never replays a build or switch.
+// reconcileStackJob ends a job that the last daemon left running. It ends the
+// way StartWanted finished its activation, or as interrupted; a build or a
+// switch is never run again. The attempt the job made ends with it. A daemon
+// from before the two ended together can have ended only the attempt: the job
+// then ends the same way.
 func (s *Service) reconcileStackJob(ctx context.Context, job jobs.Job, name string, rebooted bool) jobs.ReconcileDecision {
-	// 1. Check the linked stack_updates record if it already reached a final outcome.
-	if job.Links.FeatureRecordKind == "stack_update" && job.Links.FeatureRecordID != "" {
-		if id, err := strconv.ParseInt(job.Links.FeatureRecordID, 10, 64); err == nil && id > 0 {
-			if rec, err := s.st.Queries().GetStackUpdate(ctx, id); err == nil {
-				switch rec.Result {
-				case resultHealthy:
-					return jobs.ReconcileDecision{
-						Action: jobs.ReconcileActionFinish,
-						Result: jobs.RunResult{
-							State:       jobs.StateCompleted,
-							OutcomeCode: resultHealthy,
-						},
-					}
-				case resultRolledBack:
-					return jobs.ReconcileDecision{
-						Action: jobs.ReconcileActionFinish,
-						Result: jobs.RunResult{
-							State:       jobs.StateRolledBack,
-							OutcomeCode: resultRolledBack,
-							ErrorCode:   resultRolledBack,
-							Error:       rec.Reason,
-						},
-					}
-				case resultBuildFailed:
-					return jobs.ReconcileDecision{
-						Action: jobs.ReconcileActionFinish,
-						Result: jobs.RunResult{
-							State:       jobs.StateFailed,
-							OutcomeCode: resultBuildFailed,
-							ErrorCode:   resultBuildFailed,
-							Error:       rec.Reason,
-						},
-					}
-				case resultFailed:
-					return jobs.ReconcileDecision{
-						Action: jobs.ReconcileActionFinish,
-						Result: jobs.RunResult{
-							State:       jobs.StateFailed,
-							OutcomeCode: resultFailed,
-							ErrorCode:   resultFailed,
-							Error:       rec.Reason,
-						},
-					}
-				}
+	var attemptID int64
+	if job.Links.FeatureRecordKind == attemptRecord {
+		attemptID, _ = strconv.ParseInt(job.Links.FeatureRecordID, 10, 64)
+	}
+	end := func(state jobs.JobState, code, msg, log string) jobs.ReconcileDecision {
+		res := jobs.RunResult{State: state, OutcomeCode: code, Record: recordAttempt(attemptID, log)}
+		if msg != "" {
+			res.ErrorCode, res.Error = code, msg
+		}
+		return jobs.ReconcileDecision{Action: jobs.ReconcileActionFinish, Result: res}
+	}
+
+	if attemptID != 0 {
+		if a, err := s.st.Queries().GetStackUpdate(ctx, attemptID); err == nil {
+			switch a.Result {
+			case resultHealthy:
+				return end(jobs.StateCompleted, resultHealthy, "", "")
+			case resultRolledBack:
+				return end(jobs.StateRolledBack, resultRolledBack, a.Reason, "")
+			case resultBuildFailed, resultFailed:
+				return end(jobs.StateFailed, a.Result, a.Reason, "")
 			}
 		}
 	}
 
-	// 2. Check whether StartWanted resumed an in-flight activation for this stack.
 	s.mu.Lock()
-	o := s.ops[name]
-	var resumed bool
-	var resumedStep, resKind, errMsg string
-	var finished bool
-	if o != nil && o.resumed {
-		resumed = true
-		resumedStep = o.resumedStep
-		resKind = o.result
-		errMsg = o.err
-		finished = !o.finished.IsZero()
-	}
-	s.mu.Unlock()
-
-	if resumed && finished && resumedStep == stepActivating {
+	defer s.mu.Unlock()
+	if o := s.ops[name]; o != nil && o.resumed && !o.finished.IsZero() && o.resumedStep == stepActivating {
+		log := o.log.String()
 		switch {
-		case resKind == resultRolledBack:
-			return jobs.ReconcileDecision{
-				Action: jobs.ReconcileActionFinish,
-				Result: jobs.RunResult{
-					State:       jobs.StateRolledBack,
-					OutcomeCode: resultRolledBack,
-					ErrorCode:   resultRolledBack,
-					Error:       errMsg,
-				},
-			}
-		case errMsg != "":
-			return jobs.ReconcileDecision{
-				Action: jobs.ReconcileActionFinish,
-				Result: jobs.RunResult{
-					State:       jobs.StateFailed,
-					OutcomeCode: resultFailed,
-					ErrorCode:   resultFailed,
-					Error:       errMsg,
-				},
-			}
+		case o.result == resultRolledBack:
+			return end(jobs.StateRolledBack, resultRolledBack, o.err, log)
+		case o.err != "":
+			return end(jobs.StateFailed, resultFailed, o.err, log)
 		default:
-			return jobs.ReconcileDecision{
-				Action: jobs.ReconcileActionFinish,
-				Result: jobs.RunResult{
-					State:       jobs.StateCompleted,
-					OutcomeCode: resultHealthy,
-				},
-			}
+			return end(jobs.StateCompleted, resultHealthy, "", log)
 		}
 	}
-
-	// 3. Otherwise the operation was interrupted before activation completed
-	// (or on a host reboot). Mark interrupted and never replay automatically.
 	msg := "Interrupted by daemon restart."
 	if rebooted {
 		msg = "Interrupted by host reboot."
 	}
-	return jobs.ReconcileDecision{
-		Action:    jobs.ReconcileActionInterrupt,
-		ErrorCode: "interrupted",
-		Error:     msg,
-	}
+	return end(jobs.StateInterrupted, resultInterrupted, msg, "")
 }
 
 func (s *Service) waitJobDone(ctx context.Context, id int64) {

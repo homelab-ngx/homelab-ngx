@@ -94,7 +94,7 @@ func (s *Service) PrepareInstalledRestore(ctx context.Context, spec stackbackup.
 	if err != nil {
 		return nil, err
 	}
-	o, err := s.begin(spec.Name, opRestore)
+	o, err := s.begin(ctx, spec.Name, opRestore)
 	if err != nil {
 		return nil, err
 	}

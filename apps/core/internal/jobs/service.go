@@ -842,6 +842,9 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 			return err
 		}
 		row = finished
+		if req.Record != nil {
+			return req.Record(ctx, q, finished)
+		}
 		return nil
 	})
 	if err != nil {

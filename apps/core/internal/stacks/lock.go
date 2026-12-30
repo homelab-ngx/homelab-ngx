@@ -231,7 +231,7 @@ func (s *Service) startInTurn(ctx context.Context, names []string) {
 		if _, err := s.row(ctx, name); err != nil || s.isRunning(ctx, name) {
 			continue // removed, or started since
 		}
-		o, err := s.begin(name, opStart)
+		o, err := s.begin(ctx, name, opStart)
 		if err != nil {
 			continue
 		}

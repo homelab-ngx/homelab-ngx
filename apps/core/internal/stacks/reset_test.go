@@ -126,7 +126,7 @@ func TestResetAppDataStopsClearsRestartsAndRefusesBusy(t *testing.T) {
 	}
 
 	// A stack with an operation in flight refuses a reset.
-	o, err := svc.begin("immich", opUpdate)
+	o, err := svc.begin(ctx, "immich", opUpdate)
 	must(t, err)
 	_, err = svc.ResetAppData(ctx, "immich", false)
 	wantCode(t, err, 409, "busy")

@@ -353,7 +353,7 @@ func (s *Service) OnArrayMounted(ctx context.Context, mountPath, label string) {
 		if loc.Status != stateOK || loc.OnSystem {
 			continue
 		}
-		o, err := s.begin(r.Name, opStart)
+		o, err := s.begin(ctx, r.Name, opStart)
 		if err != nil {
 			continue
 		}
