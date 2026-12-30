@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"homelab-ngx.com/core/internal/iets"
+	"homelab-ngx.com/core/internal/nixbuild"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -330,7 +331,7 @@ func (s *Service) backfillGeneration(ctx context.Context, g store.StackGeneratio
 		return
 	}
 	defer os.RemoveAll(dir)
-	if err := writeLockedFlake(ctx, s.r, dir, files, s.nixEnvFor(sshKey)); err != nil {
+	if err := nixbuild.WriteLockedFlake(ctx, s.r, dir, files, s.nixEnvFor(sshKey)); err != nil {
 		return
 	}
 	l, err := wrapperLock(dir)

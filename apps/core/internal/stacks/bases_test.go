@@ -313,32 +313,6 @@ func TestAStackOnACommitHasNoBase(t *testing.T) {
 	}
 }
 
-func TestTheBaseFlakeBuildsTheBaseAlone(t *testing.T) {
-	t.Parallel()
-	rev := strings.Repeat("a", 40)
-	flake, err := baseFlake(rev, "Europe/Stockholm")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, want := range []string{
-		`inputs.nixpkgs.url = "github:NixOS/nixpkgs/` + rev + `";`,
-		"./" + BaseModuleFile,
-		`networking.hostName = "homelab-base";`,
-		`time.timeZone = lib.mkDefault "Europe/Stockholm";`,
-		"nixosConfigurations.base",
-	} {
-		if !strings.Contains(flake, want) {
-			t.Errorf("base flake lacks %s:\n%s", want, flake)
-		}
-	}
-	if strings.Contains(flake, "inputs.stack") {
-		t.Error("the base flake has a stack")
-	}
-	if _, err := baseFlake("nixos-unstable", ""); err == nil {
-		t.Error("a channel name is not a commit")
-	}
-}
-
 func TestAReadyBaseWhoseRootsAreGoneIsBuiltAgain(t *testing.T) {
 	t.Parallel()
 	svc, _, _ := newV7Runtime(t)

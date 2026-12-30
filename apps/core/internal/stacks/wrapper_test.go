@@ -10,6 +10,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/iets"
+	"homelab-ngx.com/core/internal/nixbuild"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -70,7 +71,7 @@ func TestWrapperLockTracksInputs(t *testing.T) {
 			t.Fatal(err)
 		}
 		files[FlakeFile] = strings.Replace(files[FlakeFile], "github:NixOS/nixpkgs/"+w.NixpkgsRev, "path:./"+step.nixpkgs, 1)
-		if err := writeLockedFlake(ctx, client, dir, files, nil); err != nil {
+		if err := nixbuild.WriteLockedFlake(ctx, client, dir, files, nil); err != nil {
 			t.Fatal(err)
 		}
 		res, err := (iets.Client{Runner: client}).EvalLocked(ctx, "path:"+dir+"#nixosConfigurations.stack")

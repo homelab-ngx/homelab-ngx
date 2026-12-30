@@ -288,9 +288,6 @@ func TestWrapperFiles(t *testing.T) {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
-	if nixString("a${b}\\") != `"a\${b}\\"` {
-		t.Errorf("nixString = %s", nixString("a${b}\\"))
-	}
 }
 
 func TestBaseModuleSetsGettyHelpLine(t *testing.T) {

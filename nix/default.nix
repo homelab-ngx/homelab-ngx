@@ -26,7 +26,7 @@ in
   nixosModules = {
     # What the daemon builds every version 7 stack on, for a stack's own
     # tests outside the daemon (`homelab stacks build` uses the same file).
-    stack-base = ../apps/core/internal/stacks/stack-base.nix;
+    stack-base = ../apps/core/internal/nixbuild/stack-base.nix;
   };
 
   packages.${system} = {

@@ -149,13 +149,6 @@ type Host struct {
 	OwnerOf func(path string) string
 }
 
-// GPU is the host's graphics stack as a version 8 stack gets it with the GPU
-// grant: the nixpkgs packages of its drivers and the VA-API driver name.
-type GPU struct {
-	Packages    []string
-	LibvaDriver string
-}
-
 // DefaultAgeKeyFile is the host age key path on the homelab host.
 const DefaultAgeKeyFile = "/var/lib/sops-age/keys.txt"
 

@@ -38,10 +38,6 @@ const (
 	// baseRoom is what a base build needs free above storeFloor: a new
 	// commit's base system, its build tools and the source.
 	baseRoom = 4 << 30
-	// baseHostName is the base system's hostname; a stack's is its name.
-	baseHostName = "homelab-base"
-	// BaseSystem is the system the base flake builds.
-	BaseSystem = "nixosConfigurations.base.config.system.build.toplevel"
 	// basePrefix names a base's directory of roots in Host.BasesDir.
 	basePrefix = "base-"
 )
@@ -427,36 +423,6 @@ func (s *Service) nowPtr() *time.Time {
 	return &t
 }
 
-// baseFlake is the flake that builds the base alone at nixpkgs commit rev.
-func baseFlake(rev, timeZone string) (string, error) {
-	if !commitRE.MatchString(rev) {
-		return "", fmt.Errorf("%q is not a nixpkgs commit", rev)
-	}
-	tz := "null"
-	if timeZone != "" {
-		tz = nixString(timeZone)
-	}
-	return `# Written by the homelab daemon: the stack base alone, built ahead of the
-# stacks' updates to this nixpkgs commit.
-{
-  inputs.nixpkgs.url = ` + nixString("github:NixOS/nixpkgs/"+rev) + `;
-
-  outputs = { nixpkgs, ... }: {
-    nixosConfigurations.base = nixpkgs.lib.nixosSystem {
-      system = "x86_64-linux";
-      modules = [
-        ./` + BaseModuleFile + `
-        ({ lib, ... }: {
-          networking.hostName = ` + nixString(baseHostName) + `;
-          time.timeZone = lib.mkDefault ` + tz + `;
-        })
-      ];
-    };
-  };
-}
-`, nil
-}
-
 // nixBuildBase builds the base at nixpkgs commit rev and returns the paths
 // to keep: the system and the build inputs its derivation used that are in
 // the store, the tools a stack's own small builds use too.
@@ -464,14 +430,14 @@ func (s *Service) nixBuildBase(ctx context.Context, rev string) ([]string, error
 	if s.host.BuildsDir == "" {
 		return nil, errors.New("no directory for stack builds is configured")
 	}
-	flake, err := baseFlake(rev, s.timeZone())
+	flake, err := nixbuild.BaseFlake(rev, s.timeZone())
 	if err != nil {
 		return nil, err
 	}
 	dir := filepath.Join(s.host.BuildsDir, ".base")
 	env := nixEnv(s.host.GitHubTokenFiles)
 	files := map[string]string{FlakeFile: flake, BaseModuleFile: BaseModule}
-	if err := writeLockedFlake(ctx, s.r, dir, files, env); err != nil {
+	if err := nixbuild.WriteLockedFlake(ctx, s.r, dir, files, env); err != nil {
 		return nil, err
 	}
 	client := iets.Client{Runner: s.r, Env: env}

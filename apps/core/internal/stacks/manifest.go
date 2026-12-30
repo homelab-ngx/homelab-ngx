@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 
+	"homelab-ngx.com/core/internal/nixbuild"
 	"homelab-ngx.com/core/internal/storage"
 )
 
@@ -442,7 +443,7 @@ var (
 	// A stack name is also the machine name, the container's hostname and
 	// part of its unit and firewall table names; 32 fits all of them. The
 	// host interface takes only its first 12 characters (HostIface).
-	nameRE  = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
+	nameRE  = regexp.MustCompile(nixbuild.StackNamePattern)
 	hostRE  = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$`)
 	labelRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	// A user or group name inside the stack.
@@ -456,7 +457,7 @@ var (
 	// A nixpkgs channel a manifest may name.
 	channelRE = regexp.MustCompile(`^nixos-(unstable|[0-9]{2}\.[0-9]{2})$`)
 	// A full git commit.
-	commitRE = regexp.MustCompile(`^[0-9a-f]{40}$`)
+	commitRE = regexp.MustCompile(nixbuild.CommitPattern)
 )
 
 // maxSecretDescription bounds a declared variable's description.
