@@ -26,7 +26,6 @@ UPDATE host_settings SET value = json_object('names', json_array(json_extract(va
 SELECT 1;
 `
 	adds = `-- +goose Up
--- Readable from: 68
 CREATE TABLE added (id INTEGER PRIMARY KEY);
 -- +goose Down
 DROP TABLE added;
@@ -247,22 +246,33 @@ func TestRollbackRestoresTheCopy(t *testing.T) {
 	}
 }
 
-func TestRollbackKeepsAReadableDatabase(t *testing.T) {
+// A newer schema is restored even when its tables would still fit the older
+// daemon: the protocol is always to restore the copy from before the update.
+func TestRollbackRestoresOnAnyNewerSchema(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	h := newHost(t)
 	old, next := migrations(t, nil), migrations(t, map[string]string{"00069_next.sql": adds})
-	h.starts(old).Close()
-	s := h.starts(next)
+	s := h.starts(old)
+	setHost(t, s, `{"name":"atlas"}`)
+	s.Close()
+	s = h.starts(next)
 	setHost(t, s, `{"name":"changed"}`)
+	if v := queryString(t, store.DB(s), hostValue); v != `{"name":"changed"}` {
+		t.Fatalf("migrated value = %s", v)
+	}
 	s.Close()
 
 	s = h.starts(old)
-	if v := queryString(t, store.DB(s), hostValue); v != `{"name":"changed"}` {
-		t.Fatalf("value = %s", v)
+	if v := queryString(t, store.DB(s), hostValue); v != `{"name":"atlas"}` {
+		t.Fatalf("restored value = %s", v)
 	}
-	if r := unreported(t, s); r != nil || len(h.copies("kept-")) != 0 {
-		t.Fatalf("rollback %+v, copies %v", r, h.copies("kept-"))
+	r := unreported(t, s)
+	if r == nil || r.RestoredTo == 0 || r.Copy == "" {
+		t.Fatalf("rollback = %+v", r)
+	}
+	if v := fileValue(t, r.Copy, hostValue); v != `{"name":"changed"}` {
+		t.Fatalf("the newer database's copy = %s", v)
 	}
 	cli, err := store.OpenCLIWith(ctx, h.path, old)
 	if err != nil {
@@ -271,7 +281,7 @@ func TestRollbackKeepsAReadableDatabase(t *testing.T) {
 	cli.Close()
 }
 
-func TestCLIRefusesAnUnreadableDatabase(t *testing.T) {
+func TestCLIRefusesANewerDatabase(t *testing.T) {
 	t.Parallel()
 	h := newHost(t)
 	h.starts(migrations(t, map[string]string{"00069_next.sql": reshapes})).Close()
@@ -420,7 +430,7 @@ func TestInterruptedUpdateKeepsTheUsefulCopy(t *testing.T) {
 	if _, err := store.OpenWith(context.Background(), h.path, migrations(t, first)); err == nil {
 		t.Fatal("the broken migration went in")
 	}
-	first["00070_more.sql"] = strings.ReplaceAll(adds, "68", "70")
+	first["00070_more.sql"] = adds
 	s = h.starts(migrations(t, first))
 	if err := s.ForgetOlderCopies(); err != nil {
 		t.Fatal(err)
@@ -460,7 +470,7 @@ func TestRollbackThatCannotCopyStillStarts(t *testing.T) {
 	}
 }
 
-func TestRollbackTakesTheLatestReadableCopy(t *testing.T) {
+func TestRollbackTakesTheLatestCopyItCanOpen(t *testing.T) {
 	t.Parallel()
 	h := newHost(t)
 	old := migrations(t, nil)
@@ -478,9 +488,9 @@ func TestRollbackTakesTheLatestReadableCopy(t *testing.T) {
 	s = h.starts(migrations(t, next))
 	s.Close()
 
-	// Schema 68 reads the copy made at 69, which is the later one.
+	// Schema 68 cannot open the later copy at 69, so it takes the copy at 68.
 	s = h.starts(old)
-	if v := queryString(t, store.DB(s), hostValue); v != `{"name":"second"}` {
+	if v := queryString(t, store.DB(s), hostValue); v != `{"name":"first"}` {
 		t.Fatalf("value = %s", v)
 	}
 	if got := h.copies("before-"); len(got) != 2 {
@@ -491,6 +501,26 @@ func TestRollbackTakesTheLatestReadableCopy(t *testing.T) {
 	}
 	if got := h.copies("before-"); len(got) != 1 || filepath.Base(got[0]) != "before-schema69.db" {
 		t.Fatalf("copies after a healthy start = %v", got)
+	}
+}
+
+// A migration that fails part way must leave the database at the version
+// before it, or the next start copies the partial database over the copy from
+// before the update.
+func TestMigrationsRunInTransactions(t *testing.T) {
+	t.Parallel()
+	files, err := fs.Glob(db.Migrations, "migrations/*.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		b, err := fs.ReadFile(db.Migrations, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(strings.ToUpper(string(b)), "+GOOSE NO TRANSACTION") {
+			t.Errorf("%s runs outside a transaction", f)
+		}
 	}
 }
 

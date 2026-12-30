@@ -22,9 +22,3 @@ func OpenWith(ctx context.Context, path string, migrations fs.FS) (*Store, error
 func OpenCLIWith(ctx context.Context, path string, migrations fs.FS) (*Store, error) {
 	return open(ctx, path, Options{}, migrations)
 }
-
-// ReadableBaseline is the newest schema without a "Readable from" line.
-const ReadableBaseline = readableBaseline
-
-// ReadableFromRE matches a migration's "Readable from" line.
-var ReadableFromRE = readableFromRE

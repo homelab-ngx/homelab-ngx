@@ -6,39 +6,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"regexp"
-	"strconv"
 
 	"github.com/pressly/goose/v3"
 )
-
-// A Live Extension that fails its health check is replaced by the one before
-// it, which then opens a database the newer one has migrated. Each database
-// therefore says which schemas can still read it: metaReadableFrom holds the
-// oldest schema version whose daemon works on it. The value comes from the
-// line every migration after readableBaseline carries:
-//
-//	-- Readable from: 68
-//
-// CONTRIBUTING.md has the rule for that number, and release_compat_test.go
-// checks it against the releases.
-const (
-	metaReadableFrom = "schema_readable_from"
-	// readableBaseline is the newest schema from before the rule. No daemon
-	// that old looks at the value, so the migrations up to it carry no line.
-	readableBaseline = 68
-)
-
-var readableFromRE = regexp.MustCompile(`(?m)^-- Readable from: (\d+)\s*$`)
 
 // schema is the set of migrations a binary was built with.
 type schema struct {
 	p *goose.Provider
 	// newest is the version the migrations end at.
 	newest int64
-	// readableFrom is the oldest schema whose daemon can use a database at
-	// newest.
-	readableFrom int64
 }
 
 func newSchema(sdb *sql.DB, migrations fs.FS) (*schema, error) {
@@ -49,57 +25,8 @@ func newSchema(sdb *sql.DB, migrations fs.FS) (*schema, error) {
 	s := &schema{p: p}
 	for _, src := range p.ListSources() {
 		s.newest = src.Version
-		from, err := migrationReadableFrom(migrations, src)
-		if err != nil {
-			return nil, err
-		}
-		s.readableFrom = max(s.readableFrom, from)
 	}
 	return s, nil
-}
-
-// migrationReadableFrom reads a migration's line. Without one, only a daemon
-// that has the migration can read what it leaves.
-func migrationReadableFrom(migrations fs.FS, src *goose.Source) (int64, error) {
-	if src.Version <= readableBaseline {
-		return src.Version, nil
-	}
-	b, err := fs.ReadFile(migrations, src.Path)
-	if err != nil {
-		return 0, fmt.Errorf("store: migrations: %w", err)
-	}
-	m := readableFromRE.FindSubmatch(b)
-	if m == nil {
-		return src.Version, nil
-	}
-	from, err := strconv.ParseInt(string(m[1]), 10, 64)
-	if err != nil || from > src.Version {
-		return src.Version, nil
-	}
-	return from, nil
-}
-
-// reads reports whether a daemon with this schema can use the database, which
-// is at version have.
-func (s *schema) reads(ctx context.Context, sdb *sql.DB, have int64) (bool, error) {
-	if have <= s.newest {
-		return true, nil
-	}
-	v, err := readMeta(ctx, sdb, metaReadableFrom)
-	if err != nil {
-		return false, err
-	}
-	from, err := strconv.ParseInt(v, 10, 64)
-	return err == nil && from <= s.newest, nil
-}
-
-// setReadableFrom writes this schema's value into the database.
-func (s *schema) setReadableFrom(ctx context.Context, sdb *sql.DB) error {
-	want := strconv.FormatInt(s.readableFrom, 10)
-	if have, err := readMeta(ctx, sdb, metaReadableFrom); err != nil || have == want {
-		return err
-	}
-	return writeMeta(ctx, sdb, metaReadableFrom, want)
 }
 
 // execer is a *sql.DB or a *sql.Tx.
@@ -116,6 +43,17 @@ func readMeta(ctx context.Context, sdb *sql.DB, key string) (string, error) {
 		return "", fmt.Errorf("store: read %s: %w", key, err)
 	}
 	return v, nil
+}
+
+func clearMeta(ctx context.Context, sdb *sql.DB, key string) error {
+	v, err := readMeta(ctx, sdb, key)
+	if err != nil || v == "" {
+		return err
+	}
+	if _, err := sdb.ExecContext(ctx, `DELETE FROM meta WHERE key = ?`, key); err != nil {
+		return fmt.Errorf("store: clear %s: %w", key, err)
+	}
+	return nil
 }
 
 func writeMeta(ctx context.Context, db execer, key, value string) error {

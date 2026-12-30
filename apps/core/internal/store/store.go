@@ -23,7 +23,7 @@ type Options struct {
 	// Migrate runs pending goose migrations, after copying the database, and
 	// deals with a database a newer daemon left behind (rollback.go). Only the
 	// daemon sets this. When false (the CLI), Open fails if the schema is not
-	// one this binary can use, and never creates a missing database file.
+	// this binary's, and never creates a missing database file.
 	Migrate bool
 	// BusyTimeout is how long a connection waits on a locked database.
 	// Zero means 5s.
@@ -165,11 +165,6 @@ func checkSchema(ctx context.Context, sdb *sql.DB, path string, mayMigrate bool,
 	have, err := s.p.GetDBVersion(ctx)
 	if err != nil {
 		return fmt.Errorf("store: read schema version: %w", err)
-	}
-	if have > s.newest {
-		if ok, err := s.reads(ctx, sdb, have); err != nil || ok {
-			return err
-		}
 	}
 	if have != s.newest {
 		return fmt.Errorf("%w (database at %d, binary expects %d)", ErrSchemaMismatch, have, s.newest)

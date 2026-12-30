@@ -27,10 +27,8 @@ import (
 // rollback/before-schema<version>.db, next to the database. A daemon that
 // finds a database newer than its own schema is one that was put back, and:
 //
-//   - uses the database as it is when the newer schema says it can
-//     (schema.go);
-//   - otherwise keeps a copy of the newer database, restores the latest copy
-//     it can read, and says so;
+//   - keeps a copy of the newer database, restores the latest copy from
+//     before a migration that its schema can open, and says so;
 //   - with no such copy, or when a step fails (a full disk), starts on the
 //     newer database and says so. Not starting would leave the host without
 //     its stacks.
@@ -45,10 +43,11 @@ const (
 	copySuffix    = ".db"
 	keptKeep      = 3
 	metaRollback  = "database_rollback"
+	metaSnapshot  = "migration_snapshot"
 	rollbackError = "Queued before the database was restored. Start it again if it is still needed."
 )
 
-// Rollback is what a daemon did with a database newer than it can read.
+// Rollback is what a daemon did with a database newer than its schema.
 type Rollback struct {
 	// Newer is the schema version the database had, Running the daemon's.
 	Newer   int64 `json:"newer"`
@@ -86,13 +85,13 @@ func migrate(ctx context.Context, sdb *sql.DB, path string, s *schema) error {
 	if _, err := s.p.Up(ctx); err != nil {
 		return fmt.Errorf("store: migrate: %w", err)
 	}
-	return s.setReadableFrom(ctx, sdb)
+	return clearMeta(ctx, sdb, metaSnapshot)
 }
 
 // beforeUp prepares a database that has data for the migrations, and returns
 // the version it is at. Everything here is written before the migrations run:
-// after one, a crash must not leave a database that claims to be readable by
-// a daemon it is not readable by, or that says its rollback is dealt with.
+// after one, a crash must not leave a database that says its rollback is
+// dealt with.
 func beforeUp(ctx context.Context, sdb *sql.DB, path string, s *schema, have int64) (int64, error) {
 	r, err := readRollback(ctx, sdb)
 	if err != nil {
@@ -110,16 +109,37 @@ func beforeUp(ctx context.Context, sdb *sql.DB, path string, s *schema, have int
 		}
 	}
 	if have < s.newest {
-		if err := copyBeforeMigrating(ctx, sdb, path, have); err != nil {
+		if err := ensureBeforeMigrating(ctx, sdb, path, have); err != nil {
 			return 0, err
 		}
 	}
 	if done {
-		if _, err := sdb.ExecContext(ctx, `DELETE FROM meta WHERE key = ?`, metaRollback); err != nil {
-			return 0, fmt.Errorf("store: clear the rollback: %w", err)
+		if err := clearMeta(ctx, sdb, metaRollback); err != nil {
+			return 0, err
 		}
 	}
-	return have, s.setReadableFrom(ctx, sdb)
+	return have, nil
+}
+
+// ensureBeforeMigrating keeps one copy from before an update starts. A
+// migration that failed part way left metaSnapshot at the version the first
+// copy was made from: the next start keeps that copy instead of one from the
+// part-migrated database, which an older daemon could not open.
+func ensureBeforeMigrating(ctx context.Context, sdb *sql.DB, path string, have int64) error {
+	v, err := readMeta(ctx, sdb, metaSnapshot)
+	if err != nil {
+		return err
+	}
+	if from, err := strconv.ParseInt(v, 10, 64); err == nil && from > 0 && from <= have {
+		p := filepath.Join(filepath.Dir(path), rollbackDir, fmt.Sprintf("%s%d%s", beforePrefix, from, copySuffix))
+		if _, err := os.Stat(p); err == nil {
+			return nil
+		}
+	}
+	if err := copyBeforeMigrating(ctx, sdb, path, have); err != nil {
+		return err
+	}
+	return writeMeta(ctx, sdb, metaSnapshot, strconv.FormatInt(have, 10))
 }
 
 // takeBack undoes a rollback that did not last: the older daemon was up for
@@ -151,21 +171,8 @@ func removeOldKept(dir string) {
 }
 
 // copyBeforeMigrating keeps the database as it is at version have. An older
-// copy of the same version is replaced: the database has moved on since. A
-// database an interrupted update left part of the way is not copied: the copy
-// from before that update is the one an older daemon can use.
+// copy of the same version is replaced: the database has moved on since.
 func copyBeforeMigrating(ctx context.Context, sdb *sql.DB, path string, have int64) error {
-	if v, err := readMeta(ctx, sdb, metaReadableFrom); err != nil {
-		return err
-	} else if from, err := strconv.ParseInt(v, 10, 64); err == nil && from > have {
-		copies, err := listCopies(filepath.Join(filepath.Dir(path), rollbackDir), beforePrefix)
-		if err != nil {
-			return err
-		}
-		if len(copies) > 0 {
-			return nil
-		}
-	}
 	p := filepath.Join(filepath.Dir(path), rollbackDir, fmt.Sprintf("%s%d%s", beforePrefix, have, copySuffix))
 	if err := copyDatabase(ctx, sdb, p); err != nil {
 		return fmt.Errorf("store: the database was not migrated, because it could not be copied first: %w", err)
@@ -178,14 +185,6 @@ func copyBeforeMigrating(ctx context.Context, sdb *sql.DB, path string, have int
 // schema, and returns the version it is at afterwards.
 func rolledBack(ctx context.Context, sdb *sql.DB, path string, s *schema, have int64) (int64, error) {
 	log := logging.Logger("store")
-	ok, err := s.reads(ctx, sdb, have)
-	if err != nil {
-		return 0, err
-	}
-	if ok {
-		log.Warn("the database is from a newer version that this one can read", "schema", have, "own_schema", s.newest)
-		return have, nil
-	}
 	if r, err := readRollback(ctx, sdb); err != nil {
 		return 0, err
 	} else if r != nil && r.RestoredTo == 0 && r.Newer == have && r.Running == s.newest {
@@ -193,7 +192,7 @@ func rolledBack(ctx context.Context, sdb *sql.DB, path string, s *schema, have i
 	}
 
 	r := Rollback{Newer: have, Running: s.newest}
-	from, err := replaceUnreadable(ctx, sdb, filepath.Join(filepath.Dir(path), rollbackDir), s, &r)
+	from, err := replaceNewer(ctx, sdb, filepath.Join(filepath.Dir(path), rollbackDir), s, &r)
 	if err != nil {
 		r.RestoredTo, r.Error = 0, err.Error()
 	}
@@ -208,16 +207,17 @@ func rolledBack(ctx context.Context, sdb *sql.DB, path string, s *schema, have i
 	return s.p.GetDBVersion(ctx)
 }
 
-// replaceUnreadable keeps the newer database and restores the latest copy
-// this daemon can use, whose path it returns. It fills in r.
-func replaceUnreadable(ctx context.Context, sdb *sql.DB, dir string, s *schema, r *Rollback) (string, error) {
+// replaceNewer keeps the newer database and restores the latest copy from
+// before a migration that this daemon can open, whose path it returns. It
+// fills in r.
+func replaceNewer(ctx context.Context, sdb *sql.DB, dir string, s *schema, r *Rollback) (string, error) {
 	kept := keptPath(dir, r.Newer)
 	if err := copyDatabase(ctx, sdb, kept); err != nil {
 		return "", fmt.Errorf("the newer database could not be copied: %w", err)
 	}
 	r.Copy = kept
 	removeOldKept(dir)
-	from, at, err := latestReadable(ctx, dir, s)
+	from, at, err := latestSnapshot(ctx, dir, s.newest)
 	if err != nil || from == "" {
 		return "", err
 	}
@@ -228,15 +228,15 @@ func replaceUnreadable(ctx context.Context, sdb *sql.DB, dir string, s *schema, 
 	return from, nil
 }
 
-// latestReadable finds the newest copy made before a migration that a daemon
-// with schema s can use; "" when there is none.
-func latestReadable(ctx context.Context, dir string, s *schema) (string, time.Time, error) {
+// latestSnapshot finds the newest copy made before a migration whose schema a
+// daemon ending at newest can open; "" when there is none.
+func latestSnapshot(ctx context.Context, dir string, newest int64) (string, time.Time, error) {
 	copies, err := listCopies(dir, beforePrefix)
 	if err != nil {
 		return "", time.Time{}, err
 	}
 	for _, c := range copies {
-		ok, err := readableCopy(ctx, c.path, s)
+		ok, err := snapshotOpens(ctx, c.path, newest)
 		if err != nil {
 			logging.Logger("store").Warn("database copy skipped", "path", c.path, "error", err)
 			continue
@@ -248,7 +248,7 @@ func latestReadable(ctx context.Context, dir string, s *schema) (string, time.Ti
 	return "", time.Time{}, nil
 }
 
-func readableCopy(ctx context.Context, path string, s *schema) (bool, error) {
+func snapshotOpens(ctx context.Context, path string, newest int64) (bool, error) {
 	c, err := sql.Open("sqlite", fileURI(path, "mode=ro"))
 	if err != nil {
 		return false, err
@@ -268,7 +268,7 @@ func readableCopy(ctx context.Context, path string, s *schema) (bool, error) {
 	if version == 0 {
 		return false, errors.New("no schema version")
 	}
-	return s.reads(ctx, c, version)
+	return version <= newest, nil
 }
 
 // restoreDatabase replaces the content of the open database with the copy at
