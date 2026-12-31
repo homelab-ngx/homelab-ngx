@@ -388,25 +388,19 @@
     {/if}
   </div>
 {:else}
-  <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="mt-5 w-full max-w-4xl">
-    <div class="divide-y divide-line">
-      {#if storage.data}
-        <div class="pb-6">
-          <AppDataBox appData={storage.data.app_data} {pools} onSetup={() => (dialog = { kind: "appdata" })} />
-        </div>
-      {/if}
-      <div class={storage.data ? "pt-6" : ""}>
-        {#if storageSettings.error}
-          <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(storageSettings.error)}</p>
-        {:else if storageSettings.data}
-          {#key JSON.stringify(storageSettings.data)}
-            <StorageSettingsCard settings={storageSettings.data} onSaved={onSavedStorageSettings} />
-          {/key}
-        {:else}
-          <p class="text-muted">Loading…</p>
-        {/if}
-      </div>
-    </div>
+  <div id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" class="mt-5 w-full max-w-4xl divide-y divide-line">
+    {#if storage.data}
+      <AppDataBox class="scroll-mt-16 py-8 first:pt-0" appData={storage.data.app_data} {pools} onSetup={() => (dialog = { kind: "appdata" })} />
+    {/if}
+    {#if storageSettings.error}
+      <div class="scroll-mt-16 py-8 last:pb-0"><p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(storageSettings.error)}</p></div>
+    {:else if storageSettings.data}
+      {#key JSON.stringify(storageSettings.data)}
+        <StorageSettingsCard class="scroll-mt-16 py-8 last:pb-0" settings={storageSettings.data} onSaved={onSavedStorageSettings} />
+      {/key}
+    {:else}
+      <div class="scroll-mt-16 py-8 last:pb-0"><p class="text-muted">Loading…</p></div>
+    {/if}
   </div>
 {/if}
 

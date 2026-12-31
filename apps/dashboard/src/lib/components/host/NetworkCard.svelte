@@ -45,7 +45,7 @@
   flat
   {anchor}
   class={className}
-  title="LAN"
+  title="LAN Address"
   subtitle="The host's address on the home network."
   {readOnly}
   dirty={changed(splitList(lan), settings.network.lan) || changed(ipv4, storedIPv4())}

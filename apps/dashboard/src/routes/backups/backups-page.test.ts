@@ -286,7 +286,7 @@ describe("Backups page", () => {
 
     const normalRadio = (await screen.findByRole("radio", { name: /Normal/ })) as HTMLInputElement;
     expect(screen.getByLabelText("Time Limit")).toBeTruthy();
-    expect(screen.getByRole("checkbox", { name: /Warn about directories not backed up/ })).toBeTruthy();
+    expect(screen.getByRole("switch", { name: /Warn about directories not backed up/ })).toBeTruthy();
 
     await fireEvent.click(normalRadio);
     const applyBtn = screen.getByRole("button", { name: "Apply" });

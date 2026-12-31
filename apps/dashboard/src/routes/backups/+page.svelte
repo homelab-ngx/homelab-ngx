@@ -874,7 +874,7 @@
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(settings.error)}</p>
     {:else if settings.data}
       {#key JSON.stringify(settings.data)}
-        <BackupSettingsCard settings={settings.data} onSaved={onSettingsSaved} />
+        <BackupSettingsCard class="scroll-mt-16 py-8 first:pt-0 last:pb-0" settings={settings.data} onSaved={onSettingsSaved} />
       {/key}
     {:else}
       <p class="text-muted">Loading…</p>

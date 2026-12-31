@@ -2,15 +2,18 @@
   import { untrack } from "svelte";
   import { api, call, type Schema } from "#lib/api/client.ts";
   import HostCard from "#lib/components/host/HostCard.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
   import { CHECK_INTERVALS, ERROR_HOLDS, hoursLabel } from "#lib/storage.ts";
 
   type StorageSettings = Schema<"StorageSettings">;
   interface Props {
+    anchor?: string;
+    class?: string;
     title?: string;
     settings: StorageSettings;
     onSaved: (s: StorageSettings) => void;
   }
-  let { title = "Storage Settings", settings, onSaved }: Props = $props();
+  let { anchor, class: className = "", title = "Storage Settings", settings, onSaved }: Props = $props();
   const id = $props.id();
 
   // A draft of the saved settings; the page mounts the card afresh after an Apply.
@@ -23,6 +26,9 @@
 </script>
 
 <HostCard
+  flat
+  {anchor}
+  class={className}
   {title}
   subtitle="How the host watches its Caches and Pools. Applies at once."
   readOnly={false}
@@ -33,20 +39,28 @@
     hold = settings.error_hold_hours;
   }}
 >
-  <div class="grid gap-4">
-    <div class="grid gap-1">
-      <label for="{id}-every" class="text-muted">Health Check</label>
-      <select id="{id}-every" class="input w-full sm:w-56" bind:value={every}>
-        {#each intervals as h (h)}<option value={h}>Every {hoursLabel(h)}</option>{/each}
-      </select>
-      <p class="text-xs text-muted">Fill, missing disks and error counts. A mount change is seen at once.</p>
-    </div>
-    <div class="grid gap-1">
-      <label for="{id}-hold" class="text-muted">Error Warnings</label>
-      <select id="{id}-hold" class="input w-full sm:w-56" bind:value={hold}>
-        {#each holds as h (h)}<option value={h}>{hoursLabel(h)}</option>{/each}
-      </select>
-      <p class="text-xs text-muted">How long a warning about new disk errors stays open.</p>
-    </div>
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+    <SettingsRow
+      label="Health Check"
+      for="{id}-every"
+      description="Fill, missing disks and error counts. A mount change is seen at once."
+    >
+      {#snippet control()}
+        <select id="{id}-every" class="input w-56 max-w-full" bind:value={every}>
+          {#each intervals as h (h)}<option value={h}>Every {hoursLabel(h)}</option>{/each}
+        </select>
+      {/snippet}
+    </SettingsRow>
+    <SettingsRow
+      label="Error Warnings"
+      for="{id}-hold"
+      description="How long a warning about new disk errors stays open."
+    >
+      {#snippet control()}
+        <select id="{id}-hold" class="input w-56 max-w-full" bind:value={hold}>
+          {#each holds as h (h)}<option value={h}>{hoursLabel(h)}</option>{/each}
+        </select>
+      {/snippet}
+    </SettingsRow>
   </div>
 </HostCard>
