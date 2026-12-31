@@ -42,26 +42,26 @@ export const MEMORY_TUNABLES: Record<MemoryTunable["name"], string> = {
 export function memoryTunableState(t: MemoryTunable): { tone: Tone; word: string } {
   switch (t.state) {
     case "set":
-      return { tone: "ok", word: "set" };
+      return { tone: "ok", word: "Set" };
     case "boot":
-      return { tone: "idle", word: "default" };
+      return { tone: "idle", word: "Default" };
     case "skipped":
-      return { tone: "idle", word: "skipped" };
+      return { tone: "idle", word: "Skipped" };
     case "backed_off":
-      return { tone: "warn", word: "backed off" };
+      return { tone: "warn", word: "Backed off" };
     case "refused":
-      return { tone: "bad", word: "refused" };
+      return { tone: "bad", word: "Refused" };
   }
-  return { tone: "idle", word: "none" };
+  return { tone: "idle", word: "None" };
 }
 
 /** What the profile did, as one mark and word. */
 export function memoryApplied(st: MemoryProfileStatus): { tone: Tone; word: string } {
-  if (st.read_only) return { tone: "idle", word: "read only" };
-  if (st.tunables.length === 0) return { tone: "running", word: "applying" };
-  if (st.tunables.some((t) => t.state === "refused")) return { tone: "warn", word: "partial" };
-  if (st.pressure === "backed_off") return { tone: "warn", word: "backed off" };
-  return { tone: "ok", word: "applied" };
+  if (st.read_only) return { tone: "idle", word: "Read only" };
+  if (st.tunables.length === 0) return { tone: "running", word: "Applying" };
+  if (st.tunables.some((t) => t.state === "refused")) return { tone: "warn", word: "Partial" };
+  if (st.pressure === "backed_off") return { tone: "warn", word: "Backed off" };
+  return { tone: "ok", word: "Applied" };
 }
 
 /** How many times smaller zram keeps what it stores; null with nothing stored. */

@@ -32,5 +32,5 @@
     <h1 class="text-2xl font-semibold tracking-tight md:text-3xl {core ? 'text-core' : ''}">{title}</h1>
     {@render status?.()}
   </div>
-  {#if actions}<div class="flex flex-wrap items-center gap-2">{@render actions()}</div>{/if}
+  {#if actions}<div class="ms-auto flex flex-wrap items-center gap-2">{@render actions()}</div>{/if}
 </div>

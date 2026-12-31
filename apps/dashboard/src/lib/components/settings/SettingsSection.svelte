@@ -65,7 +65,7 @@
         {/if}
       </div>
       {#if status || actions}
-        <div class="flex shrink-0 flex-wrap items-center gap-2 {card ? 'pt-0.5' : ''}">
+        <div class="ms-auto flex shrink-0 flex-wrap items-center gap-2 {card ? 'pt-0.5' : ''}">
           {@render status?.()}
           {@render actions?.()}
         </div>

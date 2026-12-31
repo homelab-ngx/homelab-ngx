@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, render, screen } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Schema } from "../../api/client.ts";
 import AppDataBox from "./AppDataBox.svelte";
@@ -30,16 +30,12 @@ const configured: Schema<"AppDataStatus"> = {
 afterEach(cleanup);
 
 describe("AppDataBox", () => {
-  it("shows only the green glyph by default and puts the snapshot note in its tooltip", async () => {
+  it("shows the snapshot status mark with its label", () => {
     render(AppDataBox, {
       props: { appData: configured, pools: [cachePool], onSetup: vi.fn() },
     });
 
-    expect(screen.queryByText(/snapshotted before backups/i)).toBeNull();
-    const mark = screen.getByRole("img", { name: "Snapshotted before backups" });
-    const trigger = mark.parentElement as HTMLElement;
-    await fireEvent.focus(trigger);
-    expect(await screen.findByText("Snapshotted before backups")).toBeTruthy();
+    expect(screen.getByText("Snapshotted before backups")).toBeTruthy();
   });
 
   it("shows a no snapshot support warning when app data is on the system disk", () => {

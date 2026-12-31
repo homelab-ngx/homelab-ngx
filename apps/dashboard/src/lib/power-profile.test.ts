@@ -27,9 +27,9 @@ describe("power profile", () => {
   });
 
   it("says what the profile did", () => {
-    expect(appliedState(status())).toEqual({ tone: "ok", word: "applied" });
-    expect(appliedState(status({ read_only: true })).word).toBe("read only");
-    expect(appliedState(status({ tunables: [] })).word).toBe("applying");
+    expect(appliedState(status())).toEqual({ tone: "ok", word: "Applied" });
+    expect(appliedState(status({ read_only: true })).word).toBe("Read only");
+    expect(appliedState(status({ tunables: [] })).word).toBe("Applying");
     const refused = status();
     refused.tunables[2] = {
       ...refused.tunables[2]!,
@@ -38,10 +38,10 @@ describe("power profile", () => {
       files: 1,
       detail: "not allowed by firmware",
     };
-    expect(appliedState(refused)).toEqual({ tone: "warn", word: "partial" });
+    expect(appliedState(refused)).toEqual({ tone: "warn", word: "Partial" });
     expect(tunableRow(refused.tunables[2]!)).toEqual({
       tone: "bad",
-      word: "refused",
+      word: "Refused",
       value: "",
       refused: 1,
       files: 1,
@@ -61,7 +61,7 @@ describe("power profile", () => {
     } as const;
     expect(tunableRow(t)).toEqual({
       tone: "idle",
-      word: "default",
+      word: "Default",
       value: "",
       refused: 0,
       files: 8,
@@ -70,7 +70,7 @@ describe("power profile", () => {
     });
     expect(tunableRow({ ...t, detail: "" }).value).toBe("");
     expect(tunableRow({ ...t, state: "unsupported", files: 0 })).toMatchObject({
-      word: "none",
+      word: "None",
       unsupported: true,
     });
     expect(

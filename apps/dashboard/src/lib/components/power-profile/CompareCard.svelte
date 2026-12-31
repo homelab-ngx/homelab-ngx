@@ -70,7 +70,7 @@
     <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(profiles.error)}</p>
   {:else if rows.length}
     <div class="mt-3 overflow-x-auto rounded-lg border border-line bg-surface">
-      <table class="w-full border-collapse text-left {profiles.isPlaceholderData ? 'opacity-60' : ''}">
+      <table class="w-full min-w-[34rem] border-collapse text-left {profiles.isPlaceholderData ? 'opacity-60' : ''}">
         <thead>
           <tr class="border-b border-line bg-sunken">
             <th scope="col" class="label px-3 py-2">Profile</th>
@@ -82,7 +82,7 @@
         </thead>
         <tbody>
           {#each rows as r (r.name)}
-            <tr class="border-t border-line first:border-t-0">
+            <tr class="border-t border-line first:border-t-0 whitespace-nowrap">
               <td class="px-3 py-2">{r.name}</td>
               <td class="px-3 py-2 text-right tabular-nums">{r.time}</td>
               {#if metered}<td class="px-3 py-2 text-right tabular-nums">{r.wall}</td>{/if}

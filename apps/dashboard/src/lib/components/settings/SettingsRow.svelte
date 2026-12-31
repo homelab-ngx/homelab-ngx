@@ -41,7 +41,7 @@
     {#if detail}<div class="mt-1">{@render detail()}</div>{/if}
   </div>
   {#if control || children}
-    <div class="flex shrink-0 flex-wrap items-center justify-end gap-2">
+    <div class="ms-auto flex shrink-0 flex-wrap items-center justify-end gap-2">
       {#if control}{@render control()}{:else if children}{@render children()}{/if}
     </div>
   {/if}

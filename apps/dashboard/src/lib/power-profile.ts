@@ -39,11 +39,11 @@ export function appliedState(st: PowerProfileStatus): {
   tone: Tone;
   word: string;
 } {
-  if (st.read_only) return { tone: "idle", word: "read only" };
-  if (st.tunables.length === 0) return { tone: "running", word: "applying" };
+  if (st.read_only) return { tone: "idle", word: "Read only" };
+  if (st.tunables.length === 0) return { tone: "running", word: "Applying" };
   if (st.tunables.some((t) => t.state === "refused" || t.state === "partial"))
-    return { tone: "warn", word: "partial" };
-  return { tone: "ok", word: "applied" };
+    return { tone: "warn", word: "Partial" };
+  return { tone: "ok", word: "Applied" };
 }
 
 /** A tunable's name for a row. */
@@ -88,15 +88,15 @@ export function tunableRow(t: PowerTunable): TunableRow {
   };
   switch (t.state) {
     case "set":
-      return { tone: "ok", word: "set", ...base };
+      return { tone: "ok", word: "Set", ...base };
     case "boot":
-      return { tone: "idle", word: "default", ...base };
+      return { tone: "idle", word: "Default", ...base };
     case "partial":
-      return { tone: "warn", word: "partial", ...base };
+      return { tone: "warn", word: "Partial", ...base };
     case "refused":
-      return { tone: "bad", word: "refused", ...base };
+      return { tone: "bad", word: "Refused", ...base };
   }
-  return { tone: "idle", word: "none", ...base, unsupported: true };
+  return { tone: "idle", word: "None", ...base, unsupported: true };
 }
 
 /** A blocker's display name: device name, driver, or hardware id. */

@@ -10,12 +10,12 @@ function status(profile: "off" | "balanced" | "generous" = "balanced", over: Par
 
 describe("memory profile", () => {
   it("says what the profile did", () => {
-    expect(memoryApplied(status())).toEqual({ tone: "ok", word: "applied" });
-    expect(memoryApplied(status("balanced", { read_only: true }))).toEqual({ tone: "idle", word: "read only" });
-    expect(memoryApplied(status("balanced", { tunables: [] }))).toEqual({ tone: "running", word: "applying" });
-    expect(memoryApplied(status("balanced", { pressure: "backed_off" }))).toEqual({ tone: "warn", word: "backed off" });
+    expect(memoryApplied(status())).toEqual({ tone: "ok", word: "Applied" });
+    expect(memoryApplied(status("balanced", { read_only: true }))).toEqual({ tone: "idle", word: "Read only" });
+    expect(memoryApplied(status("balanced", { tunables: [] }))).toEqual({ tone: "running", word: "Applying" });
+    expect(memoryApplied(status("balanced", { pressure: "backed_off" }))).toEqual({ tone: "warn", word: "Backed off" });
     const refused = status("balanced", { tunables: [{ name: "zram", value: "8G", state: "refused", detail: "busy" }] });
-    expect(memoryApplied(refused)).toEqual({ tone: "warn", word: "partial" });
+    expect(memoryApplied(refused)).toEqual({ tone: "warn", word: "Partial" });
   });
 
   it("reads the compression and the protection", () => {
@@ -27,8 +27,8 @@ describe("memory profile", () => {
   });
 
   it("names each state", () => {
-    expect(memoryTunableState({ name: "preload", value: "", state: "backed_off", detail: "" })).toEqual({ tone: "warn", word: "backed off" });
-    expect(memoryTunableState({ name: "dirty_bytes", value: "", state: "skipped", detail: "16 GiB of RAM or less" }).word).toBe("skipped");
-    expect(memoryTunableState({ name: "zram", value: "", state: "boot", detail: "" }).word).toBe("default");
+    expect(memoryTunableState({ name: "preload", value: "", state: "backed_off", detail: "" })).toEqual({ tone: "warn", word: "Backed off" });
+    expect(memoryTunableState({ name: "dirty_bytes", value: "", state: "skipped", detail: "16 GiB of RAM or less" }).word).toBe("Skipped");
+    expect(memoryTunableState({ name: "zram", value: "", state: "boot", detail: "" }).word).toBe("Default");
   });
 });

@@ -303,7 +303,7 @@
       {:else if lines.length === 0}
         <p class="p-4 text-xs text-muted">No lines{search ? ` matching "${search}"` : ""} from {label}.</p>
       {:else}
-        <table class="w-full table-fixed border-collapse text-left tabular-nums">
+        <table class="w-full table-auto border-collapse text-left tabular-nums sm:table-fixed">
           <thead class="sticky top-0 z-10 border-b border-line bg-sunken">
             <tr>
               <th scope="col" class="w-7 border-b border-line bg-sunken px-1 py-2">

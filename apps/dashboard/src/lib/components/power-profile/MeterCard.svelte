@@ -162,7 +162,7 @@
         {#if configured}
           <button
             type="button"
-            class="btn btn-sm"
+            class="btn"
             disabled={testing || !current.has_token}
             title={!current.has_token ? "Enter an access token under Configure." : undefined}
             onclick={runPageTest}
@@ -172,7 +172,7 @@
           <button type="button" class="btn" onclick={openConfigure}>Configure</button>
           <button
             type="button"
-            class="btn btn-sm btn-danger"
+            class="btn btn-danger"
             onclick={() => {
               disconnectError = "";
               disconnecting = true;

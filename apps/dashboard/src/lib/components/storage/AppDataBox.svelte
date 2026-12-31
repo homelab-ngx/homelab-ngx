@@ -1,12 +1,10 @@
 <script lang="ts">
   import { ExternalLink } from "@lucide/svelte";
-  import { Tooltip as BitsTooltip } from "bits-ui";
   import type { Schema } from "#lib/api/client.ts";
   import Pill from "#lib/components/Pill.svelte";
   import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
   import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
-  import Tooltip from "#lib/components/Tooltip.svelte";
   import { MANUAL_MOVE_DOCS_URL, appDataCandidates, suggestedAppDataPool } from "#lib/storage.ts";
 
   interface Props {
@@ -28,8 +26,7 @@
   });
 </script>
 
-<BitsTooltip.Provider delayDuration={250}>
-  <SettingsSection
+<SettingsSection
     anchor="app-data"
     title="App Data"
     help="Where new stacks keep their state, one subvolume per stack. Backups snapshot each subvolume before reading it. Existing stacks stay where they are until moved by hand."
@@ -39,14 +36,10 @@
       {#if statePill}
         <Pill tone={statePill.tone}>{statePill.label}</Pill>
       {:else}
-        <Tooltip class="inline-flex items-center rounded-sm p-1 -m-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-          <span class="inline-flex items-center" role="img" aria-label="Snapshotted before backups">
-            <StatusMark tone="ok" />
-          </span>
-          {#snippet content()}
-            Snapshotted before backups
-          {/snippet}
-        </Tooltip>
+        <span class="inline-flex items-center gap-1.5 text-xs text-muted">
+          <StatusMark tone="ok" />
+          Snapshotted before backups
+        </span>
       {/if}
     {/snippet}
     {#snippet actions()}
@@ -95,5 +88,4 @@
     {#if !isSet && candidates.length === 0}
       <p class="mt-3 text-muted">Create or mount a Cache or Pool first.</p>
     {/if}
-  </SettingsSection>
-</BitsTooltip.Provider>
+</SettingsSection>
