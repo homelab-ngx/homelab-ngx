@@ -3,17 +3,21 @@
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import type { HostSettings } from "#lib/host.ts";
 
   interface Props {
+    anchor?: string;
+    class?: string;
     settings: HostSettings;
     readOnly: boolean;
     onSaved: (s: HostSettings) => void;
   }
   type TLSMode = "starttls" | "tls" | "none";
 
-  let { settings, readOnly, onSaved }: Props = $props();
+  let { anchor, class: className = "", settings, readOnly, onSaved }: Props = $props();
   const id = $props.id();
 
   const TLS_OPTIONS: { value: TLSMode; label: string }[] = [
@@ -135,42 +139,30 @@
   }
 </script>
 
-<section aria-labelledby="{id}-h">
-  <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-    <div class="min-w-0">
-      <h3 id="{id}-h" class="font-semibold tracking-tight">Mail Relay</h3>
-      <p class="mt-1 text-xs text-muted">Relays outbound mail for the host and stacks on port 25.</p>
-    </div>
+<SettingsSection
+  {anchor}
+  title="Mail Relay"
+  description="Relays outbound mail for the host and stacks on port 25."
+  class={className}
+>
+  {#snippet status()}
     <Pill tone={active ? "ok" : "idle"}>{active ? "On" : "Off"}</Pill>
-  </div>
-
-  <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-    <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-      <Switch checked={active} label="Enable Mail Relay" disabled={readOnly || toggling} onChange={toggleEnabled} />
-      <button
-        type="button"
-        tabindex={-1}
-        disabled={readOnly || toggling}
-        class="cursor-pointer font-medium disabled:cursor-not-allowed disabled:opacity-50"
-        onclick={() => toggleEnabled(!active)}
-      >
-        Enable Mail Relay
-      </button>
-      {#if summary}
-        <span class="min-w-0 truncate text-muted" title={summary}>{summary}</span>
-      {:else}
-        <span class="text-muted">Not configured</span>
-      {/if}
-    </div>
-    {#if !readOnly}
-      <button type="button" class="btn btn-sm" disabled={toggling} onclick={() => openModal(configured ? smtp.enabled : true)}>Configure</button>
-    {/if}
+  {/snippet}
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+    <SettingsRow label="Enable Mail Relay" description={configured ? summary : "Not configured"}>
+      {#snippet control()}
+        <Switch checked={active} label="Enable Mail Relay" disabled={readOnly || toggling} onChange={toggleEnabled} />
+        {#if !readOnly}
+          <button type="button" class="btn" disabled={toggling} onclick={() => openModal(configured ? smtp.enabled : true)}>Configure</button>
+        {/if}
+      {/snippet}
+    </SettingsRow>
   </div>
 
   {#if toggleError}
     <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{toggleError}</p>
   {/if}
-</section>
+</SettingsSection>
 
 <Modal
   open={configuring}

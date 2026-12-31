@@ -21,6 +21,8 @@
     headerActions?: Snippet;
     /** Optional banner shown between the header and form fields. */
     banner?: Snippet;
+    /** Extra classes on the section, including the page's spacing rhythm. */
+    class?: string;
     /** Values from the NixOS configuration: shown, not changed. */
     readOnly: boolean;
     /** Something differs from what is stored. */
@@ -40,6 +42,7 @@
     status,
     headerActions,
     banner,
+    class: className = "",
     readOnly,
     dirty,
     problem = "",
@@ -106,11 +109,12 @@
   {status}
   actions={headerActions}
   {banner}
+  class={className}
   card={!flat}
   bodyClass={flat ? "mt-4" : "mt-3"}
 >
-  <form class={flat ? "grid gap-4" : "grid gap-3"} onsubmit={submit} oninput={clearSaved} onchange={clearSaved}>
-    <fieldset class={flat ? "grid gap-4" : "grid gap-3"} disabled={readOnly}>
+  <form class="grid gap-4" onsubmit={submit} oninput={clearSaved} onchange={clearSaved}>
+    <fieldset class="grid gap-4" disabled={readOnly}>
       {@render children()}
     </fieldset>
     {#if showActions}

@@ -145,59 +145,57 @@
   <AppliedStatus settings={s} />
 
   <div class="mt-6 divide-y divide-line">
-    <section id="tailscale" class="scroll-mt-16 pb-8">
-      {#key JSON.stringify(s.tailscale)}
-        <TailscaleCard
-          settings={s}
-          {readOnly}
-          onSaved={(next) => {
-            onHostSaved(next);
-            void reread(client, hostKeys.tailscale);
-          }}
-          status={st}
-          {loginPending}
-          {loginError}
-          onLogin={runLogin}
-        >
-          {#snippet headerStatus()}
-            <Pill tone={mark.tone}>{mark.word}</Pill>
-          {/snippet}
-          {#snippet headerActions()}
-            <RowMenu vertical name="Tailscale" items={tailscaleMenuItems} />
-          {/snippet}
-          {#snippet banner()}
-            {#if pending.any && st}
-              <div role="status" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
-                <div class="flex items-start gap-2">
-                  <StatusMark tone="warn" class="mt-1" />
-                  <div class="grid gap-0.5">
-                    <span class="font-medium">Awaiting approval</span>
-                    {#if pending.device}
-                      <span class="text-xs text-muted">Approve this host in the tailnet admin console so devices can reach it.</span>
-                    {:else}
-                      <span class="text-xs text-muted">Approve {pendingItems.join(", ")} in the tailnet admin console to activate.</span>
-                    {/if}
-                  </div>
+    {#key JSON.stringify(s.tailscale)}
+      <TailscaleCard
+        anchor="tailscale"
+        class="scroll-mt-16 py-8 first:pt-0"
+        settings={s}
+        {readOnly}
+        onSaved={(next) => {
+          onHostSaved(next);
+          void reread(client, hostKeys.tailscale);
+        }}
+        status={st}
+        {loginPending}
+        {loginError}
+        onLogin={runLogin}
+      >
+        {#snippet headerStatus()}
+          <Pill tone={mark.tone}>{mark.word}</Pill>
+        {/snippet}
+        {#snippet headerActions()}
+          <RowMenu vertical name="Tailscale" items={tailscaleMenuItems} />
+        {/snippet}
+        {#snippet banner()}
+          {#if pending.any && st}
+            <div role="status" class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-3 py-2.5">
+              <div class="flex items-start gap-2">
+                <StatusMark tone="warn" class="mt-1" />
+                <div class="grid gap-0.5">
+                  <span class="font-medium">Awaiting approval</span>
+                  {#if pending.device}
+                    <span class="text-xs text-muted">Approve this host in the tailnet admin console so devices can reach it.</span>
+                  {:else}
+                    <span class="text-xs text-muted">Approve {pendingItems.join(", ")} in the tailnet admin console to activate.</span>
+                  {/if}
                 </div>
-                {#if st.admin_url}
-                  <a class="btn btn-sm" href={st.admin_url} target="_blank" rel="noopener noreferrer">Open Admin Console</a>
-                {/if}
               </div>
-            {/if}
-          {/snippet}
-        </TailscaleCard>
-      {/key}
+              {#if st.admin_url}
+                <a class="btn btn-sm" href={st.admin_url} target="_blank" rel="noopener noreferrer">Open Admin Console</a>
+              {/if}
+            </div>
+          {/if}
+        {/snippet}
+      </TailscaleCard>
+    {/key}
 
-      {#if st?.state === "running" || (st?.total_peers ?? 0) > 0}
-        <TailscaleDevices status={st} />
-      {/if}
-    </section>
+    {#if st?.state === "running" || (st?.total_peers ?? 0) > 0}
+      <TailscaleDevices status={st} />
+    {/if}
 
-    <section id="wireguard" class="scroll-mt-16 pt-8">
-      {#key JSON.stringify([s.wireguard, s.ddns.enabled, s.ddns.name])}
-        <VpnCard settings={s} {readOnly} onSaved={onHostSaved} />
-      {/key}
-    </section>
+    {#key JSON.stringify([s.wireguard, s.ddns.enabled, s.ddns.name])}
+      <VpnCard anchor="wireguard" class="scroll-mt-16 py-8 last:pb-0" settings={s} {readOnly} onSaved={onHostSaved} />
+    {/key}
   </div>
 {:else}
   <p class="mt-4 text-muted">Loading…</p>

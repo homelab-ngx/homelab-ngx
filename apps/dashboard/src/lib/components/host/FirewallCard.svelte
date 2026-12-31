@@ -8,11 +8,13 @@
   import HostCard from "./HostCard.svelte";
 
   interface Props {
+    anchor?: string;
+    class?: string;
     settings: HostSettings;
     readOnly: boolean;
     onSaved: (s: HostSettings) => void;
   }
-  let { settings, readOnly, onSaved }: Props = $props();
+  let { anchor, class: className = "", settings, readOnly, onSaved }: Props = $props();
   const id = $props.id();
 
   type DraftOpening = { port: number; proto: "tcp" | "udp"; from: string[]; note?: string };
@@ -106,6 +108,8 @@
 
 <HostCard
   flat
+  {anchor}
+  class={className}
   title="Firewall"
   subtitle="Inbound ports open to the host, besides the built-in ones."
   {readOnly}
@@ -115,8 +119,8 @@
 >
   {#snippet headerActions()}
     {#if !readOnly}
-      <button type="button" class="btn btn-sm" onclick={openAdd}>
-        <Plus class="size-3.5 shrink-0" aria-hidden="true" />
+      <button type="button" class="btn" onclick={openAdd}>
+        <Plus class="size-4 shrink-0" aria-hidden="true" />
         <span>Add Opening</span>
       </button>
     {/if}

@@ -11,6 +11,7 @@
   import Switch from "#lib/components/Switch.svelte";
   import RouteForm from "#lib/components/routes/RouteForm.svelte";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import {
     fetchHostSettings,
     fetchTunnelStatus,
@@ -486,37 +487,27 @@
 {#if routes.error}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(routes.error)}</p>
 {:else if routes.data}
-  <section class="mt-6" aria-labelledby="custom-rules-h">
-    <div>
-      <h2 id="custom-rules-h" class="text-base font-semibold tracking-tight md:text-lg">Custom Proxy Rules</h2>
-      <p class="mt-0.5 text-xs text-muted">Proxy rules you added on this host.</p>
-    </div>
-    {#if manualRoutes.length > 0}
-      <div class="mt-3">
+  <div class="mt-6 divide-y divide-line">
+    <SettingsSection title="Custom Proxy Rules" description="Proxy rules you added on this host." class="scroll-mt-16 py-8 first:pt-0">
+      {#if manualRoutes.length > 0}
         {@render routesTable(manualRoutes, false)}
-      </div>
-    {:else}
-      <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
-        {stackFilter ? "No custom proxy rules target this stack." : "No custom proxy rules."}
-      </p>
-    {/if}
-  </section>
+      {:else}
+        <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">
+          {stackFilter ? "No custom proxy rules target this stack." : "No custom proxy rules."}
+        </p>
+      {/if}
+    </SettingsSection>
 
-  <section class="mt-8 border-t border-line pt-6" aria-labelledby="stack-rules-h">
-    <div>
-      <h2 id="stack-rules-h" class="text-base font-semibold tracking-tight md:text-lg">Stack Proxy Rules</h2>
-      <p class="mt-0.5 text-xs text-muted">Proxy rules created from installed stack manifests.</p>
-    </div>
-    {#if stackRoutes.length > 0}
-      <div class="mt-3">
+    <SettingsSection title="Stack Proxy Rules" description="Proxy rules created from installed stack manifests." class="scroll-mt-16 py-8 last:pb-0">
+      {#if stackRoutes.length > 0}
         {@render routesTable(stackRoutes, hasRemovedStackRoute)}
-      </div>
-    {:else}
-      <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">
-        {stackFilter ? "No stack proxy rules target this stack." : "No stack proxy rules."}
-      </p>
-    {/if}
-  </section>
+      {:else}
+        <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">
+          {stackFilter ? "No stack proxy rules target this stack." : "No stack proxy rules."}
+        </p>
+      {/if}
+    </SettingsSection>
+  </div>
 {:else}
   <p class="mt-4 text-muted">Loading…</p>
 {/if}

@@ -66,18 +66,20 @@
   </div>
 {/if}
 
-<div class="mt-6 space-y-6">
-  {#if start.error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(start.error)}</p>{/if}
+<div class="mt-6 divide-y divide-line">
+  {#if start.error}
+    <div class="scroll-mt-16 py-8 first:pt-0"><p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(start.error)}</p></div>
+  {/if}
   {#if audits.error}
-    <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(audits.error)}</p>
+    <div class="scroll-mt-16 py-8 first:pt-0"><p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(audits.error)}</p></div>
   {:else if audits.data && !latest && !running}
-    <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No audits have been run.</p>
+    <div class="scroll-mt-16 py-8 first:pt-0"><p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No audits have been run.</p></div>
   {/if}
   {#if shown.data}
     {#if shown.data.result === "running"}<AuditProgress audit={shown.data} />{/if}
     {#if shown.data.result !== "running" || shown.data.progress.done > 0}<AuditReport audit={shown.data} />{/if}
   {:else if shown.error}
-    <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(shown.error)}</p>
+    <div class="scroll-mt-16 py-8 first:pt-0"><p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(shown.error)}</p></div>
   {/if}
 </div>
 

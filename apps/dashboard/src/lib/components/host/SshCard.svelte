@@ -3,15 +3,18 @@
   import { untrack } from "svelte";
   import { api, call } from "#lib/api/client.ts";
   import Modal from "#lib/components/Modal.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
   import { changed, type HostSettings } from "#lib/host.ts";
   import HostCard from "./HostCard.svelte";
 
   interface Props {
+    anchor?: string;
+    class?: string;
     settings: HostSettings;
     readOnly: boolean;
     onSaved: (s: HostSettings) => void;
   }
-  let { settings, readOnly, onSaved }: Props = $props();
+  let { anchor, class: className = "", settings, readOnly, onSaved }: Props = $props();
   const id = $props.id();
 
   const stored = () => (settings.host.ssh_keys ?? []).map((k) => k.trim()).filter(Boolean);
@@ -61,6 +64,8 @@
 
 <HostCard
   flat
+  {anchor}
+  class={className}
   title="SSH"
   subtitle="Keys that may log in as root."
   {readOnly}
@@ -70,8 +75,8 @@
 >
   {#snippet headerActions()}
     {#if !readOnly}
-      <button type="button" class="btn btn-sm" onclick={openAdd}>
-        <Plus class="size-3.5 shrink-0" aria-hidden="true" />
+      <button type="button" class="btn" onclick={openAdd}>
+        <Plus class="size-4 shrink-0" aria-hidden="true" />
         <span>Add SSH Key</span>
       </button>
     {/if}
@@ -80,27 +85,28 @@
   {#if keys.length === 0}
     <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No SSH keys configured.</p>
   {:else}
-    <ul class="divide-y divide-line rounded-lg border border-line bg-surface">
+    <div class="divide-y divide-line rounded-lg border border-line bg-surface">
       {#each keys as raw, i (`${i}-${raw}`)}
         {@const parsed = parseSshKey(raw, i)}
-        <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div class="min-w-0 flex-1">
-            <div class="flex flex-wrap items-center gap-2">
-              <span class="font-medium text-fg">{parsed.comment}</span>
+        <SettingsRow label={parsed.comment}>
+          {#snippet detail()}
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
               {#if parsed.type}
                 <span class="rounded border border-line bg-sunken px-1.5 py-0.5 text-xs text-muted">{parsed.type}</span>
               {/if}
+              <span class="min-w-0 max-w-full truncate text-xs text-muted tabular-nums" title={parsed.raw}>{parsed.preview}</span>
             </div>
-            <p class="mt-0.5 truncate text-xs text-muted tabular-nums" title={parsed.raw}>{parsed.preview}</p>
-          </div>
-          {#if !readOnly}
-            <button type="button" class="btn btn-sm shrink-0" aria-label="Remove {parsed.comment}" onclick={() => keys.splice(i, 1)}>
-              Remove
-            </button>
-          {/if}
-        </li>
+          {/snippet}
+          {#snippet control()}
+            {#if !readOnly}
+              <button type="button" class="btn btn-sm shrink-0" aria-label="Remove {parsed.comment}" onclick={() => keys.splice(i, 1)}>
+                Remove
+              </button>
+            {/if}
+          {/snippet}
+        </SettingsRow>
       {/each}
-    </ul>
+    </div>
   {/if}
 </HostCard>
 

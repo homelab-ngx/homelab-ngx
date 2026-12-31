@@ -1,5 +1,7 @@
 <script lang="ts">
   import type { Schema } from "#lib/api/client.ts";
+  import SegmentedControl from "#lib/components/settings/SegmentedControl.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
   import { joinList, splitList } from "#lib/host.ts";
 
   type IPv4 = Schema<"IPv4">;
@@ -21,54 +23,49 @@
 </script>
 
 <!-- DHCP or a static IPv4 address for the wired interfaces. -->
-<fieldset class="grid gap-3" {disabled}>
-  <legend class="mb-1 text-muted">IPv4 Mode</legend>
-  <div class="flex flex-wrap gap-2">
-    <label
-      class="flex items-center gap-2 rounded-md border px-3 py-2 {disabled
-        ? 'cursor-not-allowed opacity-60'
-        : 'cursor-pointer'} {value.mode === 'dhcp' ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}"
-    >
-      <input type="radio" class="accent-accent" name="{id}-mode" value="dhcp" bind:group={value.mode} />
-      <span>DHCP</span>
-    </label>
-    <label
-      class="flex items-center gap-2 rounded-md border px-3 py-2 {disabled
-        ? 'cursor-not-allowed opacity-60'
-        : 'cursor-pointer'} {value.mode === 'static' ? 'border-accent bg-accent-soft' : 'border-line bg-surface'}"
-    >
-      <input type="radio" class="accent-accent" name="{id}-mode" value="static" bind:group={value.mode} />
-      <span>Static</span>
-    </label>
-  </div>
-  {#if value.mode === "static"}
-    <div class="grid max-w-2xl gap-3 sm:grid-cols-3">
-      <div class="grid gap-1">
-        <label for="{id}-addr" class="text-muted">Address</label>
-        <input id="{id}-addr" class="input" autocomplete="off" placeholder="192.168.1.20/24" bind:value={value.address} />
-      </div>
-      <div class="grid gap-1">
-        <label for="{id}-gw" class="text-muted">Gateway</label>
-        <input id="{id}-gw" class="input" autocomplete="off" placeholder="192.168.1.1" bind:value={value.gateway} />
-      </div>
-      <div class="grid gap-1">
-        <label for="{id}-dns" class="text-muted">DNS</label>
-        <input
-          id="{id}-dns"
-          class="input"
-          autocomplete="off"
-          placeholder="192.168.1.1"
-          value={dnsText}
-          oninput={(e) => {
-            rawDns = e.currentTarget.value;
-            value.dns = splitList(e.currentTarget.value);
-          }}
-          onchange={(e) => {
-            value.dns = splitList(e.currentTarget.value);
-            rawDns = null;
-          }}
-        />
-      </div>
-    </div>
-  {/if}
-</fieldset>
+<SettingsRow label="IPv4 Mode" description="Static sets the address, gateway, and DNS by hand.">
+  {#snippet control()}
+    <SegmentedControl
+      label="IPv4 Mode"
+      value={value.mode}
+      {disabled}
+      options={[
+        { value: "dhcp", label: "DHCP" },
+        { value: "static", label: "Static" },
+      ]}
+      onChange={(v) => (value.mode = v as IPv4["mode"])}
+    />
+  {/snippet}
+</SettingsRow>
+{#if value.mode === "static"}
+  <SettingsRow label="Address" for="{id}-addr">
+    {#snippet control()}
+      <input id="{id}-addr" class="input w-56 max-w-full" autocomplete="off" placeholder="192.168.1.20/24" disabled={disabled} bind:value={value.address} />
+    {/snippet}
+  </SettingsRow>
+  <SettingsRow label="Gateway" for="{id}-gw">
+    {#snippet control()}
+      <input id="{id}-gw" class="input w-56 max-w-full" autocomplete="off" placeholder="192.168.1.1" disabled={disabled} bind:value={value.gateway} />
+    {/snippet}
+  </SettingsRow>
+  <SettingsRow label="DNS" for="{id}-dns" description="Separate servers with commas.">
+    {#snippet control()}
+      <input
+        id="{id}-dns"
+        class="input w-72 max-w-full"
+        autocomplete="off"
+        placeholder="192.168.1.1"
+        disabled={disabled}
+        value={dnsText}
+        oninput={(e) => {
+          rawDns = e.currentTarget.value;
+          value.dns = splitList(e.currentTarget.value);
+        }}
+        onchange={(e) => {
+          value.dns = splitList(e.currentTarget.value);
+          rawDns = null;
+        }}
+      />
+    {/snippet}
+  </SettingsRow>
+{/if}

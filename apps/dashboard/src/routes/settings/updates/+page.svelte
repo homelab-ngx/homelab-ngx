@@ -4,6 +4,8 @@
   import { keys, markStale, poll } from "#lib/api/queries.ts";
   import PowerDialog from "#lib/components/PowerDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import { changelogKey, fetchChangelog } from "#lib/components/core/changelog.ts";
   import DeployCard from "#lib/components/core/DeployCard.svelte";
@@ -279,19 +281,25 @@
   {/if}
 
   {#if stackSettings.data}
-    <section class="mt-8 border-t border-line pt-8" aria-labelledby="stacks-h">
-      <h2 id="stacks-h" class="text-base font-semibold tracking-tight md:text-lg">Stack Updates</h2>
-      <p class="mt-1 text-xs text-muted">Dependency updates run at night, at most once a week. App updates require approval.</p>
-      <div class="mt-4 flex items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-        <span>Quiet Dependency Updates</span>
-        <Switch
-          checked={stackSettings.data.quiet_updates === "dependencies"}
-          label="Quiet Dependency Updates"
-          disabled={setQuiet.isPending}
-          onChange={(on) => setQuiet.mutate(on)}
-        />
+    <SettingsSection
+      anchor="stacks"
+      title="Stack Updates"
+      description="Dependency updates run at night, at most once a week. App updates require approval."
+      class="mt-8 border-t border-line pt-8"
+    >
+      <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+        <SettingsRow label="Quiet Dependency Updates">
+          {#snippet control()}
+            <Switch
+              checked={stackSettings.data.quiet_updates === "dependencies"}
+              label="Quiet Dependency Updates"
+              disabled={setQuiet.isPending}
+              onChange={(on) => setQuiet.mutate(on)}
+            />
+          {/snippet}
+        </SettingsRow>
       </div>
-    </section>
+    </SettingsSection>
   {/if}
 </div>
 

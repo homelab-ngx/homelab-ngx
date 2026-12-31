@@ -14,6 +14,7 @@
   import SigninCard from "#lib/components/host/SigninCard.svelte";
   import TunnelConnection from "#lib/components/host/TunnelConnection.svelte";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import {
     fetchHostSettings,
     fetchSigninStatus,
@@ -203,42 +204,36 @@
   <AppliedStatus settings={s} />
 
   <div class="mt-6 divide-y divide-line">
-    <section id="domains" class="scroll-mt-16 pb-8">
-      {#key JSON.stringify(s.domain)}
-        <DomainCard settings={s} {readOnly} onSaved={onHostSaved} />
-      {/key}
-    </section>
+    {#key JSON.stringify(s.domain)}
+      <DomainCard anchor="domains" class="scroll-mt-16 py-8 first:pt-0" settings={s} {readOnly} onSaved={onHostSaved} />
+    {/key}
 
-    <section id="tunnel" class="scroll-mt-16 py-8">
-      <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-2">
-        <div class="min-w-0">
-          <h2 class="text-base font-semibold tracking-tight md:text-lg">Cloudflare Tunnel</h2>
-          <p class="mt-1 text-xs text-muted">Publish selected proxy rules through Cloudflare without opening router ports.</p>
-        </div>
-        <div class="flex shrink-0 flex-wrap items-center gap-3">
-          {#if tunnelHeaderPill}<Pill tone={tunnelHeaderPill.tone}>{tunnelHeaderPill.word}</Pill>{/if}
-          {#if s.tunnel.credentials_set && !readOnly}
-            <Switch checked={s.tunnel.enabled} label="Cloudflare Tunnel" disabled={tunnelPending} onChange={toggleEnabled} />
-          {/if}
-          <RowMenu vertical name="Cloudflare Tunnel" items={tunnelHeaderItems} />
-        </div>
-      </div>
+    <SettingsSection
+      anchor="tunnel"
+      title="Cloudflare Tunnel"
+      description="Publish selected proxy rules through Cloudflare without opening router ports."
+      class="scroll-mt-16 py-8"
+    >
+      {#snippet status()}
+        {#if tunnelHeaderPill}<Pill tone={tunnelHeaderPill.tone}>{tunnelHeaderPill.word}</Pill>{/if}
+        {#if s.tunnel.credentials_set && !readOnly}
+          <Switch checked={s.tunnel.enabled} label="Cloudflare Tunnel" disabled={tunnelPending} onChange={toggleEnabled} />
+        {/if}
+        <RowMenu vertical name="Cloudflare Tunnel" items={tunnelHeaderItems} />
+      {/snippet}
+      <TunnelConnection
+        tunnel={s.tunnel}
+        status={st}
+        login={l}
+        {readOnly}
+        pending={tunnelPending}
+        error={tunnelError}
+        onConnect={connect}
+        onCancel={cancelLogin}
+      />
+    </SettingsSection>
 
-      <div class="mt-4">
-        <TunnelConnection
-          tunnel={s.tunnel}
-          status={st}
-          login={l}
-          {readOnly}
-          pending={tunnelPending}
-          error={tunnelError}
-          onConnect={connect}
-          onCancel={cancelLogin}
-        />
-      </div>
-    </section>
-
-    <section id="signin" class="scroll-mt-16 pt-8">
+    <section id="signin" class="scroll-mt-16 py-8 last:pb-0">
       {#key JSON.stringify(s.signin)}
         <SigninCard
           settings={s}
@@ -250,7 +245,7 @@
       {/key}
 
       {#if s.signin.enabled || callbackUrls.length > 0}
-        <div class="mt-5 overflow-hidden rounded-lg border border-line bg-surface">
+        <div class="mt-4 overflow-hidden rounded-lg border border-line bg-surface">
           <div class="px-4 py-3">
             <h3 class="font-semibold">
               <Help label="Callback URLs">Register these redirect URLs in your OIDC provider client, one per domain with sign-in proxy rules.</Help>

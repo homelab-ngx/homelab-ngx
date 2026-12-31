@@ -4,6 +4,7 @@
   import Disclosure from "#lib/components/Disclosure.svelte";
   import HostCard from "#lib/components/host/HostCard.svelte";
   import Pill from "#lib/components/Pill.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
   import { appliedState, PROFILES, sameDrivers, TUNABLES, tunableRow, wiredDrivers, type PowerProfile, type PowerProfileStatus, type TunableRow } from "#lib/power-profile.ts";
 
   const PROFILE_NOTE: Record<PowerProfile, string> = {
@@ -19,10 +20,12 @@
   }
 
   interface Props {
+    anchor?: string;
+    class?: string;
     current: PowerProfileStatus;
     onSaved: (s: PowerProfileStatus) => void;
   }
-  let { current, onSaved }: Props = $props();
+  let { anchor, class: className = "", current, onSaved }: Props = $props();
   const id = $props.id();
   // A draft of the stored choice; the page remounts the card after an Apply.
   let profile = $state(untrack(() => current.profile));
@@ -36,6 +39,8 @@
 
 <HostCard
   flat
+  {anchor}
+  class={className}
   title="Power Profile"
   subtitle="How far the host goes to save power."
   help="Power saver turns on PCIe link sleep on every link and autosuspend on every USB device; some USB sticks drop out under it. A wired network card sleeps only when its driver is ticked under Wired Cards: some drop received packets while asleep, counted as missed. Balanced keeps the safe savings. Performance holds the CPU at full speed."
@@ -60,34 +65,32 @@
       {/each}
     </div>
   </fieldset>
-  {#if current.governors.length}
-    <div class="grid max-w-xs gap-1">
-      <div class="flex items-baseline justify-between gap-2">
-        <label for="{id}-gov" class="text-muted">CPU Governor</label>
-        <span class="text-xs text-muted">(optional)</span>
-      </div>
-      <select id="{id}-gov" class="input w-full" bind:value={governor}>
-        <option value="">The profile's</option>
-        {#each current.governors as g (g)}<option value={g}>{g}</option>{/each}
-      </select>
-    </div>
-  {/if}
-  {#if drivers.length}
-    <fieldset class="grid gap-2">
-      <legend class="text-muted">Wired Cards</legend>
-      <div class="grid gap-2 rounded-lg border border-line bg-surface px-4 py-3">
-        <p class="text-xs text-muted">Sleeping wired cards may miss incoming packets.</p>
-        <div class="divide-y divide-line">
-          {#each drivers as d (d.driver)}
-            <label class="flex cursor-pointer items-baseline gap-2.5 py-2 first:pt-0 last:pb-0">
-              <input type="checkbox" class="accent-accent" value={d.driver} bind:group={wiredSleep} />
-              <span>{d.driver} <span class="text-xs text-muted">{d.cards}</span></span>
-            </label>
-          {/each}
-        </div>
-      </div>
-    </fieldset>
-  {/if}
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+    {#if current.governors.length}
+      <SettingsRow label="CPU Governor" for="{id}-gov" description="Leave empty to use the profile's choice.">
+        {#snippet control()}
+          <select id="{id}-gov" class="input w-56 max-w-full" bind:value={governor}>
+            <option value="">The profile's</option>
+            {#each current.governors as g (g)}<option value={g}>{g}</option>{/each}
+          </select>
+        {/snippet}
+      </SettingsRow>
+    {/if}
+    {#if drivers.length}
+      <SettingsRow label="Wired Cards" description="Sleeping wired cards may miss incoming packets.">
+        {#snippet control()}
+          <div class="grid gap-1.5">
+            {#each drivers as d (d.driver)}
+              <label class="flex cursor-pointer items-baseline gap-2.5">
+                <input type="checkbox" class="accent-accent" value={d.driver} bind:group={wiredSleep} />
+                <span>{d.driver} <span class="text-xs text-muted">{d.cards}</span></span>
+              </label>
+            {/each}
+          </div>
+        {/snippet}
+      </SettingsRow>
+    {/if}
+  </div>
   {#if current.tunables.length}
     <Disclosure label="Tunables" summary={refused ? `${set} set, ${refused} refused` : `${set} set`}>
       <ul class="mt-2 divide-y divide-line">

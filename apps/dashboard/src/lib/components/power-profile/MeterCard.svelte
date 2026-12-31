@@ -3,14 +3,18 @@
   import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import { meterState, type PowerMeter, type PowerMeterTest } from "#lib/power-meter.ts";
   import { watts } from "#lib/power-profile.ts";
 
   interface Props {
+    anchor?: string;
+    class?: string;
     current: PowerMeter;
     onSaved: (m: PowerMeter) => void;
   }
-  let { current, onSaved }: Props = $props();
+  let { anchor = "meter", class: className = "", current, onSaved }: Props = $props();
   const id = $props.id();
 
   const STATE_LABEL: Record<PowerMeter["state"], string> = {
@@ -132,57 +136,53 @@
   }
 </script>
 
-<section id="meter" class="scroll-mt-16" aria-labelledby="{id}-h">
-  <div class="min-w-0">
-    <h2 id="{id}-h" class="text-base font-semibold tracking-tight md:text-lg">
-      <Help label="Power Meter">
-        The daemon reads a power sensor from Home Assistant, such as the plug this host is plugged into, to show its draw at the wall. Create a long-lived
-        access token on your Home Assistant profile page.
-      </Help>
-    </h2>
-    <p class="mt-1 text-xs text-muted">A smart plug in Home Assistant.</p>
-  </div>
-
+<SettingsSection
+  anchor={anchor}
+  title="Power Meter"
+  help="The daemon reads a power sensor from Home Assistant, such as the plug this host is plugged into, to show its draw at the wall. Create a long-lived access token on your Home Assistant profile page."
+  description="A smart plug in Home Assistant."
+  class={className}
+>
   {#if current.detail}
     <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{current.detail}</p>
   {/if}
 
-  <div class="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-    <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-      <Pill tone={mark.tone}>{STATE_LABEL[current.state]}</Pill>
-      {#if configured}
-        {#if current.state === "connected" && current.watts !== null}
-          <span class="font-semibold tabular-nums">{watts(current.watts)}</span>
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+    <SettingsRow
+      label="Connection"
+      description={configured ? current.name || current.entity : "Not configured"}
+    >
+      {#snippet detail()}
+        {#if configured && current.state === "connected" && current.watts !== null}
+          <p class="font-semibold tabular-nums">{watts(current.watts)}</p>
         {/if}
-        <span class="min-w-0 truncate text-muted" title={current.name || current.entity}>{current.name || current.entity}</span>
-      {:else}
-        <span class="text-muted">Not configured</span>
-      {/if}
-    </div>
-    <div class="flex shrink-0 flex-wrap items-center gap-2">
-      {#if configured}
-        <button
-          type="button"
-          class="btn btn-sm"
-          disabled={testing || !current.has_token}
-          title={!current.has_token ? "Enter an access token under Configure." : undefined}
-          onclick={runPageTest}
-        >
-          {testing ? "Testing…" : "Test"}
-        </button>
-        <button type="button" class="btn btn-sm" onclick={openConfigure}>Configure</button>
-        <button
-          type="button"
-          class="btn btn-sm btn-danger"
-          onclick={() => {
-            disconnectError = "";
-            disconnecting = true;
-          }}>Disconnect</button
-        >
-      {:else}
-        <button type="button" class="btn" onclick={openConfigure}>Configure</button>
-      {/if}
-    </div>
+      {/snippet}
+      {#snippet control()}
+        <Pill tone={mark.tone}>{STATE_LABEL[current.state]}</Pill>
+        {#if configured}
+          <button
+            type="button"
+            class="btn btn-sm"
+            disabled={testing || !current.has_token}
+            title={!current.has_token ? "Enter an access token under Configure." : undefined}
+            onclick={runPageTest}
+          >
+            {testing ? "Testing…" : "Test"}
+          </button>
+          <button type="button" class="btn" onclick={openConfigure}>Configure</button>
+          <button
+            type="button"
+            class="btn btn-sm btn-danger"
+            onclick={() => {
+              disconnectError = "";
+              disconnecting = true;
+            }}>Disconnect</button
+          >
+        {:else}
+          <button type="button" class="btn" onclick={openConfigure}>Configure</button>
+        {/if}
+      {/snippet}
+    </SettingsRow>
   </div>
 
   {#if pageTest?.ok}
@@ -194,7 +194,7 @@
   {:else if pageTestError}
     <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{pageTestError}</p>
   {/if}
-</section>
+</SettingsSection>
 
 <Modal
   open={configuring}

@@ -3,6 +3,7 @@
   import { api, call } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
   import { changed, primaryDomain, signinPill, type HostSettings, type SigninStatus } from "#lib/host.ts";
   import type { HostRoute } from "#lib/routes.ts";
   import HostCard from "./HostCard.svelte";
@@ -96,72 +97,75 @@
     <Pill tone={gatePill.tone}>{gatePill.word}</Pill>
   {/snippet}
 
-  <div class="grid gap-4">
-    <div class="grid max-w-md gap-1">
-      <div class="text-muted">
-        <Help label="Provider Proxy Rule">Proxy rule serving your OIDC provider stack. Its https:// address is used as the issuer.</Help>
-      </div>
-      <select aria-label="Provider Proxy Rule" class="input" bind:value={draft.providerRouteId}>
-        <option value="0">None (Off)</option>
-        {#each eligibleRoutes as r (r.id)}
-          <option value={String(r.id)}>{r.host}</option>
-        {/each}
-      </select>
-    </div>
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+    <SettingsRow
+      label="Provider Proxy Rule"
+      help="Proxy rule serving your OIDC provider stack. Its https:// address is used as the issuer."
+      for="{id}-provider"
+    >
+      {#snippet control()}
+        <select id="{id}-provider" aria-label="Provider Proxy Rule" class="input w-72 max-w-full" bind:value={draft.providerRouteId}>
+          <option value="0">None (Off)</option>
+          {#each eligibleRoutes as r (r.id)}
+            <option value={String(r.id)}>{r.host}</option>
+          {/each}
+        </select>
+      {/snippet}
+    </SettingsRow>
 
     {#if providerId > 0}
       {#if issuerPreview}
-        <div class="grid gap-0.5">
-          <span class="label">Issuer</span>
-          <span class="truncate">{issuerPreview}</span>
-        </div>
+        <SettingsRow label="Issuer">
+          {#snippet control()}
+            <span class="block max-w-72 truncate" title={issuerPreview}>{issuerPreview}</span>
+          {/snippet}
+        </SettingsRow>
       {/if}
-      <div class="grid max-w-2xl gap-3 sm:grid-cols-2">
-        <div class="grid gap-1">
-          <label for="{id}-client-id" class="text-muted">Client ID</label>
-          <input
-            id="{id}-client-id"
-            class="input"
-            autocomplete="off"
-            bind:value={draft.clientId}
-          />
-        </div>
-        <div class="grid gap-1">
-          <label for="{id}-client-secret" class="text-muted">Client Secret</label>
+      <SettingsRow label="Client ID" for="{id}-client-id">
+        {#snippet control()}
+          <input id="{id}-client-id" class="input w-72 max-w-full" autocomplete="off" bind:value={draft.clientId} />
+        {/snippet}
+      </SettingsRow>
+      <SettingsRow label="Client Secret" for="{id}-client-secret">
+        {#snippet control()}
           <input
             id="{id}-client-secret"
-            class="input"
+            class="input w-72 max-w-full"
             type="password"
             autocomplete="new-password"
             placeholder={settings.signin.client_secret_set ? "Stored; type to replace" : ""}
             bind:value={draft.clientSecret}
           />
-        </div>
-      </div>
+        {/snippet}
+      </SettingsRow>
     {/if}
 
-    <div class="grid gap-1">
-      <div class="flex max-w-xs items-baseline justify-between gap-2">
-        <div class="text-muted">
-          <Help label="Gate Label">Reserved DNS label in every domain for the sign-in gate, such as signin.example.com.</Help>
-        </div>
-        <span class="text-xs text-muted">(optional)</span>
-      </div>
-      <div class="flex flex-wrap items-center gap-1.5">
-        <input
-          aria-label="Gate Label"
-          class="input max-w-xs"
-          autocomplete="off"
-          placeholder="signin"
-          bind:value={draft.gateLabel}
-        />
-        {#if primaryName}
-          <span class="truncate text-xs text-muted">.{primaryName}</span>
+    <SettingsRow
+      label="Gate Label"
+      help="Reserved DNS label in every domain for the sign-in gate, such as signin.example.com."
+      for="{id}-gate-label"
+      description="(optional)"
+    >
+      {#snippet detail()}
+        {#if gatePreview}
+          <p class="truncate text-xs text-muted">{gatePreview}</p>
         {/if}
-      </div>
-      {#if gatePreview}
-        <p class="truncate text-xs text-muted">{gatePreview}</p>
-      {/if}
-    </div>
+      {/snippet}
+      {#snippet control()}
+        <div class="flex flex-wrap items-center gap-1.5">
+          <input
+            id="{id}-gate-label"
+            aria-label="Gate Label"
+            class="input w-40 max-w-full"
+            autocomplete="off"
+            placeholder="signin"
+            bind:value={draft.gateLabel}
+          />
+          {#if primaryName}
+            <span class="truncate text-xs text-muted">.{primaryName}</span>
+          {/if}
+        </div>
+      {/snippet}
+    </SettingsRow>
   </div>
 </HostCard>

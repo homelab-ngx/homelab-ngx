@@ -13,6 +13,8 @@
   import Pill from "#lib/components/Pill.svelte";
   import ProgressBar from "#lib/components/ProgressBar.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import { clockTime, dateTime, dayKey, duration } from "#lib/format.ts";
@@ -566,9 +568,8 @@
 </section>
 
 <!-- 2. Independent Component Versions -->
-<section class="mt-8 border-t border-line pt-8" aria-labelledby="{id}-versions">
-  <h2 id="{id}-versions" class="text-base font-semibold tracking-tight md:text-lg">Versions</h2>
-  <div class="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
+<SettingsSection title="Versions" class="mt-8 border-t border-line pt-8">
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
     <!-- Live Extension Row -->
     <div class="grid grid-cols-1 gap-y-1.5 px-4 py-3 sm:grid-cols-[minmax(0,11rem)_minmax(0,9rem)_minmax(0,1fr)_auto] sm:items-center sm:gap-x-4">
       <div class="flex items-center justify-between gap-2 sm:contents">
@@ -646,30 +647,30 @@
       <Help label="Start Check Failed">This version ran before, so the host stayed up. Fix the cause or pick another version under Versions on This Host.</Help>: {image.boot_check}
     </p>
   {/if}
-</section>
+</SettingsSection>
 
 <!-- 3. Automatic Updates, Versions on This Host, Development -->
-<section class="mt-8 border-t border-line pt-8" aria-labelledby="{id}-auto">
-  <h2 id="{id}-auto" class="text-base font-semibold tracking-tight md:text-lg">Automatic Updates</h2>
-  <div class="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-line bg-surface px-4 py-3">
-    <Help label="Update Automatically" class="font-medium">Downloads and installs new releases at this time of day and reboots when needed. Off: checks every two hours without downloading.</Help>
-    <div class="flex items-center gap-2.5">
-      {#if auto}
-        <input
-          type="time"
-          class="input max-w-36 tabular-nums"
-          aria-label="Time of the automatic update"
-          value={autoAt}
-          oninput={(e) => (autoAtDraft = e.currentTarget.value)}
-          onchange={(e) => saveAuto(auto, e.currentTarget.value)}
-          disabled={op.isPending}
-        />
-      {/if}
-      <Switch checked={auto} label="Update Automatically" disabled={op.isPending} onChange={(on) => saveAuto(on, autoAt)} />
-    </div>
-  </div>
-
-  <div class="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
+<SettingsSection title="Automatic Updates" class="mt-8 border-t border-line pt-8">
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+    <SettingsRow
+      label="Update Automatically"
+      help="Downloads and installs new releases at this time of day and reboots when needed. Off: checks every two hours without downloading."
+    >
+      {#snippet control()}
+        {#if auto}
+          <input
+            type="time"
+            class="input max-w-36 tabular-nums"
+            aria-label="Time of the automatic update"
+            value={autoAt}
+            oninput={(e) => (autoAtDraft = e.currentTarget.value)}
+            onchange={(e) => saveAuto(auto, e.currentTarget.value)}
+            disabled={op.isPending}
+          />
+        {/if}
+        <Switch checked={auto} label="Update Automatically" disabled={op.isPending} onChange={(on) => saveAuto(on, autoAt)} />
+      {/snippet}
+    </SettingsRow>
     <div class="px-4 py-3">
       <Disclosure section label="Versions on This Host" summary={slotSummary || undefined} remember="updates-versions">
         {#snippet help()}Keeps the active OS Image and one fallback slot. Boots the fallback automatically if an update fails.{/snippet}
@@ -730,22 +731,23 @@
       </div>
     {/if}
   </div>
-</section>
+</SettingsSection>
 
 <!-- 4. Release Notes -->
 {#if isCurrentView || earlierReleases.length > 0}
-  <section class="mt-8 border-t border-line pt-8" aria-labelledby="{id}-changelog">
-    <div class="flex flex-wrap items-center justify-between gap-2">
-      <h2 id="{id}-changelog" class="text-base font-semibold tracking-tight md:text-lg">
-        Release Notes{#if isCurrentView && activeNote}<span class="ml-2 font-normal text-muted tabular-nums">v{activeNote.version}</span>{/if}
-      </h2>
-      {#if isCurrentView && activeNote?.url}
+  <SettingsSection
+    title="Release Notes"
+    description={isCurrentView && activeNote ? `v${activeNote.version}` : undefined}
+    class="mt-8 border-t border-line pt-8"
+  >
+    {#if isCurrentView && activeNote?.url}
+      {#snippet actions()}
         <a class="link inline-flex items-center gap-1 text-xs" href={activeNote.url} target="_blank" rel="noreferrer">
           View Release Notes<ExternalLink class="size-3" aria-hidden="true" />
         </a>
-      {/if}
-    </div>
-    <div class="mt-4 divide-y divide-line rounded-lg border border-line bg-surface">
+      {/snippet}
+    {/if}
+    <div class="divide-y divide-line rounded-lg border border-line bg-surface">
       {#if isCurrentView}
         <div class="px-4 py-3.5">
           {#if changelogLoading && !activeNote}
@@ -781,7 +783,7 @@
         </div>
       {/if}
     </div>
-  </section>
+  </SettingsSection>
 {/if}
 
 <!-- Install / Reboot Choices Modal -->

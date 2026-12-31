@@ -64,4 +64,24 @@ describe("settings components", () => {
     const slot = screen.getByRole("img", { name: "Control" }).parentElement;
     expect(slot?.className).toContain("shrink-0");
   });
+
+  it("SettingsRow renders optional detail facts and SegmentedControl disables its radios", async () => {
+    const detail = snippet('<span>Current server</span>');
+    render(SettingsRow, { props: { label: "Time Sync", description: "Sync the host clock.", detail } });
+    expect(screen.getByText("Current server")).toBeTruthy();
+    cleanup();
+    render(SegmentedControl, {
+      props: {
+        label: "Format",
+        value: "24h",
+        disabled: true,
+        options: [
+          { value: "24h", label: "24-Hour" },
+          { value: "12h", label: "12-Hour" },
+        ],
+        onChange: vi.fn(),
+      },
+    });
+    expect((screen.getByRole("radio", { name: "12-Hour" }) as HTMLButtonElement).disabled).toBe(true);
+  });
 });

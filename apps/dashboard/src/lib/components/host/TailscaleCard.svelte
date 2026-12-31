@@ -8,6 +8,7 @@
   import Pill from "#lib/components/Pill.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import Switch from "#lib/components/Switch.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
   import { dateTime } from "#lib/format.ts";
   import {
     changed,
@@ -22,6 +23,8 @@
   import HostCard from "./HostCard.svelte";
 
   interface Props {
+    anchor?: string;
+    class?: string;
     settings: HostSettings;
     readOnly: boolean;
     onSaved: (s: HostSettings) => void;
@@ -34,6 +37,8 @@
     banner?: Snippet;
   }
   let {
+    anchor,
+    class: className = "",
     settings,
     readOnly,
     onSaved,
@@ -138,6 +143,8 @@
 
 <HostCard
   flat
+  {anchor}
+  class={className}
   title="Tailscale"
   subtitle="Reach the host from devices on a tailnet."
   status={headerStatus}
@@ -229,17 +236,15 @@
     </div>
   {/if}
 
-  <div class="space-y-3 rounded-lg border border-line bg-surface p-4">
-    <div class="flex items-center justify-between gap-4">
-      <div class="min-w-0">
-        <p class="font-medium">Enable Tailscale</p>
-        <p class="mt-0.5 text-xs text-muted">Connect this host to your tailnet.</p>
-      </div>
-      <Switch checked={draft.enabled} label="Enable Tailscale" disabled={readOnly} onChange={(v) => (draft.enabled = v)} />
-    </div>
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+    <SettingsRow label="Enable Tailscale" description="Connect this host to your tailnet.">
+      {#snippet control()}
+        <Switch checked={draft.enabled} label="Enable Tailscale" disabled={readOnly} onChange={(v) => (draft.enabled = v)} />
+      {/snippet}
+    </SettingsRow>
 
     {#if showIdentity && st}
-      <dl class="grid grid-cols-1 gap-x-6 gap-y-2.5 border-t border-line pt-3 sm:grid-cols-2">
+      <dl class="grid grid-cols-1 gap-x-6 gap-y-2.5 px-4 py-4 sm:grid-cols-2">
         {#if st.tailnet}
           <div class="min-w-0">
             <dt class="label">Tailnet</dt>
@@ -291,7 +296,7 @@
     {/if}
 
     {#if hasLoginAction}
-      <div class="flex flex-wrap items-center gap-2 border-t border-line pt-3">
+      <div class="flex flex-wrap items-center gap-2 px-4 py-4">
         {#if !readOnly && st?.auth_url}
           <a class="btn btn-primary" href={st.auth_url} target="_blank" rel="noopener noreferrer">Open Tailscale Login</a>
           <span class="text-xs text-muted">Waiting for login…</span>
@@ -325,13 +330,13 @@
         {#if !readOnly}
           <div class="flex flex-wrap items-center gap-2">
             {#each choices as c (c.cidr)}
-              <button type="button" class="btn btn-sm" onclick={() => addSubnet(c.cidr)}>
-                <Plus class="size-3.5 shrink-0" aria-hidden="true" />
+              <button type="button" class="btn" onclick={() => addSubnet(c.cidr)}>
+                <Plus class="size-4 shrink-0" aria-hidden="true" />
                 <span>{c.cidr} ({c.label})</span>
               </button>
             {/each}
-            <button type="button" class="btn btn-sm" onclick={() => addSubnet()}>
-              <Plus class="size-3.5 shrink-0" aria-hidden="true" />
+            <button type="button" class="btn" onclick={() => addSubnet()}>
+              <Plus class="size-4 shrink-0" aria-hidden="true" />
               <span>Custom Subnet</span>
             </button>
           </div>
@@ -373,44 +378,42 @@
     </div>
 
     <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-      <div class="flex items-center justify-between gap-4 px-4 py-3">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <Help label="Offer as Exit Node" class="font-medium">
-              Routes internet traffic for tailnet devices through this host once approved.
-            </Help>
-            {#if draft.exit_node && st && (st.state === "running" || st.state === "needs-approval")}
-              {#if st.exit_node === "approved"}
-                <Pill tone="ok">Approved</Pill>
-              {:else if st.exit_node === "pending"}
-                <Pill tone="warn">Pending</Pill>
-              {/if}
+      <SettingsRow
+        label="Offer as Exit Node"
+        help="Routes internet traffic for tailnet devices through this host once approved."
+        description="Route tailnet internet traffic through this host."
+      >
+        {#snippet control()}
+          {#if draft.exit_node && st && (st.state === "running" || st.state === "needs-approval")}
+            {#if st.exit_node === "approved"}
+              <Pill tone="ok">Approved</Pill>
+            {:else if st.exit_node === "pending"}
+              <Pill tone="warn">Pending</Pill>
             {/if}
-          </div>
-          <p class="mt-0.5 text-xs text-muted">Route tailnet internet traffic through this host.</p>
-        </div>
-        <Switch checked={draft.exit_node} label="Offer as Exit Node" disabled={readOnly} onChange={(v) => (draft.exit_node = v)} />
-      </div>
+          {/if}
+          <Switch checked={draft.exit_node} label="Offer as Exit Node" disabled={readOnly} onChange={(v) => (draft.exit_node = v)} />
+        {/snippet}
+      </SettingsRow>
 
-      <div class="flex items-center justify-between gap-4 px-4 py-3">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <Help label="Use Tailnet DNS" class="font-medium">Uses the tailnet's MagicDNS names and DNS settings.</Help>
-          </div>
-          <p class="mt-0.5 text-xs text-muted">Resolve MagicDNS names and tailnet DNS settings.</p>
-        </div>
-        <Switch checked={draft.accept_dns} label="Use Tailnet DNS" disabled={readOnly} onChange={(v) => (draft.accept_dns = v)} />
-      </div>
+      <SettingsRow
+        label="Use Tailnet DNS"
+        help="Uses the tailnet's MagicDNS names and DNS settings."
+        description="Resolve MagicDNS names and tailnet DNS settings."
+      >
+        {#snippet control()}
+          <Switch checked={draft.accept_dns} label="Use Tailnet DNS" disabled={readOnly} onChange={(v) => (draft.accept_dns = v)} />
+        {/snippet}
+      </SettingsRow>
 
-      <div class="flex items-center justify-between gap-4 px-4 py-3">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <Help label="Tailscale SSH" class="font-medium">Allows SSH over Tailscale according to the tailnet's access rules.</Help>
-          </div>
-          <p class="mt-0.5 text-xs text-muted">Allow SSH access over Tailscale using tailnet rules.</p>
-        </div>
-        <Switch checked={draft.ssh} label="Tailscale SSH" disabled={readOnly} onChange={(v) => (draft.ssh = v)} />
-      </div>
+      <SettingsRow
+        label="Tailscale SSH"
+        help="Allows SSH over Tailscale according to the tailnet's access rules."
+        description="Allow SSH access over Tailscale using tailnet rules."
+      >
+        {#snippet control()}
+          <Switch checked={draft.ssh} label="Tailscale SSH" disabled={readOnly} onChange={(v) => (draft.ssh = v)} />
+        {/snippet}
+      </SettingsRow>
     </div>
   {:else if !readOnly}
     <p class="text-xs text-muted">Turn on Tailscale to set subnets, exit node, DNS, and SSH.</p>

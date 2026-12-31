@@ -2,6 +2,7 @@
   import type { SecurityAudit } from "#lib/api/client.ts";
   import Pill from "#lib/components/Pill.svelte";
   import ProgressBar from "#lib/components/ProgressBar.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import { duration } from "#lib/format.ts";
   import FindingCounts from "./FindingCounts.svelte";
 
@@ -22,12 +23,12 @@
   });
 </script>
 
-<section class="card" aria-live="polite" aria-label="Audit progress">
-  <div class="flex flex-wrap items-center justify-between gap-2">
-    <h2 class="font-semibold">Auditing</h2>
+<SettingsSection title="Auditing" class="scroll-mt-16 py-8 first:pt-0">
+  {#snippet status()}
     <Pill tone="running">Running</Pill>
-  </div>
-  <div class="mt-3">
+  {/snippet}
+  <div aria-live="polite" aria-label="Audit progress">
+  <div>
     <ProgressBar value={progressValue} label="Areas done" tone="accent" moving />
   </div>
   <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs tabular-nums">
@@ -40,4 +41,5 @@
     <dt class="text-muted">Elapsed</dt>
     <dd>{duration(audit.started_at, null, now)}</dd>
   </dl>
-</section>
+  </div>
+</SettingsSection>

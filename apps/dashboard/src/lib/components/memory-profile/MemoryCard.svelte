@@ -29,10 +29,12 @@
   };
 
   interface Props {
+    anchor?: string;
+    class?: string;
     current: MemoryProfileStatus;
     onSaved: (s: MemoryProfileStatus) => void;
   }
-  let { current, onSaved }: Props = $props();
+  let { anchor, class: className = "", current, onSaved }: Props = $props();
   const id = $props.id();
   // A draft of the stored choice; the page remounts the card after an Apply.
   let profile = $state(untrack(() => current.profile));
@@ -45,6 +47,8 @@
 
 <HostCard
   flat
+  {anchor}
+  class={className}
   title="Memory Profile"
   subtitle="How much spare RAM the host lends to caches."
   help="Balanced compresses idle memory in RAM (zram), keeps backups and builds from pushing the stacks' cache out, and stops them first when memory runs short. Generous also warms caches after a start. Minimal changes nothing."

@@ -2,6 +2,7 @@
   import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import ProgressBar from "#lib/components/ProgressBar.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import { blockerName, profileLabel, share, watts, type PowerBlocker, type PowerProfileStatus } from "#lib/power-profile.ts";
 
   const BLOCKER_REASON: Record<PowerBlocker["kind"], string> = {
@@ -12,11 +13,13 @@
   };
 
   interface Props {
+    anchor?: string;
+    class?: string;
     current: PowerProfileStatus;
     /** The power meter's reading in W; null without one. */
     wall?: number | null;
   }
-  let { current, wall = null }: Props = $props();
+  let { anchor = "idle", class: className = "", current, wall = null }: Props = $props();
   const id = $props.id();
   const idle = $derived(current.idle);
   // "Active" first: the share of time no CPU idled, then each idle state.
@@ -35,19 +38,16 @@
   </ul>
 {/snippet}
 
-<section id="idle" class="scroll-mt-16" aria-labelledby="{id}-h">
-  <div class="flex flex-wrap items-start justify-between gap-x-3 gap-y-1">
-    <div class="min-w-0">
-      <h2 id="{id}-h" class="text-base font-semibold tracking-tight md:text-lg">
-        <Help label="Idle">
-          Where the CPU spent the last minute. A deeper state saves more and takes longer to wake. The package reaches a deep state only when every core
-          and device sleeps.
-        </Help>
-      </h2>
-      <p class="mt-1 text-xs text-muted">The last {Math.round(idle.window_seconds)} s</p>
-    </div>
+<SettingsSection
+  anchor={anchor}
+  title="Idle"
+  help="Where the CPU spent the last minute. A deeper state saves more and takes longer to wake. The package reaches a deep state only when every core and device sleeps."
+  description={`The last ${Math.round(idle.window_seconds)} s`}
+  class={className}
+>
+  {#snippet status()}
     {#if wall !== null || idle.watts !== null}
-      <div class="pt-0.5 text-right">
+      <div class="text-right">
         <p class="text-xl font-semibold tabular-nums">{watts(wall ?? idle.watts)}</p>
         <p class="text-xs text-muted">{wall === null ? "CPU Package" : "At the Wall"}</p>
         {#if wall !== null && idle.watts !== null}
@@ -55,9 +55,8 @@
         {/if}
       </div>
     {/if}
-  </div>
-
-  <div class="mt-4 grid gap-4">
+  {/snippet}
+  <div class="grid gap-4">
     <div class="divide-y divide-line rounded-lg border border-line bg-surface p-4">
       <div class="grid gap-2 {idle.package_states.length ? 'pb-4' : ''}">
         <h3 class="label">CPU</h3>
@@ -131,4 +130,4 @@
       <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">Every device can sleep.</p>
     {/if}
   </div>
-</section>
+</SettingsSection>

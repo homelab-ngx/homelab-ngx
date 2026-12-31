@@ -3,12 +3,12 @@
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import { markStale, poll } from "#lib/api/queries.ts";
   import ChannelForm from "#lib/components/ChannelForm.svelte";
-  import Help from "#lib/components/Help.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import Switch from "#lib/components/Switch.svelte";
   import MailCard from "#lib/components/host/MailCard.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import { stamp } from "#lib/format.ts";
   import type { HostSettings } from "#lib/host.ts";
   import { liveNotifications } from "#lib/live-notifications.svelte.ts";
@@ -86,23 +86,17 @@
   }
 </script>
 
-<section id="notifications" class="scroll-mt-16 py-8" aria-labelledby="notifications-h">
-  <div class="min-w-0">
-    <h2 id="notifications-h" class="text-base font-semibold tracking-tight md:text-lg">Notifications</h2>
-    <p class="mt-1 text-xs text-muted">External channels and the host's mail relay.</p>
-  </div>
+<SettingsSection
+  anchor="notifications"
+  title="Notifications"
+  description="External channels that receive host notifications."
+  class="scroll-mt-16 py-8"
+>
+  {#snippet actions()}
+    <button type="button" class="btn btn-primary" onclick={() => (form = { channel: null })}>Add Channel</button>
+  {/snippet}
 
-  <section id="channels" class="mt-4 scroll-mt-16 space-y-4" aria-labelledby="channels-h">
-    <div class="flex flex-wrap items-start justify-between gap-3">
-      <div class="min-w-0">
-        <h3 id="channels-h" class="font-semibold tracking-tight">
-          <Help label="Channels">Each enabled channel receives notifications allowed by its filter. Open problems and resolutions always deliver.</Help>
-        </h3>
-        <p class="mt-1 text-xs text-muted">External topics and webhooks that receive host notifications.</p>
-      </div>
-      <button type="button" class="btn btn-primary" onclick={() => (form = { channel: null })}>Add Channel</button>
-    </div>
-
+  <div id="channels" class="scroll-mt-16 space-y-4">
     {#if failing.length > 0}
       <div role="alert" class="rounded-lg border border-bad/40 bg-bad-soft p-4 text-bad" aria-labelledby="failing-h">
         <h3 id="failing-h" class="font-semibold">Failing Channels</h3>
@@ -132,17 +126,14 @@
     {:else if channels.data && chans.length === 0}
       <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No notification channels configured. Notifications appear only in the tray.</p>
     {:else if chans.length > 0}
-      <div class="overflow-x-auto rounded-lg border border-line bg-surface">
-        <table class="w-full border-collapse text-left max-sm:block">
+      <div class="relative overflow-x-auto rounded-lg border border-line bg-surface">
+        <table class="w-full table-fixed border-collapse text-left max-sm:block">
           <thead class="max-sm:hidden">
             <tr class="border-b border-line bg-sunken">
               <th scope="col" class="label px-3 py-2">Name</th>
-              <th scope="col" class="label px-3 py-2 max-md:hidden">Kind</th>
-              <th scope="col" class="label px-3 py-2">Destination</th>
-              <th scope="col" class="label px-3 py-2 max-md:hidden">Sends</th>
-              <th scope="col" class="label px-3 py-2 max-md:hidden">Muted</th>
-              <th scope="col" class="label px-3 py-2">State</th>
-              <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
+              <th scope="col" class="label w-44 px-3 py-2">Destination</th>
+              <th scope="col" class="label w-24 px-3 py-2">State</th>
+              <th scope="col" class="w-52 px-3 py-2"><span class="sr-only">Actions</span></th>
             </tr>
           </thead>
           <tbody class="max-sm:block max-sm:divide-y max-sm:divide-line">
@@ -154,21 +145,33 @@
               <tr
                 class="border-t border-line align-middle first:border-t-0 max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center max-sm:gap-x-2 max-sm:gap-y-1 max-sm:border-0 max-sm:px-3 max-sm:py-2.5"
               >
-                <td class="max-w-40 px-3 py-2.5 max-sm:col-start-1 max-sm:row-start-1 max-sm:max-w-none max-sm:p-0">
+                <td class="px-3 py-2.5 max-sm:col-start-1 max-sm:row-start-1 max-sm:p-0">
                   <span class="block truncate font-medium" title={c.name}>{c.name}</span>
                   {#if t && t !== "running" && !t.ok}<span class="block text-xs break-words text-bad">{t.error}</span>{/if}
+                  <dl class="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-xs text-muted">
+                    <div class="flex items-baseline gap-1">
+                      <dt>Kind</dt>
+                      <dd>{KIND_LABEL[c.kind]}</dd>
+                    </div>
+                    <div class="flex items-baseline gap-1">
+                      <dt>Sends</dt>
+                      <dd>{filter.alertsOnly ? "Warnings and errors" : "All notifications"}</dd>
+                    </div>
+                    <div class="flex items-baseline gap-1">
+                      <dt>Muted</dt>
+                      <dd>{filter.muted.length ? filter.muted.join(", ") : "None"}</dd>
+                    </div>
+                  </dl>
                 </td>
-                <td class="px-3 py-2.5 text-muted max-md:hidden">{KIND_LABEL[c.kind]}</td>
-                <td class="max-w-56 px-3 py-2.5 text-muted max-sm:col-span-full max-sm:grid max-sm:max-w-none max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:gap-x-3 max-sm:p-0 max-sm:text-xs">
-                  <span class="label sm:hidden">Destination</span><span class="block truncate" title={where}>{where}</span>
+                <td class="px-3 py-2.5 text-muted max-sm:col-span-full max-sm:row-start-2 max-sm:grid max-sm:grid-cols-[6.5rem_minmax(0,1fr)] max-sm:gap-x-3 max-sm:p-0 max-sm:text-xs">
+                  <span class="label sm:hidden">Destination</span>
+                  <span class="block truncate" title={where}>{where}</span>
                 </td>
-                <td class="px-3 py-2.5 text-muted max-md:hidden">{filter.alertsOnly ? "Warnings and errors" : "All notifications"}</td>
-                <td class="px-3 py-2.5 text-muted max-md:hidden">{filter.muted.length ? filter.muted.join(", ") : "None muted"}</td>
-                <td class="px-3 py-2.5 whitespace-nowrap max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0">
+                <td class="whitespace-nowrap px-3 py-2.5 max-sm:col-start-2 max-sm:row-start-1 max-sm:p-0">
                   <Pill tone={st.tone}>{st.label}</Pill>
                 </td>
-                <td class="px-3 py-2.5 text-right whitespace-nowrap max-sm:col-span-full max-sm:p-0 max-sm:text-left">
-                  <span class="inline-flex items-center gap-2">
+                <td class="px-3 py-2.5 text-right whitespace-nowrap max-sm:col-span-full max-sm:row-start-3 max-sm:p-0 max-sm:text-left">
+                  <span class="inline-flex flex-wrap items-center justify-end gap-2 max-sm:justify-start">
                     <Switch checked={c.enabled} label="Enable {c.name}" disabled={!!toggling[c.id]} onChange={(on) => toggle(c, on)} />
                     <button type="button" class="btn btn-sm" disabled={t === "running"} onclick={() => test(c)}>Send Test</button>
                     <RowMenu
@@ -187,14 +190,12 @@
       </div>
     {/if}
     {#if actionError}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError}</p>{/if}
-  </section>
+  </div>
+</SettingsSection>
 
-  {#if settings}
-    <div id="mail" class="mt-8 scroll-mt-16 border-t border-line pt-8">
-      <MailCard {settings} {readOnly} onSaved={onSaved} />
-    </div>
-  {/if}
-</section>
+{#if settings}
+  <MailCard anchor="mail" class="scroll-mt-16 py-8" {settings} {readOnly} onSaved={onSaved} />
+{/if}
 
 {#if form}
   <ChannelForm

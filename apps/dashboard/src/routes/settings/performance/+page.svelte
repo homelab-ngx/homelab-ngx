@@ -9,6 +9,7 @@
   import MeterCard from "#lib/components/power-profile/MeterCard.svelte";
   import ProfileCard from "#lib/components/power-profile/ProfileCard.svelte";
   import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import { fetchMemoryProfile, memoryProfileKey, type MemoryProfileStatus } from "#lib/memory-profile.ts";
   import { fetchPowerMeter, powerMeterKey, type PowerMeter } from "#lib/power-meter.ts";
   import { fetchPowerProfile, powerProfileKey, type PowerProfileStatus } from "#lib/power-profile.ts";
@@ -53,44 +54,46 @@
 <SettingsHead title="Performance" />
 
 <div class="mt-6 divide-y divide-line">
-  <div id="profile" class="scroll-mt-16 pb-8">
-    {#if profileStatus.error}
+  {#if profileStatus.error}
+    <SettingsSection anchor="profile" title="Power Profile" description="How far the host goes to save power." class="scroll-mt-16 py-8 first:pt-0">
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(profileStatus.error)}</p>
-    {:else if ps}
-      <!-- Keyed by the stored choice: an Apply mounts the card afresh on the new values. -->
-      {#key `${ps.profile} ${ps.governor}`}<ProfileCard current={ps} onSaved={profileSaved} />{/key}
-    {:else}
+    </SettingsSection>
+  {:else if ps}
+    <!-- Keyed by the stored choice: an Apply mounts the card afresh on the new values. -->
+    {#key `${ps.profile} ${ps.governor}`}
+      <ProfileCard anchor="profile" class="scroll-mt-16 py-8 first:pt-0" current={ps} onSaved={profileSaved} />
+    {/key}
+  {:else}
+    <SettingsSection anchor="profile" title="Power Profile" description="How far the host goes to save power." class="scroll-mt-16 py-8 first:pt-0">
       <p class="text-muted">Loading…</p>
-    {/if}
-  </div>
+    </SettingsSection>
+  {/if}
 
-  <div id="memory" class="scroll-mt-16 py-8 last:pb-0">
-    {#if memoryStatus.error}
+  {#if memoryStatus.error}
+    <SettingsSection anchor="memory" title="Memory Profile" description="How much spare RAM the host lends to caches." class="scroll-mt-16 py-8">
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(memoryStatus.error)}</p>
-    {:else if ms}
-      <!-- Keyed by the stored choice: an Apply mounts the card afresh on the new value. -->
-      {#key ms.profile}<MemoryCard current={ms} onSaved={memorySaved} />{/key}
-    {:else}
+    </SettingsSection>
+  {:else if ms}
+    <!-- Keyed by the stored choice: an Apply mounts the card afresh on the new value. -->
+    {#key ms.profile}
+      <MemoryCard anchor="memory" class="scroll-mt-16 py-8" current={ms} onSaved={memorySaved} />
+    {/key}
+  {:else}
+    <SettingsSection anchor="memory" title="Memory Profile" description="How much spare RAM the host lends to caches." class="scroll-mt-16 py-8">
       <p class="text-muted">Loading…</p>
-    {/if}
-  </div>
+    </SettingsSection>
+  {/if}
 
   {#if ps}
-    <div class="py-8 last:pb-0">
-      <IdleCard current={ps} wall={m?.watts ?? null} />
-    </div>
+    <IdleCard class="scroll-mt-16 py-8" current={ps} wall={m?.watts ?? null} />
   {/if}
 
   {#if meter.error}
-    <div id="meter" class="scroll-mt-16 pt-8">
+    <SettingsSection anchor="meter" title="Power Meter" description="A smart plug in Home Assistant." class="scroll-mt-16 py-8 last:pb-0">
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(meter.error)}</p>
-    </div>
+    </SettingsSection>
   {:else if m}
-    <div class="py-8">
-      <CompareCard idleOnly={m.idle_only} metered={m.state !== "off"} onIdleOnly={idleOnly} />
-    </div>
-    <div class="pt-8">
-      <MeterCard current={m} onSaved={meterSaved} />
-    </div>
+    <CompareCard class="scroll-mt-16 py-8" idleOnly={m.idle_only} metered={m.state !== "off"} onIdleOnly={idleOnly} />
+    <MeterCard class="scroll-mt-16 py-8 last:pb-0" current={m} onSaved={meterSaved} />
   {/if}
 </div>

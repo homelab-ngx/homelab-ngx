@@ -4,6 +4,7 @@
   import { page } from "$app/state";
   import { api, call, describe, type Schema } from "#lib/api/client.ts";
   import LogViewer, { type LogUnit } from "#lib/components/LogViewer.svelte";
+  import SettingsHead from "#lib/components/settings/SettingsHead.svelte";
 
   type LogViewerConfig = Schema<"LogViewerConfig">;
 
@@ -22,10 +23,7 @@
   const initial = page.url.searchParams.get("unit") || DEFAULT_UNIT;
 </script>
 
-<svelte:head><title>Logs · Settings · Homelab-ngx</title></svelte:head>
-
-<p class="text-muted">Settings /</p>
-<h1 class="mt-1 text-2xl font-semibold tracking-tight md:text-3xl">Logs</h1>
+<SettingsHead title="Logs" />
 
 <div class="mt-4">
   {#if config.error}

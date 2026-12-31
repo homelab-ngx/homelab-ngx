@@ -44,27 +44,19 @@
   <AppliedStatus settings={s} />
 
   <div class="mt-6 divide-y divide-line">
-    <section id="lan" class="scroll-mt-16 pb-8">
-      {#key JSON.stringify(s.network)}
-        <NetworkCard settings={s} {readOnly} {onSaved} />
-      {/key}
-    </section>
+    {#key JSON.stringify(s.network)}
+      <NetworkCard anchor="lan" class="scroll-mt-16 py-8 first:pt-0" settings={s} {readOnly} {onSaved} />
+    {/key}
 
-    <section id="firewall" class="scroll-mt-16 py-8">
-      {#key JSON.stringify(s.firewall)}
-        <FirewallCard settings={s} {readOnly} {onSaved} />
-      {/key}
-    </section>
+    {#key JSON.stringify(s.firewall)}
+      <FirewallCard anchor="firewall" class="scroll-mt-16 py-8" settings={s} {readOnly} {onSaved} />
+    {/key}
 
-    <section id="ssh" class="scroll-mt-16 py-8">
-      {#key JSON.stringify(s.host.ssh_keys)}
-        <SshCard settings={s} {readOnly} {onSaved} />
-      {/key}
-    </section>
+    {#key JSON.stringify(s.host.ssh_keys)}
+      <SshCard anchor="ssh" class="scroll-mt-16 py-8" settings={s} {readOnly} {onSaved} />
+    {/key}
 
-    <section id="stack-keys" class="scroll-mt-16 pt-8" aria-labelledby="stack-keys-h">
-      <StackKeysCard />
-    </section>
+    <StackKeysCard class="scroll-mt-16 py-8 last:pb-0" />
   </div>
 {:else}
   <p class="mt-4 text-muted">Loading…</p>

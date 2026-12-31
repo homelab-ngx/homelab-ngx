@@ -8,12 +8,15 @@
   import Help from "./Help.svelte";
   import Modal from "./Modal.svelte";
   import Pill from "./Pill.svelte";
+  import SettingsRow from "./settings/SettingsRow.svelte";
+  import SettingsSection from "./settings/SettingsSection.svelte";
 
   interface Props {
     /** The stored setup; the modal edits its own draft copy when opened. */
     current: AssistantSettings;
+    class?: string;
   }
-  let { current }: Props = $props();
+  let { current, class: className = "" }: Props = $props();
 
   const id = $props.id();
   const client = useQueryClient();
@@ -199,36 +202,56 @@
   }
 </script>
 
-{#if !enabled}
-  <div class="mt-4 flex flex-wrap items-center justify-between gap-x-4 gap-y-3 rounded-lg border border-line bg-surface px-4 py-3.5">
-    <p class="min-w-0 flex-1 text-muted">
-      Not configured. Set up Claude or an OpenAI-compatible endpoint to help edit stacks and diagnose logs.
-    </p>
-    <button type="button" class="btn shrink-0" onclick={openConfigure}>Configure Assistant</button>
-  </div>
-{:else}
-  <div class="mt-4 flex flex-wrap items-start justify-between gap-4 rounded-lg border border-line bg-surface px-4 py-3.5">
-    <dl class="grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1">
-      <dt class="text-muted">Provider</dt>
-      <dd class="font-medium">{providerLabel}</dd>
+<SettingsSection
+  anchor="assistant"
+  title="Assistant"
+  description="Optional language model for the stack editor, log questions, and security audits."
+  class={className}
+>
+  {#snippet status()}
+    <Pill tone={enabled ? "ok" : "idle"}>{enabled ? "Configured" : "Off"}</Pill>
+  {/snippet}
+  {#snippet actions()}
+    <button type="button" class="btn" disabled={!!working} onclick={openConfigure}>
+      {enabled ? "Configure" : "Configure Assistant"}
+    </button>
+  {/snippet}
+
+  {#if !enabled}
+    <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No provider configured.</p>
+  {:else}
+    <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+      <SettingsRow label="Provider">
+        {#snippet control()}
+          <span class="font-medium">{providerLabel}</span>
+        {/snippet}
+      </SettingsRow>
       {#if current.model}
-        <dt class="text-muted">Model</dt>
-        <dd class="truncate" title={current.model}>{current.model}</dd>
+        <SettingsRow label="Model">
+          {#snippet control()}
+            <span class="block max-w-64 truncate" title={current.model}>{current.model}</span>
+          {/snippet}
+        </SettingsRow>
       {/if}
       {#if current.audit_model}
-        <dt class="text-muted">Audit Model</dt>
-        <dd class="truncate" title={current.audit_model}>{current.audit_model}</dd>
+        <SettingsRow label="Audit Model">
+          {#snippet control()}
+            <span class="block max-w-64 truncate" title={current.audit_model}>{current.audit_model}</span>
+          {/snippet}
+        </SettingsRow>
       {/if}
       {#if current.base_url}
-        <dt class="text-muted">Address</dt>
-        <dd class="truncate" title={current.base_url}>{current.base_url}</dd>
+        <SettingsRow label="Address">
+          {#snippet control()}
+            <span class="block max-w-64 truncate" title={current.base_url}>{current.base_url}</span>
+          {/snippet}
+        </SettingsRow>
       {/if}
-    </dl>
-    <div class="flex shrink-0 flex-wrap items-center gap-2">
+    </div>
+    <div class="mt-4 flex flex-wrap items-center gap-2">
       <button type="button" class="btn" disabled={!!working} onclick={runTest}>
         {working === "test" ? "Testing…" : "Test Assistant"}
       </button>
-      <button type="button" class="btn" disabled={!!working} onclick={openConfigure}>Configure</button>
       <button
         type="button"
         class="btn btn-danger"
@@ -241,65 +264,65 @@
         Turn Off
       </button>
     </div>
-  </div>
-{/if}
+  {/if}
 
-{#if actionError}
-  <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError}</p>
-{/if}
+  {#if actionError}
+    <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError}</p>
+  {/if}
 
-{#if test}
-  <div class="mt-4 rounded-lg border border-line bg-surface px-4 py-3" role="status">
-    <Pill tone={test.ok ? "ok" : "bad"}>{test.ok ? "Answered" : "No answer"}</Pill>
-    <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
-      {#if test.model}
-        <dt class="text-muted">Model</dt>
-        <dd class="break-words">{test.model}</dd>
-      {/if}
-      <dt class="text-muted">Response Time</dt>
-      <dd class="tabular-nums">{test.seconds} s</dd>
-      <UsageFacts usage={test.usage} />
-    </dl>
-    {#if test.reply}<p class="mt-2 text-muted">“{test.reply}”</p>{/if}
-    {#if test.error}<p class="mt-2 break-words text-bad">{test.error}</p>{/if}
-  </div>
-{/if}
-
-{#if enabled && limits.data?.limits.length}
-  <div class="mt-4 space-y-2" role="group" aria-labelledby="{id}-limits-h">
-    <h3 id="{id}-limits-h" class="font-semibold">Usage</h3>
-    <div class="overflow-x-auto rounded-lg border border-line bg-surface">
-      <table class="w-full border-collapse text-left tabular-nums">
-        <thead>
-          <tr class="border-b border-line bg-sunken">
-            <th scope="col" class="label px-3 py-2">Window</th>
-            <th scope="col" class="label px-3 py-2">State</th>
-            <th scope="col" class="label px-3 py-2 text-right">Used</th>
-            <th scope="col" class="label px-3 py-2">Resets</th>
-          </tr>
-        </thead>
-        <tbody class="divide-y divide-line">
-          {#each limits.data.limits as l (l.window)}
-            <tr>
-              <td class="px-3 py-2">{LIMIT_WINDOWS[l.window] ?? l.window}</td>
-              <td class="px-3 py-2">
-                <Pill tone={l.status === "ok" ? "ok" : "warn"}>
-                  {l.status === "ok" ? "OK" : l.status ? l.status[0]!.toUpperCase() + l.status.slice(1) : l.status}
-                </Pill>
-              </td>
-              <td class="px-3 py-2 text-right">{Math.round(l.percent)}%</td>
-              <td class="px-3 py-2 text-muted">
-                {l.resets_at ? dateTime(l.resets_at, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–"}
-              </td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+  {#if test}
+    <div class="mt-4 rounded-lg border border-line bg-surface px-4 py-3" role="status">
+      <Pill tone={test.ok ? "ok" : "bad"}>{test.ok ? "Answered" : "No answer"}</Pill>
+      <dl class="mt-2 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
+        {#if test.model}
+          <dt class="text-muted">Model</dt>
+          <dd class="break-words">{test.model}</dd>
+        {/if}
+        <dt class="text-muted">Response Time</dt>
+        <dd class="tabular-nums">{test.seconds} s</dd>
+        <UsageFacts usage={test.usage} />
+      </dl>
+      {#if test.reply}<p class="mt-2 text-muted">“{test.reply}”</p>{/if}
+      {#if test.error}<p class="mt-2 break-words text-bad">{test.error}</p>{/if}
     </div>
-  </div>
-{:else if enabled && limits.error}
-  <p class="mt-3 text-xs break-words text-muted">Usage: {describe(limits.error)}</p>
-{/if}
+  {/if}
+
+  {#if enabled && limits.data?.limits.length}
+    <div class="mt-4 space-y-2" role="group" aria-labelledby="{id}-limits-h">
+      <h3 id="{id}-limits-h" class="font-semibold">Usage</h3>
+      <div class="overflow-x-auto rounded-lg border border-line bg-surface">
+        <table class="w-full border-collapse text-left tabular-nums">
+          <thead>
+            <tr class="border-b border-line bg-sunken">
+              <th scope="col" class="label px-3 py-2">Window</th>
+              <th scope="col" class="label px-3 py-2">State</th>
+              <th scope="col" class="label px-3 py-2 text-right">Used</th>
+              <th scope="col" class="label px-3 py-2">Resets</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-line">
+            {#each limits.data.limits as l (l.window)}
+              <tr>
+                <td class="px-3 py-2">{LIMIT_WINDOWS[l.window] ?? l.window}</td>
+                <td class="px-3 py-2">
+                  <Pill tone={l.status === "ok" ? "ok" : "warn"}>
+                    {l.status === "ok" ? "OK" : l.status ? l.status[0]!.toUpperCase() + l.status.slice(1) : l.status}
+                  </Pill>
+                </td>
+                <td class="px-3 py-2 text-right">{Math.round(l.percent)}%</td>
+                <td class="px-3 py-2 text-muted">
+                  {l.resets_at ? dateTime(l.resets_at, { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "–"}
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  {:else if enabled && limits.error}
+    <p class="mt-3 text-xs break-words text-muted">Usage: {describe(limits.error)}</p>
+  {/if}
+</SettingsSection>
 
 <Modal
   open={configureOpen}

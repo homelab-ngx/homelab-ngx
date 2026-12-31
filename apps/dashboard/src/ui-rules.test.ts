@@ -61,11 +61,6 @@ const BREAK_ALL_ALLOW: Record<string, number> = {};
 const HEADER_BTN_SM_ALLOW: Record<string, number> = {
   "lib/components/backups/RestoreStatusCard.svelte": 2,
   "lib/components/core/DeployCard.svelte": 1,
-  "lib/components/host/DomainCard.svelte": 1,
-  "lib/components/host/FirewallCard.svelte": 1,
-  "lib/components/host/SshCard.svelte": 1,
-  "lib/components/host/TailscaleCard.svelte": 2,
-  "lib/components/host/VpnCard.svelte": 2,
   "lib/components/MarketplacesDialog.svelte": 1,
   "lib/components/NotificationsDialog.svelte": 1,
   "lib/components/StackEgress.svelte": 1,
@@ -78,8 +73,6 @@ const HEADER_BTN_SM_ALLOW: Record<string, number> = {
 
 /** Existing .btn-primary.btn-sm header actions. This list may only shrink. */
 const HEADER_PRIMARY_SM_ALLOW: Record<string, number> = {
-  "lib/components/host/DomainCard.svelte": 1,
-  "lib/components/host/VpnCard.svelte": 1,
   "lib/components/storage/AppDataBox.svelte": 1,
 };
 
@@ -105,22 +98,10 @@ const ARIA_PRESSED_ALLOW: Record<string, number> = {
  */
 const SECTION_HEADING_ALLOW: Record<string, number> = {
   "lib/components/AccessChart.svelte": 1,
-  "lib/components/core/ImageCard.svelte": 3,
-  "lib/components/host/DomainCard.svelte": 1,
-  "lib/components/host/StackKeysCard.svelte": 1,
-  "lib/components/power-profile/CompareCard.svelte": 1,
-  "lib/components/power-profile/IdleCard.svelte": 1,
-  "lib/components/power-profile/MeterCard.svelte": 1,
-  "lib/components/security/AuditReport.svelte": 2,
-  "lib/components/settings/NotificationsSettings.svelte": 1,
   "lib/components/StackEgress.svelte": 1,
   "lib/components/StackGrants.svelte": 1,
   "lib/components/StackLinks.svelte": 1,
   "lib/components/StackMappings.svelte": 2,
-  "routes/settings/domain/+page.svelte": 1,
-  "routes/settings/proxy-rules/+page.svelte": 2,
-  "routes/settings/system/+page.svelte": 3,
-  "routes/settings/updates/+page.svelte": 1,
   "routes/stacks/[name]/+page.svelte": 3,
   "routes/stacks/[name]/access/+page.svelte": 1,
   "routes/stacks/[name]/settings/+page.svelte": 1,

@@ -7,17 +7,20 @@
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import Switch from "#lib/components/Switch.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
   import { ago } from "#lib/format.ts";
   import { changed, ddnsName, lanAddress, peerConfig, primaryDomain, vpnPort, type AddedDevice, type HostSettings, type Peer } from "#lib/host.ts";
   import DeviceConfig from "./DeviceConfig.svelte";
   import HostCard from "./HostCard.svelte";
 
   interface Props {
+    anchor?: string;
+    class?: string;
     settings: HostSettings;
     readOnly: boolean;
     onSaved: (s: HostSettings) => void;
   }
-  let { settings, readOnly, onSaved }: Props = $props();
+  let { anchor, class: className = "", settings, readOnly, onSaved }: Props = $props();
   const id = $props.id();
   const w = $derived(settings.wireguard);
   const stored = () => {
@@ -154,6 +157,8 @@
 
 <HostCard
   flat
+  {anchor}
+  class={className}
   title="WireGuard VPN"
   subtitle="A VPN server for devices away from home."
   {readOnly}
@@ -164,59 +169,55 @@
 >
   {#snippet status()}<Pill tone={w.enabled ? "ok" : "idle"}>{w.enabled ? "On" : "Off"}</Pill>{/snippet}
 
-  <div class="flex items-center justify-between gap-4 rounded-lg border border-line bg-surface px-4 py-3">
-    <div class="min-w-0">
-      <p class="font-medium">Enable WireGuard VPN</p>
-      <p class="mt-0.5 text-xs text-muted">Run a WireGuard server on this host.</p>
-    </div>
-    <Switch checked={draft.enabled} label="Enable WireGuard VPN" disabled={readOnly} onChange={(v) => (draft.enabled = v)} />
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+    <SettingsRow label="Enable WireGuard VPN" description="Run a WireGuard server on this host.">
+      {#snippet control()}
+        <Switch checked={draft.enabled} label="Enable WireGuard VPN" disabled={readOnly} onChange={(v) => (draft.enabled = v)} />
+      {/snippet}
+    </SettingsRow>
   </div>
 
   {#if !showConfig}
     <p class="text-xs text-muted">Turn on WireGuard to set up the VPN subnet, endpoint, and devices.</p>
   {:else}
-    <div class="space-y-4 rounded-lg border border-line bg-surface p-4">
-      <h3 class="font-semibold">Server &amp; Endpoint</h3>
-
-      <div class="grid max-w-xl gap-3 sm:grid-cols-2">
-        <div class="grid gap-1">
-          <div class="text-muted">
-            <Help label="VPN Subnet">The host's address and the VPN's subnet. Devices get the free addresses after it.</Help>
-          </div>
+    <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+      <SettingsRow
+        label="VPN Subnet"
+        help="The host's address and the VPN's subnet. Devices get the free addresses after it."
+      >
+        {#snippet control()}
           <input
             id="{id}-addr"
-            class="input max-w-xs"
+            class="input w-56 max-w-full"
             aria-label="VPN Subnet"
             autocomplete="off"
             placeholder="10.10.0.1/24"
             bind:value={draft.address}
           />
-        </div>
-        <div class="grid gap-1">
-          <label for="{id}-port" class="text-muted">Listen Port</label>
+        {/snippet}
+      </SettingsRow>
+      <SettingsRow label="Listen Port" for="{id}-port">
+        {#snippet control()}
           <input
             id="{id}-port"
-            class="input w-32 tabular-nums"
+            class="input w-28 tabular-nums"
             type="number"
             min="0"
             max="65535"
             placeholder="51820"
             bind:value={draft.listen_port}
           />
-        </div>
-      </div>
-
+        {/snippet}
+      </SettingsRow>
       {#if !draft.ddns.enabled}
-        <div class="grid max-w-xl gap-1">
-          <div class="text-muted">
-            <Help label="Public Endpoint">
-              Enter a hostname or IP address with a port. Device configs use this endpoint. Detect IP checks your public IPv4 address with Cloudflare.
-            </Help>
-          </div>
-          <div class="flex items-center gap-2">
+        <SettingsRow
+          label="Public Endpoint"
+          help="Enter a hostname or IP address with a port. Device configs use this endpoint. Detect IP checks your public IPv4 address with Cloudflare."
+        >
+          {#snippet control()}
             <input
               id="{id}-ep"
-              class="input min-w-0 flex-1"
+              class="input w-64 max-w-full"
               aria-label="Public Endpoint"
               autocomplete="off"
               placeholder={`vpn.example.com:${port}`}
@@ -227,69 +228,61 @@
                 {lookingUp ? "Detecting…" : "Detect IP"}
               </button>
             {/if}
-          </div>
-          {#if lookupError}
-            <p role="alert" class="mt-1 rounded-md bg-bad-soft px-3 py-2 text-bad">{lookupError}</p>
-          {/if}
-        </div>
+          {/snippet}
+        </SettingsRow>
       {/if}
-
-      <div class="grid gap-2.5 border-t border-line pt-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-muted">
-            <Help label="Router Port Forwarding">
-              The host's own firewall lets the VPN's port in. The home router forwards it from the internet to the host; without that, devices away from home do not reach it.
-            </Help>
-          </div>
+      <SettingsRow
+        label="Router Port Forwarding"
+        help="The host's own firewall lets the VPN's port in. The home router forwards it from the internet to the host; without that, devices away from home do not reach it."
+      >
+        {#snippet control()}
           <span class="tabular-nums">
             {#if lan}Forward UDP {port} to {lan}{:else}Forward UDP {port} on your router{/if}
           </span>
-        </div>
-        {#if w.public_key}
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="text-muted">Host Public Key</span>
-            <div class="flex min-w-0 items-center gap-2">
-              <span class="max-w-xs truncate" title={w.public_key}>{w.public_key}</span>
-              <button type="button" class="btn btn-sm shrink-0" onclick={copyHostKey}>
-                {hostKeyCopied ? "Copied" : "Copy"}
-              </button>
-            </div>
-          </div>
-        {/if}
-      </div>
+        {/snippet}
+      </SettingsRow>
+      {#if w.public_key}
+        <SettingsRow label="Host Public Key">
+          {#snippet control()}
+            <span class="block max-w-64 truncate" title={w.public_key}>{w.public_key}</span>
+            <button type="button" class="btn btn-sm shrink-0" onclick={copyHostKey}>
+              {hostKeyCopied ? "Copied" : "Copy"}
+            </button>
+          {/snippet}
+        </SettingsRow>
+      {/if}
     </div>
 
-    <div class="space-y-3 rounded-lg border border-line bg-surface p-4">
-      <div class="flex items-center justify-between gap-4">
-        <div class="min-w-0">
-          <div class="flex flex-wrap items-center gap-2">
-            <Help label="Dynamic DNS" class="font-semibold">
-              Keeps a name pointed at the home's public address, which can change, by writing it at the domain's DNS provider every time it does. It checks every 5 minutes with Cloudflare. Needs the domain's provider and credentials (Domain).
-            </Help>
-          </div>
-          <p class="mt-0.5 text-xs text-muted">Use the Dynamic DNS name and listen port in device configs.</p>
-        </div>
-        <Switch
-          checked={draft.ddns.enabled}
-          label="Dynamic DNS"
-          disabled={readOnly || (!canDDNS && !draft.ddns.enabled)}
-          title={!canDDNS && !draft.ddns.enabled ? "Requires a primary domain with DNS provider credentials." : undefined}
-          onChange={(v) => (draft.ddns.enabled = v)}
-        />
-      </div>
+    {#if lookupError}
+      <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{lookupError}</p>
+    {/if}
 
+    <div class="divide-y divide-line rounded-lg border border-line bg-surface">
+      <SettingsRow
+        label="Dynamic DNS"
+        help="Keeps a name pointed at the home's public address, which can change, by writing it at the domain's DNS provider every time it does. It checks every 5 minutes with Cloudflare. Needs the domain's provider and credentials (Domain)."
+        description="Use the Dynamic DNS name and listen port in device configs."
+      >
+        {#snippet control()}
+          <Switch
+            checked={draft.ddns.enabled}
+            label="Dynamic DNS"
+            disabled={readOnly || (!canDDNS && !draft.ddns.enabled)}
+            title={!canDDNS && !draft.ddns.enabled ? "Requires a primary domain with DNS provider credentials." : undefined}
+            onChange={(v) => (draft.ddns.enabled = v)}
+          />
+        {/snippet}
+      </SettingsRow>
       {#if !canDDNS && !draft.ddns.enabled}
-        <p class="text-xs text-muted">
+        <p class="px-4 py-3 text-xs text-muted">
           Requires a primary domain with DNS provider credentials in
           <a class="link" href="/settings/domain">Domains</a>.
         </p>
       {/if}
-
       {#if draft.ddns.enabled}
-        <div class="space-y-3 border-t border-line pt-3">
-          {#if primary?.dns_provider !== "duckdns"}
-            <div class="flex flex-wrap items-center gap-2">
-              <label for="{id}-ddns-name" class="text-muted">Subdomain</label>
+        {#if primary?.dns_provider !== "duckdns"}
+          <SettingsRow label="Subdomain" for="{id}-ddns-name">
+            {#snippet control()}
               <div class="flex items-center gap-1">
                 <input
                   id="{id}-ddns-name"
@@ -301,22 +294,21 @@
                 />
                 {#if primary?.name}<span class="text-muted">.{primary.name}</span>{/if}
               </div>
-            </div>
-          {:else if primary?.name}
-            <p class="text-xs text-muted">Updates {primary.name}.</p>
-          {/if}
-
-          {#if settings.ddns.enabled && ddnsStatus?.error}
-            <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{ddnsStatus.error}</p>
-          {:else if settings.ddns.enabled && ddnsStatus}
-            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
-              <span class="truncate">{ddnsStatus.record} → {ddnsStatus.ips.join(", ")}</span>
-              {#if ddnsStatus.at}
-                <span class="text-muted tabular-nums">Checked {ago(ddnsStatus.at)}</span>
-              {/if}
-            </div>
-          {/if}
-        </div>
+            {/snippet}
+          </SettingsRow>
+        {:else if primary?.name}
+          <SettingsRow label="Subdomain" description={primary.name} />
+        {/if}
+        {#if settings.ddns.enabled && ddnsStatus?.error}
+          <p role="alert" class="px-4 py-3 text-bad">{ddnsStatus.error}</p>
+        {:else if settings.ddns.enabled && ddnsStatus}
+          <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-3 text-xs">
+            <span class="truncate">{ddnsStatus.record} → {ddnsStatus.ips.join(", ")}</span>
+            {#if ddnsStatus.at}
+              <span class="text-muted tabular-nums">Checked {ago(ddnsStatus.at)}</span>
+            {/if}
+          </div>
+        {/if}
       {/if}
     </div>
 
@@ -325,11 +317,11 @@
         <h3 class="font-semibold">Devices</h3>
         {#if !readOnly}
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" class="btn btn-primary btn-sm" disabled={!!addBlocked} title={addBlocked} onclick={() => (adding = true)}>
-              <Plus class="size-3.5 shrink-0" aria-hidden="true" />
+            <button type="button" class="btn btn-primary" disabled={!!addBlocked} title={addBlocked} onclick={() => (adding = true)}>
+              <Plus class="size-4 shrink-0" aria-hidden="true" />
               <span>Add Device</span>
             </button>
-            <button type="button" class="btn btn-sm" onclick={openManualPeer}>Add by Public Key</button>
+            <button type="button" class="btn" onclick={openManualPeer}>Add by Public Key</button>
           </div>
         {/if}
       </div>
@@ -341,7 +333,7 @@
       {#if draft.peers.length === 0}
         <p class="rounded-lg border border-line bg-surface px-4 py-3 text-muted">No devices configured.</p>
       {:else}
-        <div class="overflow-x-auto rounded-lg border border-line bg-surface">
+        <div class="relative overflow-x-auto rounded-lg border border-line bg-surface">
           <table class="w-full border-collapse text-left">
             <thead>
               <tr class="border-b border-line bg-sunken">

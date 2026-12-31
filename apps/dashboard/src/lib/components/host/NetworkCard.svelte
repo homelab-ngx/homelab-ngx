@@ -2,16 +2,19 @@
   import { untrack } from "svelte";
   import { api, call, type Schema } from "#lib/api/client.ts";
   import Help from "#lib/components/Help.svelte";
+  import SettingsRow from "#lib/components/settings/SettingsRow.svelte";
   import { changed, joinList, splitList, type HostSettings } from "#lib/host.ts";
   import HostCard from "./HostCard.svelte";
   import Ipv4Fields from "./Ipv4Fields.svelte";
 
   interface Props {
+    anchor?: string;
+    class?: string;
     settings: HostSettings;
     readOnly: boolean;
     onSaved: (s: HostSettings) => void;
   }
-  let { settings, readOnly, onSaved }: Props = $props();
+  let { anchor, class: className = "", settings, readOnly, onSaved }: Props = $props();
   const id = $props.id();
   const storedIPv4 = (): Schema<"IPv4"> => ({ dns: [], ...settings.network.ipv4, mode: settings.network.ipv4?.mode ?? "dhcp" });
   let lan = $state(untrack(() => joinList(settings.network.lan)));
@@ -40,6 +43,8 @@
 
 <HostCard
   flat
+  {anchor}
+  class={className}
   title="LAN"
   subtitle="The host's address on the home network."
   {readOnly}
@@ -52,20 +57,19 @@
 >
   {#snippet banner()}
     {#if settings.wired.length > 0}
-      <div class="rounded-lg border border-line bg-surface px-4 py-3">
-        <div class="label">
+      <div class="rounded-lg border border-line bg-surface">
+        <div class="label border-b border-line px-4 py-2.5">
           <Help label={settings.wired.length === 1 ? "Wired Interface" : "Wired Interfaces"}>
             Detected ethernet interface. A powered-off host starts on a Wake-on-LAN packet sent to its MAC address, where firmware allows it.
           </Help>
         </div>
-        <div class="mt-2 divide-y divide-line">
+        <div class="divide-y divide-line">
           {#each settings.wired as nic (nic.name)}
             {@const addressText = (nic.addresses ?? []).join(", ")}
             {@const subnetText = (nic.subnets ?? []).join(", ")}
-            <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-2 first:pt-0 last:pb-0">
-              <div class="flex min-w-0 flex-wrap items-baseline gap-x-5 gap-y-1">
-                <span class="font-medium text-fg">{nic.name}</span>
-                <dl class="flex min-w-0 flex-wrap items-baseline gap-x-5 gap-y-1 text-xs">
+            <SettingsRow label={nic.name}>
+              {#snippet detail()}
+                <dl class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
                   {#if addressText}
                     <div class="flex items-baseline gap-1.5">
                       <dt class="text-muted">Address</dt>
@@ -85,37 +89,40 @@
                     </div>
                   {/if}
                 </dl>
-              </div>
-              {#if nic.mac}
-                <button
-                  type="button"
-                  class="btn btn-sm shrink-0"
-                  title="Copy MAC address"
-                  onclick={() => copyMac(nic.name, nic.mac)}
-                >
-                  {copiedNic === nic.name ? "Copied" : "Copy"}
-                </button>
-              {/if}
-            </div>
+              {/snippet}
+              {#snippet control()}
+                {#if nic.mac}
+                  <button
+                    type="button"
+                    class="btn btn-sm shrink-0"
+                    title="Copy MAC address"
+                    onclick={() => copyMac(nic.name, nic.mac!)}
+                  >
+                    {copiedNic === nic.name ? "Copied" : "Copy"}
+                  </button>
+                {/if}
+              {/snippet}
+            </SettingsRow>
           {/each}
         </div>
       </div>
     {/if}
   {/snippet}
 
-  <div class="grid gap-4">
+  <div class="divide-y divide-line rounded-lg border border-line bg-surface">
     <Ipv4Fields bind:value={ipv4} disabled={readOnly} />
-    <div class="grid gap-1">
-      <label for="{id}-lan" class="text-muted">LAN Subnets</label>
-      <input id="{id}-lan" class="input max-w-md" autocomplete="off" placeholder="192.168.1.0/24" bind:value={lan} />
-      {#if !lan.trim()}
-        <div role="status" class="mt-1 flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
-          <p>LAN port grants stay idle until LAN subnets are set.</p>
-          {#if wiredSubnet && !readOnly}
-            <button type="button" class="btn btn-sm" onclick={() => (lan = wiredSubnet)}>Use {wiredSubnet}</button>
-          {/if}
-        </div>
+    <SettingsRow label="LAN Subnets" for="{id}-lan" description="Local networks allowed to reach host ports.">
+      {#snippet control()}
+        <input id="{id}-lan" class="input w-72 max-w-full" autocomplete="off" placeholder="192.168.1.0/24" bind:value={lan} />
+      {/snippet}
+    </SettingsRow>
+  </div>
+  {#if !lan.trim()}
+    <div role="status" class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-warn-soft px-3 py-2 text-warn">
+      <p>LAN port grants stay idle until LAN subnets are set.</p>
+      {#if wiredSubnet && !readOnly}
+        <button type="button" class="btn btn-sm" onclick={() => (lan = wiredSubnet)}>Use {wiredSubnet}</button>
       {/if}
     </div>
-  </div>
+  {/if}
 </HostCard>
