@@ -3,6 +3,7 @@
   import { goto } from "$app/navigation";
   import { describe } from "#lib/api/client.ts";
   import { markStale } from "#lib/api/queries.ts";
+  import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
   import JobProgressBar from "#lib/components/JobProgressBar.svelte";
@@ -13,15 +14,19 @@
     initiatorLabel,
     ITEM_STATE_LABEL,
     outcomeLabel,
+    actionLabel,
     SEVERITY_LABEL,
     STATE_LABEL,
     stepLabel,
+    targetLabel,
     VERSION_STATUS_LABEL,
     waitLabel,
   } from "#lib/components/JobLabels.svelte";
   import { duration, stamp } from "#lib/format.ts";
   import {
+    canCloseProblem,
     cancelJob,
+    closeJobProblem,
     featureHref,
     hostComponent,
     isActiveState,
@@ -30,6 +35,7 @@
     itemLogHref,
     itemTone,
     jobHref,
+    jobKeys,
     jobSeverity,
     logHref,
     retryJob,
@@ -85,6 +91,25 @@
       actionError = describe(e);
     },
   }));
+
+  let confirmClose = $state(false);
+
+  const closeMut = createMutation(() => ({
+    mutationFn: (id: number) => closeJobProblem(id),
+    onSuccess: (closed: Job) => {
+      client.setQueryData(jobKeys.detail(closed.id), closed);
+      confirmClose = false;
+    },
+    onSettled: () => {
+      void markStale(client, "jobs");
+      void markStale(client, "notifications");
+    },
+  }));
+
+  function askClose() {
+    closeMut.reset();
+    confirmClose = true;
+  }
 
   function stepTone(idx: number): "ok" | "info" | "running" | "bad" | "warn" | "idle" {
     if (job.state === "completed") return "ok";
@@ -173,11 +198,16 @@
         <dd class="mt-0.5 text-fg">{job.read_at ? "Read" : "Unread"}</dd>
       </div>
     {/if}
-    {#if job.problem_key}
+    {#if job.problem_key && (job.problem_closed_at || job.problem_open || !isActiveState(job.state))}
       <div>
         <dt class="label">Problem</dt>
-        <dd class="mt-0.5">
-          <Pill tone={job.problem_open ? severityTone(severity) : "ok"}>{job.problem_open ? "Open" : "Resolved"}</Pill>
+        <dd class="mt-0.5 text-fg tabular-nums">
+          {#if job.problem_closed_at}
+            <Pill tone="idle">Closed</Pill>
+            <time class="ml-1.5" datetime={job.problem_closed_at}>{stamp(job.problem_closed_at)}</time>
+          {:else}
+            <Pill tone={job.problem_open ? severityTone(severity) : "ok"}>{job.problem_open ? "Open" : "Resolved"}</Pill>
+          {/if}
         </dd>
       </div>
     {/if}
@@ -312,7 +342,7 @@
     <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-xs text-bad">{actionError}</p>
   {/if}
 
-  {#if job.can_cancel || job.can_retry || fHref || lHref || hasNotificationLink || showFollowLink}
+  {#if job.can_cancel || job.can_retry || canCloseProblem(job) || fHref || lHref || hasNotificationLink || showFollowLink}
     <div class="flex flex-wrap items-center gap-2 pt-1">
       {#if job.can_cancel}
         <button
@@ -334,6 +364,9 @@
           {retryMut.isPending ? "Retrying…" : "Retry"}
         </button>
       {/if}
+      {#if canCloseProblem(job)}
+        <button type="button" class="btn btn-sm" onclick={askClose}>Close Problem</button>
+      {/if}
       {#if showFollowLink && isActiveState(job.state)}
         <a class="btn btn-sm" href={jobHref(job.id, filter)}>Follow</a>
       {/if}
@@ -351,3 +384,19 @@
     </div>
   {/if}
 </div>
+
+{#if confirmClose}
+  <Modal open={true} onOpenChange={(o) => !o && !closeMut.isPending && (confirmClose = false)} title="Close Problem">
+    <div class="space-y-3">
+      <p class="break-words">{actionLabel(job.action)}: {targetLabel(job.target)}</p>
+      <p>The problem stops counting as open. Job history stays, and nothing is retried.</p>
+      <p>A new failure, or a check that still finds it, reopens it.</p>
+      {#if closeMut.error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2">{describe(closeMut.error)}</p>{/if}
+    </div>
+    {#snippet actions()}
+      <button type="button" class="btn btn-primary" disabled={closeMut.isPending} onclick={() => closeMut.mutate(job.id)}>
+        {closeMut.isPending ? "Closing…" : "Close Problem"}
+      </button>
+    {/snippet}
+  </Modal>
+{/if}

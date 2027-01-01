@@ -1,7 +1,8 @@
 import type { Schema } from "#lib/api/client.ts";
-import { isFailureState, matchesFilter, type Job, type JobCounts, type JobFilter, type JobListResponse } from "#lib/jobs.ts";
+import { canCloseProblem, isFailureState, matchesFilter, type Job, type JobCounts, type JobFilter, type JobListResponse } from "#lib/jobs.ts";
 import type { JobsStreamSource } from "#lib/live-jobs.svelte.ts";
 import type { Host } from "./host.ts";
+import { closeDemoProblem } from "./notifications.ts";
 
 const MIN = 60_000;
 const HOUR = 60 * MIN;
@@ -105,6 +106,8 @@ export function seedJobs(t: number): DemoJobsState {
     },
     {
       id: 7,
+      problem_key: "boot-stacks:demo",
+      problem_open: true,
       feature: "system",
       action: "system.boot_stacks",
       target: { kind: "stacks", label: "Autostart stacks" },
@@ -175,6 +178,8 @@ export function seedJobs(t: number): DemoJobsState {
     },
     {
       id: 6,
+      problem_key: "stack:photos",
+      problem_open: true,
       feature: "stacks",
       action: "stack.update",
       target: { kind: "stack", id: "photos", label: "Photos" },
@@ -206,6 +211,8 @@ export function seedJobs(t: number): DemoJobsState {
     },
     {
       id: 5,
+      problem_key: "job:5",
+      problem_closed_at: iso(t - 3 * HOUR),
       feature: "restore",
       action: "restore.stacks",
       target: { kind: "stacks", label: "2 stacks" },
@@ -223,7 +230,7 @@ export function seedJobs(t: number): DemoJobsState {
       },
       attempt: 1,
       retried_by: [],
-      read_at: null,
+      read_at: iso(t - 3 * HOUR),
       can_cancel: false,
       can_retry: true,
       item_count: 2,
@@ -455,6 +462,22 @@ export function markDemoJobRead(h: Host, id: number): Job | null {
   return updated;
 }
 
+export function closeDemoJobProblem(h: Host, id: number): Job | null {
+  const job = h.jobs.jobs.find((j) => j.id === id);
+  if (!job) return null;
+  if (job.problem_closed_at) return job;
+  if (!canCloseProblem(job)) return null;
+  const now = iso(h.now());
+  h.jobs.jobs = h.jobs.jobs.map((j) => {
+    if (j.problem_key !== job.problem_key || !isFailureState(j.state) || j.problem_closed_at) return j;
+    const closed: Job = { ...j, problem_open: false, problem_closed_at: now, read_at: j.read_at ?? now, updated_at: now };
+    emitDemoJob(h, closed);
+    return closed;
+  });
+  closeDemoProblem(h, job.problem_key!);
+  return h.jobs.jobs.find((j) => j.id === id)!;
+}
+
 export function retryDemoJob(h: Host, id: number): Job | null {
   const prev = h.jobs.jobs.find((j) => j.id === id);
   if (!prev || !prev.can_retry) return null;
@@ -473,6 +496,8 @@ export function retryDemoJob(h: Host, id: number): Job | null {
     retry_of: prev.id,
     retried_by: [],
     read_at: null,
+    problem_open: false,
+    problem_closed_at: undefined,
     can_cancel: true,
     can_retry: false,
     items: prev.items.map((item) => ({

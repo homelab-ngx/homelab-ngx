@@ -24,8 +24,18 @@ type ProblemState struct {
 	Fields     Fields
 	Path       string
 	JobID      *int64
+	// FirstJobID is the earliest job attempt of this occurrence; JobID is the latest.
+	FirstJobID *int64
 	Level      SeverityLevel
 	ReadAt     *time.Time
+}
+
+// linkJob makes id the latest attempt of the problem.
+func (p *ProblemState) linkJob(id *int64) {
+	p.JobID = copyInt64Ptr(id)
+	if p.FirstJobID == nil || *id < *p.FirstJobID {
+		p.FirstJobID = copyInt64Ptr(id)
+	}
 }
 
 // Delivery is one attempt to deliver an Entry on a channel (or a filter skip).

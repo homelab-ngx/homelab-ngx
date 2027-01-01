@@ -2,13 +2,14 @@
 SELECT * FROM notification_problems ORDER BY opened_at, key;
 
 -- name: UpsertNotificationProblem :exec
-INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at, first_job_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
     title = excluded.title, opened_at = excluded.opened_at,
     last_sent_at = excluded.last_sent_at, count = excluded.count,
     code = excluded.code, fields = excluded.fields, path = excluded.path,
-    job_id = excluded.job_id, level = excluded.level, read_at = excluded.read_at;
+    job_id = excluded.job_id, level = excluded.level, read_at = excluded.read_at,
+    first_job_id = excluded.first_job_id;
 
 -- name: DeleteNotificationProblem :exec
 DELETE FROM notification_problems WHERE key = ?;
@@ -80,7 +81,7 @@ WHERE job_id IN (sqlc.slice(job_ids))
 GROUP BY job_id;
 
 -- name: ListOpenNotificationProblemKeys :many
-SELECT key FROM notification_problems
+SELECT key, first_job_id, job_id FROM notification_problems
 WHERE key IN (sqlc.slice(keys));
 
 -- name: LatestNotificationID :one
@@ -102,3 +103,6 @@ RETURNING *;
 
 -- name: DeleteNotificationChannel :execrows
 DELETE FROM notification_channels WHERE id = ?;
+
+-- name: GetNotificationProblem :one
+SELECT * FROM notification_problems WHERE key = ?;

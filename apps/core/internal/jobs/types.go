@@ -21,6 +21,7 @@ var (
 	ErrCancelRequested = errors.New("cancellation was already requested")
 	ErrNotRetryable    = errors.New("this job cannot be retried")
 	ErrForbidden       = errors.New("not authorized for this job")
+	ErrProblemNotOpen  = errors.New("this job has no open problem")
 	ErrUnknownAction   = errors.New("no handler registered for this job action")
 	ErrPayloadUnsafe   = errors.New("job payload contains credentials or raw request data")
 )
@@ -369,35 +370,37 @@ func (JobItem) TransformSchema(_ huma.Registry, s *huma.Schema) *huma.Schema {
 
 // Job is one durable attempt at a long-running operation or grouped action.
 type Job struct {
-	ID             int64        `json:"id" doc:"Stable monotonic job identifier."`
-	Feature        string       `json:"feature" doc:"Owning feature domain, such as stacks, drafts, backups, restore, updates, storage, audit, or system."`
-	Action         string       `json:"action" doc:"Structured action code, such as stack.update, backup.run, or update.extension."`
-	Target         JobTarget    `json:"target"`
-	Initiator      JobInitiator `json:"initiator"`
-	State          JobState     `json:"state"`
-	Severity       JobSeverity  `json:"severity,omitempty" doc:"Shared severity level (info, warning, error, or critical), separate from outcome and read status. For grouped jobs, this is the highest severity among affected items."`
-	OutcomeCode    string       `json:"outcome_code,omitempty" doc:"Structured feature outcome code when finished, such as healthy, unchanged, build_failed, or unknown."`
-	Step           string       `json:"step,omitempty" doc:"Current or last step code."`
-	Steps          []string     `json:"steps" doc:"Ordered step codes for this job when known."`
-	Progress       *JobProgress `json:"progress"`
-	Wait           *JobWait     `json:"wait"`
-	Error          *JobError    `json:"error"`
-	Links          JobLinks     `json:"links"`
-	Attempt        int          `json:"attempt" doc:"Attempt number starting at 1."`
-	RetryOf        *int64       `json:"retry_of,omitempty" doc:"Previous job ID when this attempt is a retry."`
-	RetriedBy      []int64      `json:"retried_by" doc:"Job IDs of retries linked to this attempt."`
-	ProblemKey     string       `json:"problem_key,omitempty" doc:"Notification problem key linked to this job when applicable."`
-	ProblemOpen    bool         `json:"problem_open,omitempty" doc:"True while the linked notification problem remains open."`
-	NotificationID *int64       `json:"notification_id,omitempty" doc:"Latest notification log entry ID linked to this exact attempt."`
-	ReadAt         *time.Time   `json:"read_at" doc:"When the user read this failure; null when unread."`
-	CanCancel      bool         `json:"can_cancel" doc:"Whether this job can be canceled in its current state."`
-	CanRetry       bool         `json:"can_retry" doc:"Whether this job can be retried as a new linked attempt."`
-	ItemCount      int          `json:"item_count" doc:"Number of items in a grouped job; 0 for a single-target job."`
-	Items          []JobItem    `json:"items" doc:"Per-item states and results for grouped jobs."`
-	CreatedAt      time.Time    `json:"created_at"`
-	StartedAt      *time.Time   `json:"started_at"`
-	UpdatedAt      time.Time    `json:"updated_at"`
-	FinishedAt     *time.Time   `json:"finished_at"`
+	ID          int64        `json:"id" doc:"Stable monotonic job identifier."`
+	Feature     string       `json:"feature" doc:"Owning feature domain, such as stacks, drafts, backups, restore, updates, storage, audit, or system."`
+	Action      string       `json:"action" doc:"Structured action code, such as stack.update, backup.run, or update.extension."`
+	Target      JobTarget    `json:"target"`
+	Initiator   JobInitiator `json:"initiator"`
+	State       JobState     `json:"state"`
+	Severity    JobSeverity  `json:"severity,omitempty" doc:"Shared severity level (info, warning, error, or critical), separate from outcome and read status. For grouped jobs, this is the highest severity among affected items."`
+	OutcomeCode string       `json:"outcome_code,omitempty" doc:"Structured feature outcome code when finished, such as healthy, unchanged, build_failed, or unknown."`
+	Step        string       `json:"step,omitempty" doc:"Current or last step code."`
+	Steps       []string     `json:"steps" doc:"Ordered step codes for this job when known."`
+	Progress    *JobProgress `json:"progress"`
+	Wait        *JobWait     `json:"wait"`
+	Error       *JobError    `json:"error"`
+	Links       JobLinks     `json:"links"`
+	Attempt     int          `json:"attempt" doc:"Attempt number starting at 1."`
+	RetryOf     *int64       `json:"retry_of,omitempty" doc:"Previous job ID when this attempt is a retry."`
+	RetriedBy   []int64      `json:"retried_by" doc:"Job IDs of retries linked to this attempt."`
+	ProblemKey  string       `json:"problem_key,omitempty" doc:"Notification problem key linked to this job when applicable."`
+	ProblemOpen bool         `json:"problem_open,omitempty" doc:"True while the linked notification problem remains open."`
+	// ProblemClosedAt is set when the user closed the problem.
+	ProblemClosedAt *time.Time `json:"problem_closed_at,omitempty" doc:"When the user closed the problem this failed attempt opened; absent when not closed."`
+	NotificationID  *int64     `json:"notification_id,omitempty" doc:"Latest notification log entry ID linked to this exact attempt."`
+	ReadAt          *time.Time `json:"read_at" doc:"When the user read this failure; null when unread."`
+	CanCancel       bool       `json:"can_cancel" doc:"Whether this job can be canceled in its current state."`
+	CanRetry        bool       `json:"can_retry" doc:"Whether this job can be retried as a new linked attempt."`
+	ItemCount       int        `json:"item_count" doc:"Number of items in a grouped job; 0 for a single-target job."`
+	Items           []JobItem  `json:"items" doc:"Per-item states and results for grouped jobs."`
+	CreatedAt       time.Time  `json:"created_at"`
+	StartedAt       *time.Time `json:"started_at"`
+	UpdatedAt       time.Time  `json:"updated_at"`
+	FinishedAt      *time.Time `json:"finished_at"`
 }
 
 // TransformSchema makes progress, wait, and error nullable.

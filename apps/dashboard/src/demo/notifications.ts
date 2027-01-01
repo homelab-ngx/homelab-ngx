@@ -43,6 +43,22 @@ export function seedNotifications(t: number): DemoNotificationsState {
       },
     ],
     open: {
+      "stack:photos": {
+        title: "Stack Photos build failed",
+        count: 1,
+        opened_at: iso(t - 2 * 60 * MIN),
+        code: "stack_build_failed",
+        fields: { stack: "Photos" },
+        path: "/jobs?job=6",
+        job_id: 6,
+      },
+      "boot-stacks:demo": {
+        title: "Starting Stacks partially completed (1 of 4 failed)",
+        count: 1,
+        opened_at: iso(t - 42 * MIN),
+        path: "/jobs?job=7",
+        job_id: 7,
+      },
       "disk:sdb:smart": { title: "Disk sdb reports 8 bad sectors", count: 3, opened_at: iso(t - 2 * DAY) },
       "backup:4": {
         title: "Backup failed: Media, weekly",
@@ -167,6 +183,11 @@ export function markNotificationsRead(h: Host, upTo: number): Schema<"MarkReadRe
   if (target > n.readUpTo) n.readUpTo = target;
   emitSnapshot(h);
   return { read_up_to: n.readUpTo, unread: unreadCount(n) };
+}
+
+export function closeDemoProblem(h: Host, key: string): void {
+  delete h.notifications.open[key];
+  emitSnapshot(h);
 }
 
 export function clearNotificationLog(h: Host): void {

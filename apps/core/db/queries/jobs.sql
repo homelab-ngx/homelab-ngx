@@ -239,8 +239,21 @@ WHERE state IN ('completed', 'canceled')
 DELETE FROM jobs
 WHERE state IN ('failed', 'partially_completed', 'rolled_back', 'interrupted', 'unknown')
   AND finished_at IS NOT NULL
-  AND finished_at < ?
+  -- A closed problem's attempts are kept 90 days from the close.
+  AND COALESCE(problem_closed_at, finished_at) < ?
   AND (
     problem_key = ''
     OR NOT EXISTS (SELECT 1 FROM notification_problems p WHERE p.key = jobs.problem_key)
   );
+
+-- name: CloseJobProblem :many
+-- Stamps the failed attempts of the open problem, first to latest.
+UPDATE jobs SET
+    problem_closed_at = sqlc.arg(closed_at),
+    read_at = COALESCE(read_at, sqlc.arg(closed_at)),
+    updated_at = CAST(sqlc.arg(updated_at) AS INTEGER)
+WHERE problem_key = sqlc.arg(problem_key)
+  AND problem_closed_at IS NULL
+  AND state IN ('failed', 'partially_completed', 'rolled_back', 'interrupted', 'unknown')
+  AND id BETWEEN CAST(sqlc.arg(first_id) AS INTEGER) AND CAST(sqlc.arg(last_id) AS INTEGER)
+RETURNING id;

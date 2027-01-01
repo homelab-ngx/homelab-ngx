@@ -14,6 +14,7 @@ All read and stream endpoints are on the daemon API (`/run/homelab-daemon/daemon
 | `GET` | `/api/jobs/{id}/stream` | Server-Sent Events stream of `job` updates until the job reaches a terminal state. |
 | `POST` | `/api/jobs/{id}/cancel` | Cancel a queued job, or a running job when its feature allows safe cancellation. |
 | `POST` | `/api/jobs/{id}/retry` | Retry a finished job as a new linked attempt after rechecking authorization and prerequisites. |
+| `POST` | `/api/jobs/{id}/close-problem` | Close the open problem a failed job is part of. |
 
 `POST /api/jobs/{id}/cancel` and `POST /api/jobs/{id}/retry` enforce the same authorization scope and checks as the underlying action. Stack callers on the stack API listener need the `control` API grant and are refused (`403`) for actions reserved for the user.
 
@@ -43,6 +44,12 @@ Each job stores a structured state code so clients render consistent labels:
 
 Active jobs are never removed by history pruning. Any job whose `problem_key` matches an open problem in `notification_problems` is also kept until that problem resolves.
 
+## Closing a problem
+
+A failed job opens a problem, which stays open until a later success or a check resolves it. The user can also close it, from the job's details or with `homelab jobs close-problem <id>`.
+
+Closing removes the problem from the open list and every count, without sending a notification. Nothing is retried or changed. The failed attempts of that problem stay in history for another 90 days, are marked read and carry `problem_closed_at`. A later failure opens a new problem, and so does a check that still finds the condition. There is no reopening a closed problem.
+
 ## CLI and machine-readable output
 
 ```sh
@@ -52,6 +59,7 @@ homelab jobs show <id>
 homelab jobs follow <id>
 homelab jobs cancel <id>
 homelab jobs retry <id> [--follow]
+homelab jobs close-problem <id>
 ```
 
 Put `--json` before `jobs` for machine-readable JSON on stdout. Prompts and error objects go to stderr.
@@ -60,6 +68,7 @@ Put `--json` before `jobs` for machine-readable JSON on stdout. Prompts and erro
 - `homelab --json jobs show <id>` prints one `Job` object.
 - `homelab --json jobs follow <id>` prints the finished `Job` object when the job ends.
 - `homelab --json jobs cancel <id>` prints the updated `Job` object.
+- `homelab --json jobs close-problem <id>` prints the updated `Job` object.
 - `homelab --json jobs retry <id>` prints the new queued `Job` object (or the finished `Job` with `--follow`).
 
 `homelab jobs follow <id>` reconnects if the daemon restarts and exits `0` for `completed` or `1` for any other terminal state. Stopping it ends only the watch.

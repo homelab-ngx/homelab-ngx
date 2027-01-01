@@ -336,6 +336,9 @@
                     {#if job.attempt > 1}
                       <span class="rounded-sm bg-sunken px-1.5 py-0.5 text-xs text-muted tabular-nums">Attempt {job.attempt}</span>
                     {/if}
+                    {#if job.problem_closed_at}
+                      <span class="rounded-sm bg-sunken px-1.5 py-0.5 text-xs text-muted">Problem Closed</span>
+                    {/if}
                   </div>
 
                   {#if component}

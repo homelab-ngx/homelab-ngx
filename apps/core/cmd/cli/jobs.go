@@ -76,6 +76,14 @@ func jobsCmd() *cli.Command {
 				Action: runJobsCancel,
 			},
 			{
+				Name:      "close-problem",
+				Usage:     "Close the open problem a failed job is part of",
+				ArgsUsage: "<id>",
+				Description: "The problem stops counting as open and the job stays in history, marked closed. " +
+					"Nothing is retried. A later failure opens a new problem. With --json, prints the updated Job object on stdout.",
+				Action: runJobsCloseProblem,
+			},
+			{
 				Name:      "retry",
 				Usage:     "Retry a finished job as a new linked attempt",
 				ArgsUsage: "<id>",
@@ -167,6 +175,22 @@ func runJobsCancel(c *cli.Context) error {
 	if job.State.IsActive() {
 		fmt.Fprintf(os.Stdout, "Cancellation requested. Follow with: homelab jobs follow %d\n", job.ID)
 	}
+	return nil
+}
+
+func runJobsCloseProblem(c *cli.Context) error {
+	id, err := parseJobID(c, "homelab jobs close-problem <id>")
+	if err != nil {
+		return err
+	}
+	job, err := call[jobs.Job](c.Context, http.MethodPost, fmt.Sprintf("/jobs/%d/close-problem", id), nil)
+	if err != nil {
+		return err
+	}
+	if jsonFlag(c) {
+		return printJSON(job)
+	}
+	fmt.Fprintf(os.Stdout, "Job %d: problem closed\n", job.ID)
 	return nil
 }
 
@@ -435,6 +459,12 @@ func printJobDetail(w io.Writer, j jobs.Job) {
 			parts[i] = strconv.FormatInt(rid, 10)
 		}
 		fmt.Fprintf(w, "Retries:   %s\n", strings.Join(parts, ", "))
+	}
+	switch {
+	case j.ProblemClosedAt != nil:
+		fmt.Fprintf(w, "Problem:   Closed %s\n", j.ProblemClosedAt.Local().Format(time.RFC3339))
+	case j.ProblemOpen:
+		fmt.Fprintf(w, "Problem:   Open (close with: homelab jobs close-problem %d)\n", j.ID)
 	}
 	if j.Step != "" {
 		fmt.Fprintf(w, "Step:      %s\n", j.Step)

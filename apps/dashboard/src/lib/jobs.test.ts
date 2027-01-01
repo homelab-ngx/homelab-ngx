@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import {
   applyJobToPages,
   applyJobToSnapshot,
+  canCloseProblem,
   badgeTotal,
   featureHref,
   formatProgress,
@@ -275,5 +276,14 @@ describe("live cache updates", () => {
     expect(severityTone("error")).toBe("bad");
     expect(severityTone("warning")).toBe("warn");
     expect(severityTone("info")).toBe("info");
+  });
+});
+
+describe("closing a job's problem", () => {
+  it("is offered only on a failed attempt with an open problem", () => {
+    expect(canCloseProblem(makeJob({ state: "failed", problem_open: true }))).toBe(true);
+    expect(canCloseProblem(makeJob({ state: "partially_completed", problem_open: true }))).toBe(true);
+    expect(canCloseProblem(makeJob({ state: "failed" }))).toBe(false);
+    expect(canCloseProblem(makeJob({ state: "queued", problem_open: true }))).toBe(false);
   });
 });

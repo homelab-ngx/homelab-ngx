@@ -46,6 +46,15 @@ export function markJobRead(id: number): Promise<Job> {
   return call<Job>(api.POST("/jobs/{id}/read", { params: { path: { id } } }));
 }
 
+export function closeJobProblem(id: number): Promise<Job> {
+  return call<Job>(api.POST("/jobs/{id}/close-problem", { params: { path: { id } } }));
+}
+
+/** A failed attempt whose problem is still open can close it. */
+export function canCloseProblem(job: Pick<Job, "state" | "problem_open">): boolean {
+  return Boolean(job.problem_open) && isFailureState(job.state);
+}
+
 export function jobSeverity(job: Pick<Job, "state" | "severity">): JobSeverity {
   if (job.severity === "info" || job.severity === "warning" || job.severity === "error" || job.severity === "critical") {
     return job.severity;

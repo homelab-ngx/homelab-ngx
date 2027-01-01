@@ -907,6 +907,71 @@ func (s *Service) MarkReadJob(ctx context.Context, id int64) (Job, error) {
 	return job, nil
 }
 
+// CloseProblem closes the open problem a failed job is part of, on the user's
+// word: the problem stops counting everywhere and its failed attempts are kept,
+// read and marked closed. Nothing is retried or sent, and a later failure opens
+// a new problem. Closing an already closed attempt changes nothing.
+func (s *Service) CloseProblem(ctx context.Context, id int64) (Job, error) {
+	cur, err := s.st.Queries().GetJob(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Job{}, ErrNotFound
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	if cur.ProblemClosedAt != nil {
+		return s.Get(ctx, id)
+	}
+	if !JobState(cur.State).IsFailure() || cur.ProblemKey == "" {
+		return Job{}, ErrProblemNotOpen
+	}
+
+	var closed []int64
+	record := func() error {
+		nowMS := s.now().UnixMilli()
+		return s.st.Tx(ctx, func(q *store.Queries) error {
+			p, err := q.GetNotificationProblem(ctx, cur.ProblemKey)
+			if errors.Is(err, sql.ErrNoRows) {
+				return ErrProblemNotOpen
+			}
+			if err != nil {
+				return err
+			}
+			if !partOfProblem(cur.ID, p.FirstJobID, p.JobID) {
+				return ErrProblemNotOpen
+			}
+			if closed, err = q.CloseJobProblem(ctx, store.CloseJobProblemParams{
+				ClosedAt: &nowMS, UpdatedAt: nowMS, ProblemKey: cur.ProblemKey, FirstID: *p.FirstJobID, LastID: *p.JobID,
+			}); err != nil {
+				return err
+			}
+			key := cur.ProblemKey
+			if _, err := q.MarkNotificationsReadByKey(ctx, store.MarkNotificationsReadByKeyParams{ReadAt: &nowMS, Key: &key}); err != nil {
+				return err
+			}
+			return q.DeleteNotificationProblem(ctx, key)
+		})
+	}
+	if notifier := s.notifier(); notifier != nil {
+		err = notifier.CloseProblem(ctx, cur.ProblemKey, record)
+	} else {
+		err = record()
+	}
+	if err != nil {
+		return Job{}, err
+	}
+	for _, cid := range closed {
+		if job, err := s.Get(ctx, cid); err == nil {
+			s.publish(job)
+		}
+	}
+	return s.Get(ctx, id)
+}
+
+func partOfProblem(id int64, first, last *int64) bool {
+	return first != nil && last != nil && id >= *first && id <= *last
+}
+
 // MarkProblemRead marks all unread jobs linked to problemKey as read.
 func (s *Service) MarkProblemRead(ctx context.Context, problemKey string) error {
 	if strings.TrimSpace(problemKey) == "" {
@@ -1063,11 +1128,11 @@ func (s *Service) hydrateMany(ctx context.Context, rows []store.Job) ([]Job, err
 			problemKeys = append(problemKeys, r.ProblemKey)
 		}
 	}
-	openProblems := make(map[string]bool, len(problemKeys))
+	openProblems := make(map[string]store.ListOpenNotificationProblemKeysRow, len(problemKeys))
 	if len(problemKeys) > 0 {
 		if openRows, oerr := s.st.Queries().ListOpenNotificationProblemKeys(ctx, problemKeys); oerr == nil {
-			for _, k := range openRows {
-				openProblems[k] = true
+			for _, p := range openRows {
+				openProblems[p.Key] = p
 			}
 		}
 	}
@@ -1079,7 +1144,10 @@ func (s *Service) hydrateMany(ctx context.Context, rows []store.Job) ([]Job, err
 			v := nid
 			j.NotificationID = &v
 		}
-		if r.ProblemKey != "" && openProblems[r.ProblemKey] {
+		// A failed attempt is part of the open problem only within its bounds;
+		// an earlier occurrence of the same key is over.
+		if p, ok := openProblems[r.ProblemKey]; ok && r.ProblemKey != "" && r.ProblemClosedAt == nil &&
+			(!JobState(r.State).IsFailure() || partOfProblem(r.ID, p.FirstJobID, p.JobID)) {
 			j.ProblemOpen = true
 		}
 		if h, ok := s.handlerFor(r.Action); ok && !h.Retryable {
@@ -1156,19 +1224,20 @@ func jobFromStore(r store.Job, items []JobItem, retries []int64) Job {
 			LogUnit:           r.LogUnit,
 			LogPath:           r.LogPath,
 		},
-		Attempt:    int(r.Attempt),
-		RetryOf:    r.RetryOf,
-		RetriedBy:  retries,
-		ProblemKey: r.ProblemKey,
-		ReadAt:     unixMillisPtr(r.ReadAt),
-		CanCancel:  canCancel,
-		CanRetry:   canRetry,
-		ItemCount:  len(items),
-		Items:      items,
-		CreatedAt:  time.UnixMilli(r.CreatedAt).UTC(),
-		StartedAt:  unixMillisPtr(r.StartedAt),
-		UpdatedAt:  time.UnixMilli(r.UpdatedAt).UTC(),
-		FinishedAt: unixMillisPtr(r.FinishedAt),
+		Attempt:         int(r.Attempt),
+		RetryOf:         r.RetryOf,
+		RetriedBy:       retries,
+		ProblemKey:      r.ProblemKey,
+		ProblemClosedAt: unixMillisPtr(r.ProblemClosedAt),
+		ReadAt:          unixMillisPtr(r.ReadAt),
+		CanCancel:       canCancel,
+		CanRetry:        canRetry,
+		ItemCount:       len(items),
+		Items:           items,
+		CreatedAt:       time.UnixMilli(r.CreatedAt).UTC(),
+		StartedAt:       unixMillisPtr(r.StartedAt),
+		UpdatedAt:       time.UnixMilli(r.UpdatedAt).UTC(),
+		FinishedAt:      unixMillisPtr(r.FinishedAt),
 	}
 }
 

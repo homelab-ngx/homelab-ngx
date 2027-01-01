@@ -180,6 +180,7 @@ type Job struct {
 	UpdatedAt               int64
 	FinishedAt              *int64
 	Severity                string
+	ProblemClosedAt         *int64
 }
 
 type JobItem struct {
@@ -267,6 +268,7 @@ type NotificationProblem struct {
 	JobID      *int64
 	Level      string
 	ReadAt     *int64
+	FirstJobID *int64
 }
 
 type Partition struct {

@@ -62,6 +62,12 @@ func (h *HTTP) Register(a httpx.APIs) {
 		Description: "For the signed-in user only. Leaves any open notification problem unresolved until confirmed recovery.",
 		Errors:      []int{http.StatusNotFound},
 	}, h.markJobRead)
+	httpx.Register(a, httpx.ScopeOperator, huma.Operation{
+		OperationID: "closeJobProblem", Method: http.MethodPost, Path: "/jobs/{id}/close-problem", Tags: tags,
+		Summary:     "Close the open problem a failed job is part of.",
+		Description: "The problem stops counting as open and its failed attempts stay in history, marked closed. Nothing is retried or sent. A later failure opens a new problem.",
+		Errors:      []int{http.StatusNotFound, http.StatusConflict},
+	}, h.closeJobProblem)
 	httpx.RegisterSSE(a, httpx.ScopeOperator, huma.Operation{
 		OperationID: "streamJobs", Method: http.MethodGet, Path: "/jobs/stream", Tags: tags,
 		Summary: "Live job events: an initial snapshot, then updated jobs and keep-alive pings.",
@@ -128,6 +134,8 @@ func mapError(err error) error {
 		return httpx.Forbidden("forbidden", "%s", err)
 	case errors.Is(err, ErrInvalid), errors.Is(err, ErrPayloadUnsafe):
 		return httpx.BadRequest("invalid_job", "%s", err)
+	case errors.Is(err, ErrProblemNotOpen):
+		return httpx.Conflict("problem_not_open", "%s", err)
 	case errors.Is(err, ErrDuplicateActive):
 		return httpx.Conflict("duplicate_job", "%s", err)
 	case errors.Is(err, ErrAlreadyFinished):
@@ -167,6 +175,14 @@ func (h *HTTP) getJob(ctx context.Context, in *jobIDIn) (*httpx.Response[Job], e
 
 func (h *HTTP) markJobRead(ctx context.Context, in *jobIDIn) (*httpx.Response[Job], error) {
 	job, err := h.svc.MarkReadJob(ctx, in.ID)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return &httpx.Response[Job]{Body: job}, nil
+}
+
+func (h *HTTP) closeJobProblem(ctx context.Context, in *jobIDIn) (*httpx.Response[Job], error) {
+	job, err := h.svc.CloseProblem(ctx, in.ID)
 	if err != nil {
 		return nil, mapError(err)
 	}

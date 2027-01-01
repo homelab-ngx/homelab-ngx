@@ -269,6 +269,26 @@ func (n *Notifier) SetOnMarkRead(fn func(ctx context.Context, jobIDs []int64, pr
 	n.hookMu.Unlock()
 }
 
+// CloseProblem runs record, which removes the open problem key on the user's
+// word, while no report or resolve is in flight, so none can bring the old
+// problem back. Nothing is sent: the condition did not clear. A later report of
+// the same key opens a new problem.
+func (n *Notifier) CloseProblem(ctx context.Context, key string, record func() error) error {
+	n.mu.Lock()
+	err := record()
+	if err == nil {
+		n.repeatMu.Lock()
+		delete(n.pendingRepeats, key)
+		n.repeatMu.Unlock()
+	}
+	n.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	n.BroadcastSnapshot(ctx)
+	return nil
+}
+
 // MarkJobRead marks notifications and open-problem read markers associated with
 // a job attempt as read while keeping any open problem unresolved.
 func (n *Notifier) MarkJobRead(ctx context.Context, jobID int64, problemKey string) error {

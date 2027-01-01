@@ -117,7 +117,7 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 				changed = true
 			}
 			if p.JobID != nil {
-				st.JobID = copyInt64Ptr(p.JobID)
+				st.linkJob(p.JobID)
 				// A new failed attempt makes the problem unread again.
 				st.ReadAt = nil
 				changed = true
@@ -184,7 +184,7 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 				ch.Upsert = append(ch.Upsert, ProblemState{
 					Key: p.Key, Title: p.Title, OpenedAt: now, LastSentAt: now, Count: 1,
 					Code: p.Code, Fields: p.Fields, Path: p.Path,
-					JobID: copyInt64Ptr(p.JobID), Level: p.Level,
+					JobID: copyInt64Ptr(p.JobID), FirstJobID: copyInt64Ptr(p.JobID), Level: p.Level,
 				})
 				flushedRepeats[p.Key] = true
 				res.Opened = append(res.Opened, p.Key)
@@ -197,7 +197,7 @@ func (n *Notifier) reconcile(ctx context.Context, scope string, current []Proble
 					st.Level = p.Level
 				}
 				if p.JobID != nil {
-					st.JobID = copyInt64Ptr(p.JobID)
+					st.linkJob(p.JobID)
 					st.ReadAt = nil
 				}
 				ch.Upsert = append(ch.Upsert, st)

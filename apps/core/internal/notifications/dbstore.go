@@ -29,7 +29,7 @@ func (d dbStore) Problems(ctx context.Context) ([]ProblemState, error) {
 			Key: r.Key, Title: r.Title, Count: int(r.Count),
 			OpenedAt: time.UnixMilli(r.OpenedAt), LastSentAt: time.UnixMilli(r.LastSentAt),
 			Code: Code(r.Code), Fields: decodeFields(r.Fields), Path: r.Path,
-			JobID: copyInt64Ptr(r.JobID), Level: SeverityLevel(r.Level), ReadAt: timePtrFromMs(r.ReadAt),
+			JobID: copyInt64Ptr(r.JobID), FirstJobID: copyInt64Ptr(r.FirstJobID), Level: SeverityLevel(r.Level), ReadAt: timePtrFromMs(r.ReadAt),
 		})
 	}
 	return out, nil
@@ -45,6 +45,7 @@ func (d dbStore) Commit(ctx context.Context, c Change) ([]Entry, error) {
 				LastSentAt: p.LastSentAt.UnixMilli(), Count: int64(p.Count),
 				Code: string(p.Code), Fields: encodeFields(p.Fields), Path: p.Path,
 				JobID: copyInt64Ptr(p.JobID), Level: string(p.Level), ReadAt: msPtrFromTime(p.ReadAt),
+				FirstJobID: copyInt64Ptr(p.FirstJobID),
 			}); err != nil {
 				return err
 			}

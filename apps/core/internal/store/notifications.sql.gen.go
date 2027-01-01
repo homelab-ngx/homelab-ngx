@@ -77,6 +77,30 @@ func (q *Queries) GetNotificationChannel(ctx context.Context, id int64) (Notific
 	return i, err
 }
 
+const getNotificationProblem = `-- name: GetNotificationProblem :one
+SELECT "key", title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at, first_job_id FROM notification_problems WHERE key = ?
+`
+
+func (q *Queries) GetNotificationProblem(ctx context.Context, key string) (NotificationProblem, error) {
+	row := q.db.QueryRowContext(ctx, getNotificationProblem, key)
+	var i NotificationProblem
+	err := row.Scan(
+		&i.Key,
+		&i.Title,
+		&i.OpenedAt,
+		&i.LastSentAt,
+		&i.Count,
+		&i.Code,
+		&i.Fields,
+		&i.Path,
+		&i.JobID,
+		&i.Level,
+		&i.ReadAt,
+		&i.FirstJobID,
+	)
+	return i, err
+}
+
 const insertNotification = `-- name: InsertNotification :one
 INSERT INTO notifications (at, key, kind, event, path, severity, title, body, code, fields, job_id, level, read_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
@@ -354,7 +378,7 @@ func (q *Queries) ListNotificationJobRefsUpTo(ctx context.Context, id int64) ([]
 }
 
 const listNotificationProblems = `-- name: ListNotificationProblems :many
-SELECT "key", title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at FROM notification_problems ORDER BY opened_at, key
+SELECT "key", title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at, first_job_id FROM notification_problems ORDER BY opened_at, key
 `
 
 func (q *Queries) ListNotificationProblems(ctx context.Context) ([]NotificationProblem, error) {
@@ -378,6 +402,7 @@ func (q *Queries) ListNotificationProblems(ctx context.Context) ([]NotificationP
 			&i.JobID,
 			&i.Level,
 			&i.ReadAt,
+			&i.FirstJobID,
 		); err != nil {
 			return nil, err
 		}
@@ -482,11 +507,17 @@ func (q *Queries) ListNotificationsBefore(ctx context.Context, arg ListNotificat
 }
 
 const listOpenNotificationProblemKeys = `-- name: ListOpenNotificationProblemKeys :many
-SELECT key FROM notification_problems
+SELECT key, first_job_id, job_id FROM notification_problems
 WHERE key IN (/*SLICE:keys*/?)
 `
 
-func (q *Queries) ListOpenNotificationProblemKeys(ctx context.Context, keys []string) ([]string, error) {
+type ListOpenNotificationProblemKeysRow struct {
+	Key        string
+	FirstJobID *int64
+	JobID      *int64
+}
+
+func (q *Queries) ListOpenNotificationProblemKeys(ctx context.Context, keys []string) ([]ListOpenNotificationProblemKeysRow, error) {
 	query := listOpenNotificationProblemKeys
 	var queryParams []interface{}
 	if len(keys) > 0 {
@@ -502,13 +533,13 @@ func (q *Queries) ListOpenNotificationProblemKeys(ctx context.Context, keys []st
 		return nil, err
 	}
 	defer rows.Close()
-	var items []string
+	var items []ListOpenNotificationProblemKeysRow
 	for rows.Next() {
-		var key string
-		if err := rows.Scan(&key); err != nil {
+		var i ListOpenNotificationProblemKeysRow
+		if err := rows.Scan(&i.Key, &i.FirstJobID, &i.JobID); err != nil {
 			return nil, err
 		}
-		items = append(items, key)
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -651,13 +682,14 @@ func (q *Queries) UpdateNotificationChannel(ctx context.Context, arg UpdateNotif
 }
 
 const upsertNotificationProblem = `-- name: UpsertNotificationProblem :exec
-INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO notification_problems (key, title, opened_at, last_sent_at, count, code, fields, path, job_id, level, read_at, first_job_id)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (key) DO UPDATE SET
     title = excluded.title, opened_at = excluded.opened_at,
     last_sent_at = excluded.last_sent_at, count = excluded.count,
     code = excluded.code, fields = excluded.fields, path = excluded.path,
-    job_id = excluded.job_id, level = excluded.level, read_at = excluded.read_at
+    job_id = excluded.job_id, level = excluded.level, read_at = excluded.read_at,
+    first_job_id = excluded.first_job_id
 `
 
 type UpsertNotificationProblemParams struct {
@@ -672,6 +704,7 @@ type UpsertNotificationProblemParams struct {
 	JobID      *int64
 	Level      string
 	ReadAt     *int64
+	FirstJobID *int64
 }
 
 func (q *Queries) UpsertNotificationProblem(ctx context.Context, arg UpsertNotificationProblemParams) error {
@@ -687,6 +720,7 @@ func (q *Queries) UpsertNotificationProblem(ctx context.Context, arg UpsertNotif
 		arg.JobID,
 		arg.Level,
 		arg.ReadAt,
+		arg.FirstJobID,
 	)
 	return err
 }
