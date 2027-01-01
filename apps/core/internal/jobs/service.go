@@ -745,7 +745,7 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 			}
 		}
 
-		// A grouped job whose children did not all run can never end as Completed.
+		// A grouped job with unfinished items cannot end as Completed.
 		if state == StateCompleted {
 			items, err := q.ListJobItems(ctx, []int64{id})
 			if err != nil {
@@ -756,7 +756,7 @@ func (s *Service) Finish(ctx context.Context, id int64, req FinishRequest) (Job,
 			remainingCount := 0
 			for _, it := range items {
 				switch JobItemState(it.State) {
-				case ItemCompleted:
+				case ItemCompleted, ItemSkipped:
 					completedCount++
 				case ItemQueued, ItemRunning:
 					unfinished = append(unfinished, it)

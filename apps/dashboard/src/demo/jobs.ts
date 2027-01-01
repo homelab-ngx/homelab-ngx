@@ -1,5 +1,5 @@
 import type { Schema } from "#lib/api/client.ts";
-import { canCloseProblem, isFailureState, matchesFilter, type Job, type JobCounts, type JobFilter, type JobListResponse } from "#lib/jobs.ts";
+import { canCloseProblem, isFailureState, matchesFilter, type Job, type JobCounts, type JobFilter, type JobItem, type JobListResponse } from "#lib/jobs.ts";
 import type { JobsStreamSource } from "#lib/live-jobs.svelte.ts";
 import type { Host } from "./host.ts";
 import { closeDemoProblem } from "./notifications.ts";
@@ -15,7 +15,90 @@ export interface DemoJobsState {
 }
 
 export function seedJobs(t: number): DemoJobsState {
+  const photosUpdate: JobItem = {
+    key: "photos",
+    label: "Photos",
+    state: "completed",
+    step: "done",
+    wait: null,
+    error: null,
+    started_at: iso(t - 18 * MIN),
+    finished_at: iso(t - 16 * MIN),
+  };
+  const homeUpdate: JobItem = {
+    key: "home",
+    label: "Home",
+    state: "failed",
+    step: "build",
+    wait: null,
+    error: { code: "build_failed", message: "Source unavailable" },
+    started_at: iso(t - 16 * MIN),
+    finished_at: iso(t - 15 * MIN),
+  };
+  const firstUpdate: Job = {
+    id: 11,
+    feature: "stacks",
+    action: "stack.bulk_update",
+    target: { kind: "stacks", id: "photos,home", label: "2 stacks" },
+    initiator: { kind: "operator" },
+    state: "partially_completed",
+    outcome_code: "partial",
+    step: "done",
+    steps: ["fetch", "build", "switch", "health"],
+    progress: { kind: "items", current: 1, total: 2 },
+    wait: null,
+    error: { code: "partial", message: "1 of 2 stacks failed." },
+    links: { feature_path: "/stacks" },
+    attempt: 1,
+    retried_by: [12],
+    read_at: iso(t - 13 * MIN),
+    can_cancel: false,
+    can_retry: true,
+    item_count: 2,
+    items: [photosUpdate, homeUpdate],
+    created_at: iso(t - 18 * MIN),
+    started_at: iso(t - 18 * MIN),
+    finished_at: iso(t - 15 * MIN),
+    updated_at: iso(t - 15 * MIN),
+    problem_key: "job:11",
+    problem_open: false,
+  };
   const jobs: Job[] = [
+    {
+      ...firstUpdate,
+      id: 12,
+      state: "completed",
+      outcome_code: "healthy",
+      progress: { kind: "items", current: 2, total: 2 },
+      error: null,
+      attempt: 2,
+      retry_of: 11,
+      retried_by: [],
+      read_at: null,
+      can_retry: false,
+      items: [
+        {
+          ...photosUpdate,
+          state: "skipped",
+          step: "up_to_date",
+          started_at: iso(t - 12 * MIN),
+          finished_at: iso(t - 12 * MIN),
+        },
+        {
+          ...homeUpdate,
+          state: "completed",
+          step: "done",
+          error: null,
+          started_at: iso(t - 12 * MIN),
+          finished_at: iso(t - 10 * MIN),
+        },
+      ],
+      created_at: iso(t - 12 * MIN),
+      started_at: iso(t - 12 * MIN),
+      finished_at: iso(t - 10 * MIN),
+      updated_at: iso(t - 10 * MIN),
+    },
+    firstUpdate,
     {
       id: 10,
       feature: "backups",

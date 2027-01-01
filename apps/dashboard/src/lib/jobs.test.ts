@@ -214,8 +214,9 @@ describe("links and summaries", () => {
         { key: "a", state: "completed", wait: null, error: null, started_at: null, finished_at: null },
         { key: "b", state: "failed", wait: null, error: null, started_at: null, finished_at: null },
         { key: "c", state: "running", wait: null, error: null, started_at: null, finished_at: null },
+        { key: "d", state: "skipped", step: "up_to_date", wait: null, error: null, started_at: null, finished_at: null },
       ]),
-    ).toEqual({ total: 3, completed: 1, failed: 1, active: 1 });
+    ).toEqual({ total: 4, completed: 1, skipped: 1, failed: 1, active: 1 });
   });
 });
 

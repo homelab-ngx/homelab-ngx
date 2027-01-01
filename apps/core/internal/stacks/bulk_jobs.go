@@ -155,7 +155,9 @@ func (s *Service) UpdateAllWithJob(ctx context.Context, names []string) (StackUp
 	var err error
 	if len(queued) == 1 {
 		_, job, err = s.enqueueStackJob(ctx, JobActionUpdate, queued[0], nil, jobs.JobInitiator{})
-	} else {
+	}
+	// An already current single target still needs a grouped item to record the skip.
+	if len(queued) > 1 || problemIs(err, updateUpToDate) {
 		job, err = s.enqueueBulkStackJob(ctx, JobActionBulkUpdate, queued, jobs.JobInitiator{})
 	}
 	if err != nil {
@@ -216,6 +218,17 @@ func bulkInitialStep(action string) string {
 	}
 }
 
+func bulkSuccessOutcome(action string, allSkipped bool) string {
+	switch {
+	case allSkipped:
+		return "unchanged"
+	case action == JobActionBulkStop:
+		return "completed"
+	default:
+		return resultHealthy
+	}
+}
+
 func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, action string) jobs.RunResult {
 	names := normalizeStackNames(payloadStringSlice(rc.Payload, "stacks"))
 	if len(names) == 0 {
@@ -231,7 +244,7 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 	_ = rc.UpsertItems(context.Background(), items)
 
 	total := int64(len(names))
-	var completed, failed int
+	var completed, skipped, failed int
 	initialStep := bulkInitialStep(action)
 
 	markRemainingCanceled := func(from int) jobs.RunResult {
@@ -337,6 +350,11 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 			completed++
 			items[i].State = jobs.ItemCompleted
 			items[i].Step = "done"
+			if resKind == updateUpToDate {
+				skipped++
+				items[i].State = jobs.ItemSkipped
+				items[i].Step = updateUpToDate
+			}
 			items[i].Error = nil
 			items[i].FinishedAt = &doneAt
 			_ = rc.UpdateProgress(context.Background(), jobs.ProgressUpdate{
@@ -390,13 +408,9 @@ func (s *Service) runBulkStackJob(ctx context.Context, rc *jobs.RunContext, acti
 	prog := &jobs.JobProgress{Kind: jobs.ProgressItems, Current: int64(completed), Total: &total}
 	switch {
 	case failed == 0:
-		outcome := "completed"
-		if action != JobActionBulkStop {
-			outcome = resultHealthy
-		}
 		return jobs.RunResult{
 			State:       jobs.StateCompleted,
-			OutcomeCode: outcome,
+			OutcomeCode: bulkSuccessOutcome(action, skipped == len(names)),
 			Step:        &doneStep,
 			Progress:    prog,
 		}
@@ -446,6 +460,9 @@ func (s *Service) runBulkStackItem(ctx context.Context, rc *jobs.RunContext, act
 		kind = opRestart
 	case JobActionBulkUpdate:
 		if err := s.updateCheck(ctx, name, false)(r); err != nil {
+			if problemIs(err, updateUpToDate) {
+				return updateUpToDate, 0, nil
+			}
 			return "", 0, err
 		}
 		kind = opUpdate
@@ -543,7 +560,7 @@ func (s *Service) reconcileBulkStackJob(ctx context.Context, job jobs.Job, reboo
 
 	now := s.now()
 	var updated []jobs.ItemSpec
-	var completed, failed, remaining int
+	var completed, skipped, failed, remaining int
 	for i, it := range job.Items {
 		spec := jobs.ItemSpec{
 			Key:               it.Key,
@@ -595,6 +612,9 @@ func (s *Service) reconcileBulkStackJob(ctx context.Context, job jobs.Job, reboo
 		switch spec.State {
 		case jobs.ItemCompleted:
 			completed++
+		case jobs.ItemSkipped:
+			completed++
+			skipped++
 		case jobs.ItemFailed:
 			failed++
 		case jobs.ItemInterrupted, jobs.ItemQueued, jobs.ItemRunning:
@@ -611,15 +631,11 @@ func (s *Service) reconcileBulkStackJob(ctx context.Context, job jobs.Job, reboo
 		doneStep := "done"
 		switch {
 		case failed == 0:
-			outcome := "completed"
-			if job.Action != JobActionBulkStop {
-				outcome = resultHealthy
-			}
 			return jobs.ReconcileDecision{
 				Action: jobs.ReconcileActionFinish,
 				Result: jobs.RunResult{
 					State:       jobs.StateCompleted,
-					OutcomeCode: outcome,
+					OutcomeCode: bulkSuccessOutcome(job.Action, skipped == len(job.Items)),
 					Step:        &doneStep,
 					Progress:    prog,
 				},

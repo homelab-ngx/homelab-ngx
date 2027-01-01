@@ -531,6 +531,8 @@ func printJobDetail(w io.Writer, j jobs.Job) {
 			detail := ""
 			if item.Error != nil && item.Error.Message != "" {
 				detail = item.Error.Message
+			} else if item.State == jobs.ItemSkipped && step == "up_to_date" {
+				detail = "Approved commit already applied"
 			} else if item.Wait != nil {
 				detail = item.Wait.Detail
 				if detail == "" {

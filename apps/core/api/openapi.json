@@ -13374,7 +13374,7 @@
             "type": "integer"
           },
           "queued": {
-            "description": "The stacks that will be updated, in order.",
+            "description": "The stacks accepted for the update, in order.",
             "items": {
               "type": "string"
             },
@@ -36822,7 +36822,7 @@
             "description": "Error"
           }
         },
-        "summary": "Update every stack whose approved commit is not running yet, or the specified stacks as one grouped job.",
+        "summary": "Update all stacks ready for an update or update the specified stacks. The job skips stacks that are already up to date.",
         "tags": [
           "stacks"
         ]

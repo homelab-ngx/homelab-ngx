@@ -277,16 +277,18 @@ export function badgeTotal(counts: JobCounts | undefined): number {
   return counts.running + counts.queued + counts.unread_failed;
 }
 
-export function itemSummary(items: JobItem[]): { total: number; completed: number; failed: number; active: number } {
+export function itemSummary(items: JobItem[]): { total: number; completed: number; skipped: number; failed: number; active: number } {
   let completed = 0;
+  let skipped = 0;
   let failed = 0;
   let active = 0;
   for (const item of items) {
     if (item.state === "completed") completed++;
+    else if (item.state === "skipped") skipped++;
     else if (item.state === "failed" || item.state === "interrupted" || item.state === "unknown") failed++;
     else if (item.state === "running" || item.state === "queued") active++;
   }
-  return { total: items.length, completed, failed, active };
+  return { total: items.length, completed, skipped, failed, active };
 }
 
 function deltaCounts(counts: JobCounts, prev: Job | undefined, next: Job): JobCounts {

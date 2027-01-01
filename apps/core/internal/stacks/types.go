@@ -1466,8 +1466,8 @@ type StackStop struct {
 
 // StackUpdateAll is the answer of updateAllStacks.
 type StackUpdateAll struct {
-	// Queued The stacks that will be updated, in order.
-	Queued []string `json:"queued" doc:"The stacks that will be updated, in order."`
+	// Queued The stacks accepted for the update, in order.
+	Queued []string `json:"queued" doc:"The stacks accepted for the update, in order."`
 	// JobId Durable Jobs identifier for the update job, when one was created.
 	JobId *int64 `json:"job_id,omitempty" doc:"Durable Jobs identifier for the update job, when one was created."`
 }

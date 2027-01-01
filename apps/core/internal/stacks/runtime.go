@@ -534,6 +534,8 @@ func (s *Service) ForceUpdate(ctx context.Context, name string) (Stack, error) {
 	return st, err
 }
 
+const updateUpToDate = "up_to_date"
+
 func (s *Service) updateCheck(ctx context.Context, name string, force bool) func(store.Stack) error {
 	return func(r store.Stack) error {
 		if err := s.readyToRun(ctx, r); err != nil {
@@ -554,7 +556,7 @@ func (s *Service) updateCheck(ctx context.Context, name string, force bool) func
 		if g, err := s.generation(ctx, r); err != nil {
 			return err
 		} else if g != nil && !pending(r, *g) && s.profileGate(name, g.ID) == nil {
-			return httpx.Conflict("up_to_date", "stack %q already runs the approved commit %s", name, r.ApprovedRev)
+			return httpx.Conflict(updateUpToDate, "stack %q already runs the approved commit %s", name, r.ApprovedRev)
 		}
 		return nil
 	}

@@ -2578,7 +2578,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Update every stack whose approved commit is not running yet, or the specified stacks as one grouped job. */
+        /** Update all stacks ready for an update or update the specified stacks. The job skips stacks that are already up to date. */
         post: operations["updateAllStacks"];
         delete?: never;
         options?: never;
@@ -8511,7 +8511,7 @@ export interface components {
              * @description Durable Jobs identifier for the update job, when one was created.
              */
             job_id?: number;
-            /** @description The stacks that will be updated, in order. */
+            /** @description The stacks accepted for the update, in order. */
             queued: string[];
         };
         StackUpdateOptions: {

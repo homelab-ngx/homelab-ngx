@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/jobs/jobstest"
+	"homelab-ngx.com/core/internal/notifications"
 	"homelab-ngx.com/core/internal/store"
 )
 
@@ -194,6 +196,129 @@ func TestBulkUpdateGroupsMultipleStacksIntoOneJob(t *testing.T) {
 
 	// One grouped job, not 2 separate stack.update jobs.
 	wantActions(t, j, JobActionBulkUpdate, JobActionInstall, JobActionInstall)
+}
+
+func TestBulkUpdateRetrySkipsCurrentStacksAndResolvesProblem(t *testing.T) {
+	t.Parallel()
+	svc, j, fs, h, _ := newJobsRuntime(t)
+	ctx := context.Background()
+	notifier := notifications.New(notifications.Config{}, notifications.NewDBStore(svc.st), nil)
+	j.UseNotifier(notifier)
+
+	for _, name := range []string{"alpha", "beta"} {
+		addBuiltStack(t, svc, fs, h, name, true)
+		rev := "rev-" + name + "-2"
+		fs.set(rev, `{"version":"1.0","name":"`+name+`","nixpkgs":"nixos-unstable","health":{"units":["`+name+`.service"]}}`)
+		if _, err := svc.Fetch(ctx, name); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Approve(ctx, name, rev); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Fail the second build of the first attempt only.
+	var builds atomic.Int32
+	hook := &ctxRunner{base: svc.r}
+	hook.setHook(func(_ context.Context, c cmdrunner.Cmd) (bool, cmdrunner.Result, error) {
+		if c.Name == "iets" && slices.Contains(c.Args, "build") && builds.Add(1) == 2 {
+			res, err := fail(1, "build unavailable")
+			return true, res, err
+		}
+		return false, cmdrunner.Result{}, nil
+	})
+	svc.r = hook
+
+	res, err := svc.UpdateAllWithJob(ctx, nil)
+	if err != nil || res.JobId == nil || !slices.Equal(res.Queued, []string{"alpha", "beta"}) {
+		t.Fatalf("UpdateAllWithJob = %+v, %v", res, err)
+	}
+	first := waitForJobTerminal(t, j, *res.JobId)
+	if first.State != jobs.StatePartiallyCompleted || len(first.Items) != 2 ||
+		first.Items[0].State != jobs.ItemCompleted || first.Items[1].State != jobs.ItemFailed {
+		t.Fatalf("first update = %+v, want alpha completed and beta failed", first)
+	}
+
+	waitForProblem := func(open bool) {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			snap, err := notifier.Snapshot(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, found := snap.Open[first.ProblemKey]; open == found {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("problem %q open = %v, want %v", first.ProblemKey, !open, open)
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+	}
+	waitForProblem(true)
+
+	retried, err := j.Retry(ctx, first.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := waitForJobTerminal(t, j, retried.ID)
+	if got.State != jobs.StateCompleted || got.Error != nil ||
+		got.Progress == nil || got.Progress.Current != 2 || got.Progress.Total == nil || *got.Progress.Total != 2 {
+		t.Fatalf("retry = %+v, want completed at 2/2 without errors", got)
+	}
+	if len(got.Items) != 2 || got.Items[1].State != jobs.ItemCompleted || got.Items[1].FeatureRecordKind != attemptRecord {
+		t.Fatalf("retry items = %+v, want beta updated", got.Items)
+	}
+	skipped := got.Items[0]
+	if skipped.Key != "alpha" || skipped.State != jobs.ItemSkipped || skipped.Step != "up_to_date" ||
+		skipped.Error != nil || skipped.FeatureRecordKind != "stack" || skipped.FinishedAt == nil {
+		t.Fatalf("alpha = %+v, want skipped without a new update attempt", skipped)
+	}
+	waitForProblem(false)
+	for _, id := range []int64{first.ID, got.ID} {
+		job, err := j.Get(ctx, id)
+		if err != nil || job.ProblemOpen || job.ProblemKey != first.ProblemKey {
+			t.Fatalf("job %d after retry = %+v, %v; want the resolved problem", id, job, err)
+		}
+	}
+
+	// A repeated explicit request can consist entirely of already current stacks.
+	for _, names := range [][]string{{"alpha", "beta"}, {"alpha"}} {
+		res, err := svc.UpdateAllWithJob(ctx, names)
+		if err != nil || res.JobId == nil {
+			t.Fatalf("UpdateAllWithJob(%v) = %+v, %v", names, res, err)
+		}
+		got := waitForJobTerminal(t, j, *res.JobId)
+		if got.State != jobs.StateCompleted || got.OutcomeCode != "unchanged" ||
+			got.Progress == nil || got.Progress.Current != int64(len(names)) ||
+			len(got.Items) != len(names) {
+			t.Fatalf("no-op update = %+v, want all stacks accounted for", got)
+		}
+		for _, it := range got.Items {
+			if it.State != jobs.ItemSkipped || it.Error != nil {
+				t.Errorf("no-op item = %+v, want skipped", it)
+			}
+		}
+	}
+	// An unrelated approval conflict still fails the item when a sibling is skipped.
+	fs.set("rev-gamma", `{"version":"1.0","name":"gamma","nixpkgs":"nixos-unstable","health":{"units":["gamma.service"]}}`)
+	if _, err := svc.Add(ctx, "github:example/stack-gamma", "gamma"); err != nil {
+		t.Fatal(err)
+	}
+	res, err = svc.UpdateAllWithJob(ctx, []string{"alpha", "gamma"})
+	if err != nil || res.JobId == nil {
+		t.Fatalf("UpdateAllWithJob with an unapproved stack = %+v, %v", res, err)
+	}
+	mixed := waitForJobTerminal(t, j, *res.JobId)
+	if mixed.State != jobs.StatePartiallyCompleted || len(mixed.Items) != 2 ||
+		mixed.Items[0].State != jobs.ItemSkipped || mixed.Items[1].State != jobs.ItemFailed ||
+		mixed.Items[1].Error == nil || mixed.Items[1].Error.Code != "not_approved" {
+		t.Fatalf("mixed update = %+v, want alpha skipped and gamma refused for missing approval", mixed)
+	}
+	if got := builds.Load(); got != 3 {
+		t.Errorf("builds = %d, want 2 on first attempt and 1 on retry", got)
+	}
 }
 
 func TestBulkJobAuthorizationAndRestartInterruptNeverReplays(t *testing.T) {
@@ -409,7 +534,7 @@ func TestBulkUpdateReconcileAfterHardRebootCountsFinishedAttempt(t *testing.T) {
 		Payload:                 map[string]any{"stacks": []string{"alpha", "beta", "gamma"}},
 		AllowedPayloadKeys:      []string{"stacks"},
 		Items: []jobs.ItemSpec{
-			{Key: "alpha", Label: "alpha", Position: 0, State: jobs.ItemCompleted, Step: "done", StartedAt: &now, FinishedAt: &now},
+			{Key: "alpha", Label: "alpha", Position: 0, State: jobs.ItemSkipped, Step: "up_to_date", StartedAt: &now, FinishedAt: &now},
 			{Key: "beta", Label: "beta", Position: 1, State: jobs.ItemRunning, Step: string(StackStepHealth), FeatureRecordKind: "stack_update", FeatureRecordID: strconv.FormatInt(attemptID, 10), StartedAt: &now},
 			{Key: "gamma", Label: "gamma", Position: 2, State: jobs.ItemQueued, Step: "queued"},
 		},
@@ -444,8 +569,8 @@ func TestBulkUpdateReconcileAfterHardRebootCountsFinishedAttempt(t *testing.T) {
 	if reconciled.Error == nil || reconciled.Error.Message != "Interrupted by host reboot. 1 stack remaining." {
 		t.Fatalf("reconciled error = %+v, want %q", reconciled.Error, "Interrupted by host reboot. 1 stack remaining.")
 	}
-	if reconciled.Items[0].State != jobs.ItemCompleted || reconciled.Items[1].State != jobs.ItemCompleted {
-		t.Errorf("items[0..1] = %s, %s; want both completed", reconciled.Items[0].State, reconciled.Items[1].State)
+	if reconciled.Items[0].State != jobs.ItemSkipped || reconciled.Items[1].State != jobs.ItemCompleted {
+		t.Errorf("items[0..1] = %s, %s; want alpha skipped and beta completed", reconciled.Items[0].State, reconciled.Items[1].State)
 	}
 	if reconciled.Items[2].State != jobs.ItemInterrupted {
 		t.Errorf("items[2] (gamma) = %s, want interrupted", reconciled.Items[2].State)

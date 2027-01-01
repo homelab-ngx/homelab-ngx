@@ -719,7 +719,7 @@ func TestFinishCompletedWithUnfinishedItemsBecomesInterrupted(t *testing.T) {
 		State:     jobs.StateRunning,
 		Progress:  &jobs.JobProgress{Kind: jobs.ProgressItems, Current: 1, Total: &total},
 		Items: []jobs.ItemSpec{
-			{Key: "a", Label: "a", Position: 0, State: jobs.ItemCompleted, Step: "done"},
+			{Key: "a", Label: "a", Position: 0, State: jobs.ItemSkipped, Step: "up_to_date"},
 			{Key: "b", Label: "b", Position: 1, State: jobs.ItemRunning, Step: "build"},
 			{Key: "c", Label: "c", Position: 2, State: jobs.ItemQueued, Step: "queued"},
 		},
@@ -741,8 +741,11 @@ func TestFinishCompletedWithUnfinishedItemsBecomesInterrupted(t *testing.T) {
 	if finished.Error == nil || finished.Error.Message != "Interrupted before completion. 2 items remaining." {
 		t.Fatalf("error = %+v, want %q", finished.Error, "Interrupted before completion. 2 items remaining.")
 	}
-	if finished.Items[0].State != jobs.ItemCompleted {
-		t.Errorf("item a = %s, want completed", finished.Items[0].State)
+	if finished.Items[0].State != jobs.ItemSkipped {
+		t.Errorf("item a = %s, want skipped", finished.Items[0].State)
+	}
+	if finished.Progress == nil || finished.Progress.Current != 1 || finished.Progress.Total == nil || *finished.Progress.Total != 3 {
+		t.Errorf("progress = %+v, want 1/3", finished.Progress)
 	}
 	if finished.Items[1].State != jobs.ItemInterrupted || finished.Items[2].State != jobs.ItemInterrupted {
 		t.Errorf("items b,c = %s, %s; want interrupted", finished.Items[1].State, finished.Items[2].State)

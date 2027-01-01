@@ -300,6 +300,7 @@
           {@const grouped = job.item_count > 0 || job.items.length > 0}
           {@const summary = grouped ? itemSummary(job.items) : null}
           {@const isCore = isCoreJob(job)}
+          {@const skipped = job.action === "stack.bulk_update" ? (summary?.skipped ?? 0) : 0}
           <tr class={selectedId === job.id ? "bg-accent-soft/30" : ""}>
             <td class="px-3 py-2.5 align-top">
               <div class="flex items-start gap-2">
@@ -327,7 +328,7 @@
                     {#if grouped}
                       <span class="rounded-sm bg-sunken px-1.5 py-0.5 text-xs text-muted tabular-nums">
                         {#if summary && summary.total > 0}
-                          {summary.completed}/{summary.total} items
+                          {summary.completed + skipped}/{summary.total} items{#if skipped > 0}{" · "}{skipped} skipped{/if}
                         {:else}
                           {job.item_count} items
                         {/if}

@@ -409,7 +409,7 @@ func (h *HTTP) Register(a httpx.APIs) {
 			return httpx.Reply(h.svc.BulkRestart(ctx, in.Body.Stacks))
 		})
 	httpx.Register(a, httpx.ScopeOperator, op("updateAllStacks", http.MethodPost, "/stacks-update",
-		"Update every stack whose approved commit is not running yet, or the specified stacks as one grouped job.", http.StatusAccepted),
+		"Update all stacks ready for an update or update the specified stacks. The job skips stacks that are already up to date.", http.StatusAccepted),
 		func(ctx context.Context, in *updateAllIn) (*httpx.Response[StackUpdateAll], error) {
 			var names []string
 			if in != nil && in.Body != nil {

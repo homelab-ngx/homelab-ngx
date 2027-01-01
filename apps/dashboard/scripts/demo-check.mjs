@@ -10,7 +10,7 @@ import { DEMO_URL, serveDemo } from "./demo-server.mjs";
 const pages = [
   "/", "/?updated=0.2.5&from=0.2.2", "/stacks", "/stacks/photos", "/stacks/home", "/stacks/photos/configuration", "/stacks/photos/logs",
   "/stacks/photos/history", "/stacks/photos/access", "/stacks/add", "/routes", "/storage", "/storage/browse", "/storage/browse?path=/media",
-  "/backups", "/backups/1", "/backups/destinations/1", "/jobs",
+  "/backups", "/backups/1", "/backups/destinations/1", "/jobs?job=12",
   "/backups/destinations/1?server=00000000-0000-4000-8000-000000000001",
   "/backups/destinations/1?server=00000000-0000-4000-8000-000000000001&stack=photos",
   "/settings", "/settings/proxy-rules", "/settings/domain", "/settings/vpn", "/settings/lan",
@@ -142,6 +142,12 @@ try {
     if (text.length < 40) problems.push(`${at}: the page is empty`);
     if (await page.getByText("This is a demo with sample data").count()) problems.push(`${at}: the demo notice is showing`);
     if (at === "/storage") await checkHelp(page);
+    if (at === "/jobs?job=12") {
+      const job = page.getByRole("region", { name: "Update Stacks: 2 stacks" });
+      await job.getByText("Approved commit already applied", { exact: true }).filter({ visible: true }).waitFor();
+      await job.getByText("Resolved", { exact: true }).waitFor();
+      await page.getByText("2/2 items · 1 skipped", { exact: true }).waitFor();
+    }
     if (settingsPages.includes(at)) {
       const headings = await checkSettingsLayout(page, `1366 ${at}`);
       headingSamples.desktop.push(...headings.map((h) => ({ ...h, at })));

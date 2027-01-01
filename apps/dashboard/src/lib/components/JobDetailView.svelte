@@ -279,7 +279,7 @@
             <tr>
               <th class="label px-3 py-2">Item</th>
               <th class="label px-3 py-2 max-sm:hidden">State</th>
-              <th class="label px-3 py-2 max-md:hidden">Detail</th>
+              <th class="label px-3 py-2 max-sm:hidden">Detail</th>
               <th class="label px-3 py-2 text-right max-sm:hidden">Duration</th>
             </tr>
           </thead>
@@ -306,7 +306,7 @@
                     {:else if item.wait}
                       <p class="text-muted break-words">Waiting: {waitLabel(item.wait)}</p>
                     {:else if item.step}
-                      <p class="text-muted">Step: {stepLabel(item.step)}</p>
+                      <p class="text-muted">{stepLabel(item.step)}</p>
                     {/if}
                     <p class="text-muted tabular-nums">
                       {item.started_at ? duration(item.started_at, item.finished_at, nowMs) : "Queued"}
@@ -316,7 +316,7 @@
                 <td class="px-3 py-2 align-top max-sm:hidden">
                   <Pill tone={itemTone(item.state)}>{ITEM_STATE_LABEL[item.state]}</Pill>
                 </td>
-                <td class="px-3 py-2 align-top max-md:hidden">
+                <td class="px-3 py-2 align-top max-sm:hidden">
                   {#if item.error?.message}
                     <span class="text-bad break-words">{item.error.message}</span>
                   {:else if item.wait}

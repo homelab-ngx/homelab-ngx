@@ -44,7 +44,7 @@ func TestJobsListAndShowCLI(t *testing.T) {
 		ID:          2,
 		Feature:     "stacks",
 		Action:      "stack.bulk_update",
-		Target:      jobs.JobTarget{Kind: "stacks", Label: "2 stacks"},
+		Target:      jobs.JobTarget{Kind: "stacks", Label: "4 stacks"},
 		Initiator:   jobs.JobInitiator{Kind: jobs.InitiatorOperator},
 		State:       jobs.StatePartiallyCompleted,
 		OutcomeCode: "partial",
@@ -56,9 +56,11 @@ func TestJobsListAndShowCLI(t *testing.T) {
 		Attempt:     2,
 		RetryOf:     &prevID,
 		RetriedBy:   []int64{},
-		ItemCount:   2,
+		ItemCount:   4,
 		Items: []jobs.JobItem{
 			{Key: "immich", Label: "Immich", State: jobs.ItemCompleted, Step: "health"},
+			{Key: "photos", Label: "Photos", State: jobs.ItemSkipped, Step: "up_to_date"},
+			{Key: "notes", Label: "Notes", State: jobs.ItemQueued, Step: "queued"},
 			{Key: "paperless", Label: "Paperless", State: jobs.ItemFailed, Step: "health", Error: &jobs.JobError{Message: "Unit inactive"}},
 		},
 		CreatedAt:  now,
@@ -111,7 +113,7 @@ func TestJobsListAndShowCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"ID:        2", "State:     Partially completed", "Initiator: User", "Attempt:   2 (retry of 1)", "2 / 4 items (50%)", "Immich", "Paperless"} {
+	for _, want := range []string{"ID:        2", "State:     Partially completed", "Initiator: User", "Attempt:   2 (retry of 1)", "2 / 4 items (50%)", "Immich", "Paperless", "Skipped", "Approved commit already applied"} {
 		if !strings.Contains(showOut, want) {
 			t.Errorf("show output missing %q:\n%s", want, showOut)
 		}

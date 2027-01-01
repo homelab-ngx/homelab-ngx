@@ -116,6 +116,7 @@
     restore: "Restoring",
     audit: "Auditing",
     done: "Done",
+    up_to_date: "Approved commit already applied",
   };
 
   const WAIT_LABELS: Record<string, string> = {
