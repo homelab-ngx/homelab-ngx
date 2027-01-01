@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Schema, Stack } from "./api/client.ts";
-import { appDataCandidates, arrayPath, arrayPlaces, byRole, createWarnings, defaultCopies, defaultLabel, importRefusal, nextMountPath, ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, hoursLabel, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, measuredAt, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, sortFolders, suggestedAppDataPool, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
+import { appDataCandidates, arrayPath, arrayPlaces, byRole, createWarnings, defaultCopies, defaultLabel, importRefusal, nextMountPath, ancestors, browseDefault, browseHref, editHref, hostPathProblem, hostTree, joinPath, parentOf, relativeTo, browseRows, browseSort, canEditSubvolumeProfile, capacity, crumbs, diskCounts, diskState, disksSummary, hoursLabel, effectiveCopies, flaggedDisks, folderName, folderSuggestions, foldersOf, isTiered, pathParts, trimSlash, maxCopies, metadataReconcileBlocked, folderGroups, poolBlocked, poolDiskState, poolsSummary, profileLabel, removal, removeBlocked, role, running, segmentColor, segments, sortFolders, suggestedAppDataPool, swatchOf, systemDisk, preparedBases, tiering, usedBy, withContents } from "./storage.ts";
 
 type Pool = Schema<"Pool">;
 type Disk = Schema<"Disk">;
@@ -34,7 +34,7 @@ const disk = (label: string, health?: Partial<NonNullable<Disk["health"]>>): Dis
     ...(health ? { health: { passed: true, temperature_c: 30, power_on_hours: 1, bad_sectors: 0, checked_at: "", ...health } } : {}),
   }) as Disk;
 
-const sub = (path: string, used_bytes = -1, measured_at?: string) => ({ id: path, path, used_bytes, measured_at });
+const sub = (path: string, used_bytes = -1) => ({ id: path, path, used_bytes });
 
 describe("capacity", () => {
   it("divides raw space by the number of copies", () => {
@@ -97,13 +97,6 @@ describe("folders", () => {
     const segs = segments([sub("/pool/a", 3 * TB), sub("/pool/b", 2 * TB)], 10 * TB, "/pool", 4 * TB);
     expect(segs.reduce((n, s) => n + s.percent, 0)).toBeCloseTo(40);
     expect(segs[0]!.percent).toBeCloseTo(24);
-  });
-
-  it("reports the oldest measurement", () => {
-    expect(measuredAt([sub("/pool/a", 1, "2026-11-16T10:00:00Z"), sub("/pool/b", 1, "2026-11-16T08:00:00Z"), sub("/pool/c")])).toBe(
-      "2026-11-16T08:00:00Z",
-    );
-    expect(measuredAt([sub("/pool/a")])).toBeNull();
   });
 
   it("names a folder by its place on the pool", () => {

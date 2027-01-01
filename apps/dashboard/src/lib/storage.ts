@@ -185,13 +185,6 @@ export function segments(folders: Subvolume[], total: number, mountdir: string, 
   return out;
 }
 
-/** The oldest measurement among the folders, or null when none is measured. */
-export function measuredAt(folders: Subvolume[]): string | null {
-  const times = folders.map((f) => f.measured_at).filter((t): t is string => !!t);
-  if (times.length === 0) return null;
-  return times.reduce((min, t) => (t < min ? t : min));
-}
-
 /** The file browser's address for a host folder. */
 export function browseHref(path: string): string {
   return `/storage/browse?path=${encodeURIComponent(path)}`;

@@ -4,8 +4,8 @@
   import Help from "#lib/components/Help.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
-  import { ago, bytes } from "#lib/format.ts";
-  import { browseHref, canEditSubvolumeProfile, capacity, effectiveCopies, folderName, isTiered, measuredAt, profileLabel, segments, sortFolders, swatchOf, usedBy } from "#lib/storage.ts";
+  import { bytes } from "#lib/format.ts";
+  import { browseHref, canEditSubvolumeProfile, capacity, effectiveCopies, folderName, isTiered, profileLabel, segments, sortFolders, swatchOf, usedBy } from "#lib/storage.ts";
   import StackChips from "./StackChips.svelte";
 
   type Pool = Schema<"Pool">;
@@ -29,13 +29,13 @@
   const single = $derived(groups.length === 1);
   /** Show the Profile column across all pools when any pool supports profile edits, so columns align. */
   const anyEditable = $derived(groups.some((g) => canEditSubvolumeProfile(g.pool)));
-  const measurements = $derived(groups.filter((g) => g.folders.length > 0));
+  const unmeasured = $derived(groups.filter((g) => g.folders.length > 0 && !g.folders.some((f) => f.measured_at)));
   const columns = $derived(anyEditable ? 5 : 4);
 </script>
 
 <SettingsSection
   title="Subvolumes"
-  help="The host recalculates subvolume sizes every few hours. Each size counts shared data once, before compression."
+  help="The host recalculates subvolume sizes every few hours."
   bodyClass="mt-3"
 >
   {#snippet actions()}
@@ -55,15 +55,14 @@
           <th scope="col" class="label px-4 py-2">Subvolume</th>
           <th scope="col" class="label w-24 px-4 py-2 text-right sm:w-28">
             <Help label="Size">
+              Each size counts shared data once, before compression.
               {#if measuring}
-                Recalculating…
+                <span class="block">Recalculating…</span>
+              {:else if all.length === 0}
+                <span class="block">No sizes calculated.</span>
               {:else}
-                <span class="block font-medium">Last Calculation</span>
-                {#each measurements as g (g.pool.uuid)}
-                  {@const at = measuredAt(g.folders)}
-                  <span class="block">{g.pool.label}: {at ? ago(at) : "Not calculated"}</span>
-                {:else}
-                  No sizes calculated.
+                {#each unmeasured as g (g.pool.uuid)}
+                  <span class="block">{g.pool.label}: Not calculated</span>
                 {/each}
               {/if}
             </Help>

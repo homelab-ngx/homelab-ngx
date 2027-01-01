@@ -292,6 +292,18 @@ describe("Storage page", () => {
     expect(getSpy).toHaveBeenCalledWith("/storage-settings");
   });
 
+  it("explains measured sizes without showing calculation times", async () => {
+    const data = populatedStorage();
+    data.subvolumes[0]!.measured_at = "2026-11-16T08:00:00Z";
+    mockApi(data);
+    render(Harness, { props: { client: new QueryClient() } });
+    await fireEvent.click(await screen.findByRole("button", { name: "Size" }));
+    const help = screen.getByRole("tooltip", { hidden: true });
+    expect(help.textContent).toContain("before compression");
+    expect(help.textContent).not.toContain("Tank");
+    expect(screen.getByRole("button", { name: "Recalculate Sizes" })).toBeTruthy();
+  });
+
   it("mounts an unassigned partition from its dialog", async () => {
     nav.url.href = "http://localhost/storage?tab=disks";
     mockApi(populatedStorage());
