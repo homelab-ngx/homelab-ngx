@@ -20,6 +20,7 @@ import (
 
 	"homelab-ngx.com/core/internal/cmdrunner"
 	"homelab-ngx.com/core/internal/cmdrunner/cmdrunnertest"
+	"homelab-ngx.com/core/internal/httpx"
 	"homelab-ngx.com/core/internal/jobs"
 	"homelab-ngx.com/core/internal/jobs/jobstest"
 	"homelab-ngx.com/core/internal/notifications"
@@ -626,6 +627,109 @@ func TestForceUpdateKeepsTheOtherGates(t *testing.T) {
 		`"variables": [{"name": "NEEDED", "kind": "env", "required": true},`, 1))
 	_, err = svc.ForceUpdate(ctx, "immich")
 	wantCode(t, err, 409, "variables_not_ready")
+}
+
+// TestForceUpdateKeepsTheDisabledGate: force does not bypass a blocker.
+func TestForceUpdateKeepsTheDisabledGate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	v1 := `{
+  "version": "1.0",
+  "name": "reqblock",
+  "nixpkgs": "nixos-unstable",
+  "services": [
+    {"unit": "core.service", "required": true},
+    {"unit": "helper.service"}
+  ],
+  "health": {"units": ["core.service", "helper.service"]}
+}`
+	v2 := `{
+  "version": "1.0",
+  "name": "reqblock",
+  "nixpkgs": "nixos-unstable",
+  "services": [
+    {"unit": "core.service", "required": true, "needs": ["helper.service"]},
+    {"unit": "helper.service", "required": true}
+  ],
+  "health": {"units": ["core.service", "helper.service"]}
+}`
+	svc, fs, h := newServiceOn(t)
+	h.On("systemctl", "--machine=reqblock").Reply("")
+	h.On("systemctl", "--machine=reqblock", "is-active").Do(func(c cmdrunner.Cmd) (cmdrunner.Result, error) {
+		if h.deadUnits[c.Args[len(c.Args)-1]] {
+			return fail(3, "failed\n")
+		}
+		return ok("active\n")
+	})
+	fs.set("aaaaaaa1", v1)
+	if _, err := svc.Add(ctx, src, ""); err != nil {
+		t.Fatal(err)
+	}
+	dis := []string{"helper.service"}
+	if _, err := svc.ApproveStack(ctx, "reqblock", StackApprove{Rev: "aaaaaaa1", Disabled: &dis}); err != nil {
+		t.Fatal(err)
+	}
+	h.deadUnits["helper.service"] = true
+	if s := finishedOn(t, svc, "reqblock", svc.Start); s.Operation.Error != "" {
+		t.Fatalf("start: %s", s.Operation.Error)
+	}
+	fs.set("bbbbbbb2", v2)
+	if _, err := svc.Fetch(ctx, "reqblock"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.ForceUpdate(ctx, "reqblock")
+	wantCode(t, err, 409, "required_service")
+}
+
+// TestForceUpdateOfAStoppedStackOnlyBuilds: forcing a stopped stack rebuilds
+// the approved commit and leaves the stack stopped.
+func TestForceUpdateOfAStoppedStackOnlyBuilds(t *testing.T) {
+	t.Parallel()
+	svc, _, h := newRuntime(t)
+	s := finished(t, svc, svc.Update)
+	if s.Generation != 1 || s.Running || s.Operation.Error != "" {
+		t.Fatalf("update: generation=%d running=%v operation=%+v", s.Generation, s.Running, s.Operation)
+	}
+	builds := len(h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build"))
+	s = finished(t, svc, svc.ForceUpdate)
+	if s.Generation != 1 || s.Running || s.WantRunning || s.Operation.Error != "" {
+		t.Errorf("force: generation=%d running=%v want=%v operation=%+v", s.Generation, s.Running, s.WantRunning, s.Operation)
+	}
+	if n := len(h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build")); n <= builds {
+		t.Error("nothing was built")
+	}
+	if n := len(h.CallsMatching("systemd-run")); n != 0 {
+		t.Errorf("systemd-run ran %d times", n)
+	}
+}
+
+// TestUpdateHTTPForceBody: the optional update body routes force to ForceUpdate,
+// while an absent body keeps the up_to_date refusal.
+func TestUpdateHTTPForceBody(t *testing.T) {
+	t.Parallel()
+	svc, _, _ := newRuntime(t)
+	finished(t, svc, svc.Start)
+	mux := http.NewServeMux()
+	NewHTTP(svc).Register(httpx.APIs{
+		Operator: httpx.NewAPI(mux, "t", "1"),
+		Stack:    httpx.NewAPI(http.NewServeMux(), "t stack", "1"),
+	})
+	post := func(body string) int {
+		req := httptest.NewRequest(http.MethodPost, "/api/stacks/immich/update", strings.NewReader(body))
+		if body != "" {
+			req.Header.Set("Content-Type", "application/json")
+		}
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		return w.Code
+	}
+	if code := post(""); code != http.StatusConflict {
+		t.Errorf("update without force = %d, want 409", code)
+	}
+	if code := post(`{"force": true}`); code != http.StatusAccepted {
+		t.Errorf("forced update = %d, want 202", code)
+	}
+	waitIdle(t, svc, "immich")
 }
 
 // TestForceUpdateOfAnUnhealthyBuildHasNothingToGoBackTo: the same build is

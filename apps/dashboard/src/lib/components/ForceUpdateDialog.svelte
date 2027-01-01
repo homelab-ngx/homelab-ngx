@@ -4,25 +4,32 @@
   import type { MenuItem } from "./RowMenu.svelte";
 
   /** Why a stack cannot be force updated now, or "". */
-  function forceUpdateBlocked(s: Stack, working: boolean): string {
+  function forceUpdateBlocked(s: Stack, working: boolean, checking: boolean): string {
     if (working) return "The stack is busy.";
+    if (checking) return "Checking for updates.";
     if (s.frozen) return "Thaw the stack first.";
     if (s.invalid) return "The stack's manifest cannot be read.";
     if (storageBlocked(s)) return "The stack's app data is unavailable.";
     if (!s.variables_ready) return "The stack needs values first.";
-    if (s.update_blocker) return "Enable the services it needs first.";
+    if (s.update_blocker) {
+      const disabled = s.update_blocker.disabled.join(", ");
+      return disabled ? `Enable ${disabled} before updating.` : "Enable the services it needs first.";
+    }
     return "";
   }
 
   /** The Force Update item of a stack's menu; none before the stack is installed. */
-  export function forceUpdateItems(s: Stack, working: boolean, onSelect: () => void): MenuItem[] {
+  export function forceUpdateItems(s: Stack, working: boolean, checking: boolean, onSelect: () => void): MenuItem[] {
     if (s.generation <= 0 || !s.approved) return [];
-    const blocked = forceUpdateBlocked(s, working);
+    const blocked = forceUpdateBlocked(s, working, checking);
+    const help = s.running
+      ? "Build the approved version again and restart the stack."
+      : "Build the approved version again. The stack stays stopped.";
     return [
       {
         label: "Force Update",
         disabled: blocked !== "",
-        title: blocked || "Build the approved version again and restart the stack.",
+        title: blocked || help,
         onSelect,
       },
     ];
@@ -70,6 +77,8 @@
     {#if update.error}<p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(update.error)}</p>{/if}
   </div>
   {#snippet actions()}
-    <button type="button" class="btn btn-primary" disabled={update.isPending || busy(stack)} onclick={() => update.mutate()}>Force Update</button>
+    <button type="button" class="btn btn-primary" disabled={update.isPending || busy(stack)} onclick={() => update.mutate()}>
+      {update.isPending ? "Starting…" : "Force Update"}
+    </button>
   {/snippet}
 </Modal>

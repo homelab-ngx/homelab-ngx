@@ -142,7 +142,7 @@
   function menu(s: Stack) {
     return [
       ...(s.running && !s.frozen ? [{ label: "Freeze", disabled: working, onSelect: () => freeze.mutate() }] : []),
-      ...forceUpdateItems(s, working || checking, () => (forcing = s.name)),
+      ...forceUpdateItems(s, working, checking, () => (forcing = s.name)),
       { label: "Rename Stack", onSelect: () => (renaming = true) },
       ...(s.generation > 0 && !s.invalid && s.reset_app_data
         ? [
@@ -281,7 +281,7 @@
           title={working ? "The stack is busy." : undefined}
           onclick={() => void checks.check(name)}
         >
-          <RefreshCw class="size-3.5" aria-hidden="true" />{checking ? "Checking…" : "Check for Updates"}
+          <RefreshCw class="size-3.5 {checking ? 'motion-safe:animate-spin' : ''}" aria-hidden="true" />{checking ? "Checking…" : "Check for Updates"}
         </button>
       {/if}
       <RowMenu name={title} items={menu(s)} vertical />
@@ -316,7 +316,7 @@
 {/if}
 
 {#if checkError}
-  <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">Check for Updates: {checkError}</p>
+  <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">Could not check {title} for updates: {checkError}</p>
 {/if}
 
 <div class="mt-5">{@render children()}</div>

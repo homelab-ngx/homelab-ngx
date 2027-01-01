@@ -140,10 +140,10 @@
           label: "Check for Updates",
           separatorBefore: true,
           disabled: working || checking,
-          title: working ? "The stack is busy." : undefined,
+          title: working ? "The stack is busy." : checking ? "Checking for updates." : undefined,
           onSelect: () => void checks.check(s.name),
         },
-        ...forceUpdateItems(s, working || checking, () => (forcing = s.name)),
+        ...forceUpdateItems(s, working, checking, () => (forcing = s.name)),
       );
     }
     return items;
@@ -175,7 +175,7 @@
   <p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError}</p>
 {/if}
 {#each failedChecks as s (s.name)}
-  <p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">Check for Updates: {stackTitle(s)}: {checks.error(s.name)}</p>
+  <p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">Could not check {stackTitle(s)} for updates: {checks.error(s.name)}</p>
 {/each}
 
 <!-- Hierarchical Grid view of all stacks and their services, matching the
@@ -310,9 +310,9 @@
                     </Pill>
                   {/if}
                   {#if checks.checking(s.name)}
-                    <Pill tone="running">Checking…</Pill>
+                    <span role="status" class="inline-flex"><Pill tone="running">Checking…</Pill></span>
                   {:else if checks.upToDate(s)}
-                    <Pill tone="ok">Up to date</Pill>
+                    <span role="status" class="inline-flex"><Pill tone="ok">Up to date</Pill></span>
                   {:else}
                     <UpdateChip stack={s} />
                   {/if}

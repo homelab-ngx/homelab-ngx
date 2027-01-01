@@ -543,7 +543,9 @@ describe("Stack detail (Version A)", () => {
 
     post.mockResolvedValue({ error: { code: "fetch_failed", detail: "the source did not answer" }, response: new Response(null, { status: 502 }) } as never);
     await fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
-    expect((await screen.findByRole("alert")).textContent).toContain("the source did not answer");
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("Photos");
+    expect(alert.textContent).toContain("the source did not answer");
     expect(screen.queryByText("Up to date")).toBeNull();
   });
 
@@ -553,7 +555,9 @@ describe("Stack detail (Version A)", () => {
       .spyOn(api, "POST")
       .mockImplementation((async () => ({ data: baseStack(), response: new Response(null, { status: 202 }) })) as never);
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Photos" }), { key: "Enter" });
-    await fireEvent.click(await screen.findByRole("menuitem", { name: "Force Update" }));
+    const force = await screen.findByRole("menuitem", { name: "Force Update" });
+    expect(force.getAttribute("title")).toBe("Build the approved version again and restart the stack.");
+    await fireEvent.click(force);
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText('Force Update "Photos"')).toBeTruthy();
     expect(post).not.toHaveBeenCalled();
@@ -568,6 +572,22 @@ describe("Stack detail (Version A)", () => {
     expect((screen.getByRole("button", { name: "Check for Updates" }) as HTMLButtonElement).disabled).toBe(true);
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Photos" }), { key: "Enter" });
     expect((await screen.findByRole("menuitem", { name: "Force Update" })).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("explains force update of a stopped stack and names the gate that blocks it", async () => {
+    setup(baseStack({ running: false }));
+    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Photos" }), { key: "Enter" });
+    const force = await screen.findByRole("menuitem", { name: "Force Update" });
+    expect(force.getAttribute("title")).toBe("Build the approved version again. The stack stays stopped.");
+    await fireEvent.click(force);
+    expect((await screen.findByRole("dialog")).textContent).toContain("The stack stays stopped.");
+
+    cleanup();
+    setup(baseStack({ update_blocker: { disabled: ["redis.service"] } }));
+    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Photos" }), { key: "Enter" });
+    const blocked = await screen.findByRole("menuitem", { name: "Force Update" });
+    expect(blocked.getAttribute("aria-disabled")).toBe("true");
+    expect(blocked.getAttribute("title")).toBe("Enable redis.service before updating.");
   });
 
   it("shows the update band when the check finds a commit", async () => {

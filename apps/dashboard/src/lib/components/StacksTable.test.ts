@@ -175,8 +175,7 @@ describe("StacksTable (Grid view)", () => {
     post.mockResolvedValue({ error: { code: "fetch_failed", detail: "the source did not answer" }, response: new Response(null, { status: 502 }) } as never);
     await check();
     const alert = await screen.findByRole("alert");
-    expect(alert.textContent).toContain("Media");
-    expect(alert.textContent).toContain("the source did not answer");
+    expect(alert.textContent).toBe("Could not check Media for updates: the source did not answer");
     vi.restoreAllMocks();
   });
 });
