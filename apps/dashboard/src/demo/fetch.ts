@@ -1206,7 +1206,11 @@ const posts: Acts<"post"> = {
   }),
   "/stacks/{name}/update": (h, c) => ({
     status: 202,
-    body: update(h, c.path.name!),
+    body: update(h, c.path.name!, c.body.force === true),
+  }),
+  "/stacks/{name}/fetch": (h, c) => ({
+    status: 200,
+    body: stackOf(h, c.path.name!),
   }),
   "/stacks/{name}/rollback": (h, c) => ({
     status: 202,

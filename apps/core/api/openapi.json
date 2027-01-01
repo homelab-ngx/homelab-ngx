@@ -13381,6 +13381,16 @@
         ],
         "type": "object"
       },
+      "StackUpdateOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "force": {
+            "description": "Build the approved commit and restart a running stack even when it already runs that commit.",
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
       "StackVariable": {
         "additionalProperties": false,
         "properties": {
@@ -38397,6 +38407,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StackUpdateOptions"
+              }
+            }
+          }
+        },
         "responses": {
           "202": {
             "content": {
@@ -38447,7 +38466,7 @@
             "description": "Error"
           }
         },
-        "summary": "Build the approved commit and switch the stack to it. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable).",
+        "summary": "Build the approved commit and switch the stack to it. Refused with up_to_date when the stack already runs that commit, unless force is set, and for an invalid stack with its code (manifest_too_new or manifest_unreadable).",
         "tags": [
           "stacks"
         ]

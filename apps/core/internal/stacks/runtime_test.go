@@ -565,6 +565,101 @@ func TestUpdateRestartsTheContainerWhenTheSwitchFails(t *testing.T) {
 	}
 }
 
+// TestForceUpdateRestartsAnUpToDateStack: a forced update builds the commit
+// that already runs and boots the container again on it.
+func TestForceUpdateRestartsAnUpToDateStack(t *testing.T) {
+	t.Parallel()
+	svc, _, h := newRuntime(t)
+	finished(t, svc, svc.Start)
+	builds := func() int {
+		return len(h.CallsMatching("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build"))
+	}
+	before := builds()
+	_, err := svc.Update(context.Background(), "immich")
+	wantCode(t, err, 409, "up_to_date")
+
+	s := finished(t, svc, svc.ForceUpdate)
+	if s.Operation.Error != "" || s.Generation != 1 || !s.Running || s.UpdateState != UpToDate {
+		t.Fatalf("generation=%d running=%v state=%s operation=%+v", s.Generation, s.Running, s.UpdateState, s.Operation)
+	}
+	if builds() <= before {
+		t.Error("nothing was built")
+	}
+	if n := len(h.CallsMatching("systemd-run", "--unit=homelab-stack-immich")); n != 2 {
+		t.Errorf("container boots = %d, want 2", n)
+	}
+	if j := updateJob(t, svc); j.State != jobs.StateCompleted {
+		t.Errorf("job = %+v", j)
+	}
+}
+
+// TestForceUpdateKeepsTheOtherGates: force only skips up_to_date.
+func TestForceUpdateKeepsTheOtherGates(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newRuntime(t)
+	ctx := context.Background()
+	finished(t, svc, svc.Start)
+
+	hold := make(chan struct{})
+	h.On("iets", "nix", "--extra-experimental-features", "nix-command flakes", "build").Do(func(cmdrunner.Cmd) (cmdrunner.Result, error) {
+		<-hold
+		return ok("/nix/store/aaaaaaa1-system\n")
+	})
+	if _, err := svc.ForceUpdate(ctx, "immich"); err != nil {
+		t.Fatal(err)
+	}
+	_, err := svc.ForceUpdate(ctx, "immich")
+	wantCode(t, err, 409, "busy")
+	close(hold)
+	waitIdle(t, svc, "immich")
+
+	if _, err := svc.Freeze(ctx, "immich"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = svc.ForceUpdate(ctx, "immich")
+	wantCode(t, err, 409, "stack_frozen")
+	if _, err := svc.Thaw(ctx, "immich"); err != nil {
+		t.Fatal(err)
+	}
+
+	release(t, svc, fs, "bbbbbbb2", strings.Replace(immichManifest, `"variables": [`,
+		`"variables": [{"name": "NEEDED", "kind": "env", "required": true},`, 1))
+	_, err = svc.ForceUpdate(ctx, "immich")
+	wantCode(t, err, 409, "variables_not_ready")
+}
+
+// TestForceUpdateOfAnUnhealthyBuildHasNothingToGoBackTo: the same build is
+// not reported as rolled back to itself.
+func TestForceUpdateOfAnUnhealthyBuildHasNothingToGoBackTo(t *testing.T) {
+	t.Parallel()
+	svc, _, h := newRuntime(t)
+	svc.healthTimeout = 0
+	finished(t, svc, svc.Start)
+	h.unhealthy["/nix/store/aaaaaaa1-system"] = true
+	s := finished(t, svc, svc.ForceUpdate)
+	if s.Generation != 1 || !s.Running || !strings.Contains(s.Operation.Error, "nothing to roll back to") {
+		t.Errorf("generation=%d running=%v operation=%+v", s.Generation, s.Running, s.Operation)
+	}
+	if j := updateJob(t, svc); j.State != jobs.StateFailed {
+		t.Errorf("job = %+v", j)
+	}
+}
+
+// TestForceUpdateRollsBackANewUnhealthyCommit: forcing a waiting update
+// goes back like any other.
+func TestForceUpdateRollsBackANewUnhealthyCommit(t *testing.T) {
+	t.Parallel()
+	svc, fs, h := newRuntime(t)
+	svc.healthTimeout = 0
+	finished(t, svc, svc.Start)
+	h.unhealthy["/nix/store/bbbbbbb2-system"] = true
+	release(t, svc, fs, "bbbbbbb2", immichManifest)
+	s := finished(t, svc, svc.ForceUpdate)
+	if s.Generation != 1 || !s.Running || !strings.Contains(s.Operation.Error, "rolled back to generation 1") {
+		t.Errorf("generation=%d running=%v operation=%+v", s.Generation, s.Running, s.Operation)
+	}
+}
+
 func TestUpdateOfAStoppedStackOnlyBuilds(t *testing.T) {
 	t.Parallel()
 	svc, _, h := newRuntime(t)

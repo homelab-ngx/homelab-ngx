@@ -2934,7 +2934,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Build the approved commit and switch the stack to it. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable). */
+        /** Build the approved commit and switch the stack to it. Refused with up_to_date when the stack already runs that commit, unless force is set, and for an invalid stack with its code (manifest_too_new or manifest_unreadable). */
         post: operations["updateStack"];
         delete?: never;
         options?: never;
@@ -8488,6 +8488,10 @@ export interface components {
             job_id?: number;
             /** @description The stacks that will be updated, in order. */
             queued: string[];
+        };
+        StackUpdateOptions: {
+            /** @description Build the approved commit and restart a running stack even when it already runs that commit. */
+            force?: boolean;
         };
         StackVariable: {
             /** @description The host fills it in: the API token of a stack with API access, and the host domain, dashboard address and gateway address. It cannot be set or removed. */
@@ -22054,7 +22058,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["StackUpdateOptions"];
+            };
+        };
         responses: {
             /** @description Accepted */
             202: {

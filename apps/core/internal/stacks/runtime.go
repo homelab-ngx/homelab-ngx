@@ -93,8 +93,12 @@ type operation struct {
 	onAttempt    func(int64)
 	beforeCommit func(context.Context) error
 	onProgress   func(steps []StackStep, step StackStep, build *StackBuildProgress, force bool)
-	resumed      bool
-	resumedStep  string
+	// forced: an update the user forced restarts the container even when a
+	// switch in place would do. It is not stored: an update that a daemon
+	// restart interrupts is finished by resume, which switches in place.
+	forced      bool
+	resumed     bool
+	resumedStep string
 }
 
 func (s *Service) beginLocked(name, kind string, check bool) (*operation, error) {
@@ -440,7 +444,7 @@ func (s *Service) Start(ctx context.Context, name string) (Stack, error) {
 	// install tracked in Jobs; ordinary single-stack starts stay on the
 	// stack page.
 	if r.Generation == 0 {
-		st, _, err := s.enqueueStackJob(ctx, JobActionInstall, name, 0, jobs.JobInitiator{})
+		st, _, err := s.enqueueStackJob(ctx, JobActionInstall, name, nil, jobs.JobInitiator{})
 		return st, err
 	}
 	return s.launch(ctx, name, opStart, s.startCheck(ctx, name),
@@ -518,11 +522,19 @@ func (s *Service) Stop(ctx context.Context, name string) (Stack, error) {
 // Update builds the approved commit and switches the stack to it. An
 // unhealthy result is rolled back.
 func (s *Service) Update(ctx context.Context, name string) (Stack, error) {
-	st, _, err := s.enqueueStackJob(ctx, JobActionUpdate, name, 0, jobs.JobInitiator{})
+	st, _, err := s.enqueueStackJob(ctx, JobActionUpdate, name, nil, jobs.JobInitiator{})
 	return st, err
 }
 
-func (s *Service) updateCheck(ctx context.Context, name string) func(store.Stack) error {
+// ForceUpdate is Update for a stack that may already run the approved
+// commit: it builds that commit again and restarts a running container. The
+// other checks of Update hold.
+func (s *Service) ForceUpdate(ctx context.Context, name string) (Stack, error) {
+	st, _, err := s.enqueueStackJob(ctx, JobActionUpdate, name, map[string]any{"force": true}, jobs.JobInitiator{})
+	return st, err
+}
+
+func (s *Service) updateCheck(ctx context.Context, name string, force bool) func(store.Stack) error {
 	return func(r store.Stack) error {
 		if err := s.readyToRun(ctx, r); err != nil {
 			return err
@@ -535,6 +547,9 @@ func (s *Service) updateCheck(ctx context.Context, name string) func(store.Stack
 		}
 		if err := s.disabledGate(r); err != nil {
 			return err
+		}
+		if force {
+			return nil
 		}
 		if g, err := s.generation(ctx, r); err != nil {
 			return err
@@ -558,7 +573,11 @@ func (s *Service) rollbackCheck(ctx context.Context, name string, to int64) func
 // Rollback switches the stack to generation to, or to the generation before
 // the current one when to is 0.
 func (s *Service) Rollback(ctx context.Context, name string, to int64) (Stack, error) {
-	st, _, err := s.enqueueStackJob(ctx, JobActionRollback, name, to, jobs.JobInitiator{})
+	var extra map[string]any
+	if to != 0 {
+		extra = map[string]any{"generation": to}
+	}
+	st, _, err := s.enqueueStackJob(ctx, JobActionRollback, name, extra, jobs.JobInitiator{})
 	return st, err
 }
 
@@ -637,7 +656,7 @@ func (s *Service) UpdateAll(ctx context.Context) ([]string, error) {
 
 // quietUpdate updates one stack without asking and waits for the update to end.
 func (s *Service) quietUpdate(ctx context.Context, name string) {
-	_, job, err := s.enqueueStackJob(ctx, JobActionUpdate, name, 0,
+	_, job, err := s.enqueueStackJob(ctx, JobActionUpdate, name, nil,
 		jobs.JobInitiator{Kind: jobs.InitiatorSchedule, Name: "quiet-updates"})
 	if err != nil {
 		s.log.Warn("quiet update: stack not updated", "stack", name, "error", err)
@@ -1161,7 +1180,9 @@ func (s *Service) activate(ctx context.Context, o *operation, r store.Stack, fro
 	if err := s.renderVars(ctx, name, m); err != nil {
 		return fmt.Errorf("delivering the stack's variables: %w", err)
 	}
-	restart := !sameBoot(booted, next)
+	// A forced update restarts what it activates; going back from it does not
+	// have to.
+	restart := !sameBoot(booted, next) || (o.forced && !o.undoing)
 	s.at(o, StackStepSwitch)
 	if !restart {
 		s.phase(o, "switching to generation %d", g.ID)
@@ -1272,7 +1293,8 @@ func (s *Service) update(ctx context.Context, o *operation, name string) error {
 // settle ends an install or update whose activation of g returned cause: a
 // healthy generation stays, an unhealthy one is rolled back to prev. A
 // daemon that is shutting down does neither; the stored operation makes the
-// next daemon finish it.
+// next daemon finish it. A forced update can activate what already ran: then
+// there is nothing to go back to, and the stack is left as it is.
 func (s *Service) settle(ctx context.Context, o *operation, r store.Stack, g store.StackGeneration, prev *store.StackGeneration, cause error) error {
 	if cause == nil {
 		s.clearOp(ctx, r.Name)
@@ -1287,9 +1309,19 @@ func (s *Service) settle(ctx context.Context, o *operation, r store.Stack, g sto
 		s.clearOp(ctx, r.Name)
 		return cause
 	}
+	if sameBuild(g, *prev) {
+		s.clearOp(ctx, r.Name)
+		return fmt.Errorf("generation %d (%s) failed (%w); it is the one that ran before, so there is nothing to roll back to", g.ID, short(g.Rev), cause)
+	}
 	err := s.revert(ctx, o, r, g, *prev, cause)
 	s.clearOp(ctx, r.Name)
 	return err
+}
+
+// sameBuild reports whether g is prev, built again with nothing changed.
+func sameBuild(g, prev store.StackGeneration) bool {
+	return g.ID == prev.ID && g.Rev == prev.Rev && g.Manifest == prev.Manifest && g.System == prev.System &&
+		g.NixpkgsRev == prev.NixpkgsRev && g.HostIds == prev.HostIds
 }
 
 // revert takes a running stack from the unhealthy generation g back to

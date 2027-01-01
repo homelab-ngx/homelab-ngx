@@ -1452,6 +1452,12 @@ type StackRollback struct {
 	Generation int `json:"generation,omitempty" doc:"The generation to go back to."`
 }
 
+// StackUpdateOptions is the optional body of updateStack.
+type StackUpdateOptions struct {
+	// Force builds the approved commit and restarts a running stack even when it already runs that commit.
+	Force bool `json:"force,omitempty" doc:"Build the approved commit and restart a running stack even when it already runs that commit."`
+}
+
 // StackStop is the optional body of stopStack.
 type StackStop struct {
 	// Force cancels a start that is waiting for health before stopping the stack.

@@ -15,6 +15,7 @@
     routeLinks,
     serviceVersion,
     servicesOf,
+    setupUnfinished,
     shortName,
     stackDiskBytes,
     stackMark,
@@ -27,6 +28,8 @@
     unitTone,
     unitWord,
   } from "#lib/stacks.ts";
+  import { StackChecks } from "#lib/stackChecks.svelte.ts";
+  import ForceUpdateDialog, { forceUpdateItems } from "./ForceUpdateDialog.svelte";
   import Pill from "./Pill.svelte";
   import RowMenu, { type MenuItem } from "./RowMenu.svelte";
   import StackIcon from "./StackIcon.svelte";
@@ -46,6 +49,11 @@
   /** Stacks are expanded by default; this set holds collapsed stack names. */
   const collapsed = new SvelteSet<string>();
   let actionError = $state("");
+  const checks = new StackChecks(client);
+  const failedChecks = $derived(stacks.filter((s) => checks.error(s.name)));
+  /** The stack whose Force Update dialog is open. */
+  let forcing = $state("");
+  const forced = $derived(stacks.find((s) => s.name === forcing));
 
   // Uptime is counted here between reads of the stacks; a minute is its finest step.
   let now = $state(Date.now());
@@ -125,6 +133,19 @@
       items.push({ label: "Start", disabled: working || storageBlocked(s), onSelect: () => stackAction.mutate({ name: s.name, verb: "start" }) });
     }
     items.push({ label: "View Logs", onSelect: () => void goto(`/stacks/${s.name}/logs`) });
+    if (!setupUnfinished(s)) {
+      const checking = checks.checking(s.name);
+      items.push(
+        {
+          label: "Check for Updates",
+          separatorBefore: true,
+          disabled: working || checking,
+          title: working ? "The stack is busy." : undefined,
+          onSelect: () => void checks.check(s.name),
+        },
+        ...forceUpdateItems(s, working || checking, () => (forcing = s.name)),
+      );
+    }
     return items;
   }
 
@@ -153,6 +174,9 @@
 {#if actionError}
   <p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{actionError}</p>
 {/if}
+{#each failedChecks as s (s.name)}
+  <p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">Check for Updates: {stackTitle(s)}: {checks.error(s.name)}</p>
+{/each}
 
 <!-- Hierarchical Grid view of all stacks and their services, matching the
      stack detail page's Services table. Stacks start expanded; collapsing one
@@ -285,7 +309,13 @@
                       {mark.label}{#if s.running && h.active < h.total}&nbsp;<span class="text-muted">{h.active}/{h.total}</span>{/if}
                     </Pill>
                   {/if}
-                  <UpdateChip stack={s} />
+                  {#if checks.checking(s.name)}
+                    <Pill tone="running">Checking…</Pill>
+                  {:else if checks.upToDate(s)}
+                    <Pill tone="ok">Up to date</Pill>
+                  {:else}
+                    <UpdateChip stack={s} />
+                  {/if}
                 </div>
                 {#if up}<div class="mt-0.5 text-xs whitespace-nowrap text-muted tabular-nums sm:hidden">Up {up}</div>{/if}
               </td>
@@ -388,3 +418,5 @@
     </div>
   </div>
 </BitsTooltip.Provider>
+
+{#if forced}<ForceUpdateDialog stack={forced} onClose={() => (forcing = "")} />{/if}

@@ -1,11 +1,12 @@
 <script lang="ts">
   import { createMutation, createQuery, useQueryClient } from "@tanstack/svelte-query";
-  import { ExternalLink, Play, RotateCcw, Square, SquareTerminal } from "@lucide/svelte";
+  import { ExternalLink, Play, RefreshCw, RotateCcw, Square, SquareTerminal } from "@lucide/svelte";
   import { setContext, type Snippet } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { api, call, describe, type Stack } from "#lib/api/client.ts";
   import { busy, keys, markStale, routesQuery, stackQuery } from "#lib/api/queries.ts";
+  import ForceUpdateDialog, { forceUpdateItems } from "#lib/components/ForceUpdateDialog.svelte";
   import Modal from "#lib/components/Modal.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RenameStack from "#lib/components/RenameStack.svelte";
@@ -16,6 +17,7 @@
   import UpdateChip from "#lib/components/UpdateChip.svelte";
   import { hostRouteLinks } from "#lib/routes.ts";
   import { openShellWindow } from "#lib/shell.ts";
+  import { StackChecks } from "#lib/stackChecks.svelte.ts";
   import { routeLinks, setupUnfinished, stackMark, stackTitle, storageBlocked } from "#lib/stacks.ts";
 
   let { children }: { children: Snippet } = $props();
@@ -65,6 +67,11 @@
   let removing = $state(false);
   let renaming = $state(false);
   let resetting = $state(false);
+  /** The stack whose Force Update dialog is open. */
+  let forcing = $state("");
+  const checks = new StackChecks(client);
+  const checking = $derived(checks.checking(name));
+  const checkError = $derived(checks.error(name));
 
   const refresh = () => markStale(client);
   const path = () => ({ params: { path: { name } } });
@@ -131,10 +138,11 @@
     return undefined;
   }
 
-  /** The header overflow menu: Freeze when running, Rename, Reset App Data, and Remove last. */
+  /** The header overflow menu: Freeze when running, Force Update, Rename, Reset App Data, and Remove last. */
   function menu(s: Stack) {
     return [
       ...(s.running && !s.frozen ? [{ label: "Freeze", disabled: working, onSelect: () => freeze.mutate() }] : []),
+      ...forceUpdateItems(s, working || checking, () => (forcing = s.name)),
       { label: "Rename Stack", onSelect: () => (renaming = true) },
       ...(s.generation > 0 && !s.invalid && s.reset_app_data
         ? [
@@ -190,7 +198,9 @@
         {#if stack.data}
           {@const mark = stackMark(stack.data)}
           <Pill tone={mark.tone}>{mark.label}</Pill>
-          {#if !updateBandShown}
+          {#if checks.upToDate(stack.data)}
+            <span role="status" class="inline-flex"><Pill tone="ok">Up to date</Pill></span>
+          {:else if !updateBandShown}
             <UpdateChip stack={stack.data} />
           {/if}
         {/if}
@@ -263,6 +273,17 @@
           <Play class="size-3.5" aria-hidden="true" />Start
         </button>
       {/if}
+      {#if !setupUnfinished(s)}
+        <button
+          type="button"
+          class="btn min-w-46 justify-center"
+          disabled={working || checking}
+          title={working ? "The stack is busy." : undefined}
+          onclick={() => void checks.check(name)}
+        >
+          <RefreshCw class="size-3.5" aria-hidden="true" />{checking ? "Checking…" : "Check for Updates"}
+        </button>
+      {/if}
       <RowMenu name={title} items={menu(s)} vertical />
     </div>
   {/if}
@@ -292,6 +313,10 @@
 
 {#if shownError}
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{shownError}</p>
+{/if}
+
+{#if checkError}
+  <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">Check for Updates: {checkError}</p>
 {/if}
 
 <div class="mt-5">{@render children()}</div>
@@ -326,5 +351,6 @@
   </Modal>
 
   {#if renaming}<RenameStack stack={s} onClose={() => (renaming = false)} />{/if}
+  {#if forcing === s.name}<ForceUpdateDialog stack={s} onClose={() => (forcing = "")} />{/if}
   {#if resetting}<ResetAppDataDialog stack={s} onClose={() => (resetting = false)} />{/if}
 {/if}

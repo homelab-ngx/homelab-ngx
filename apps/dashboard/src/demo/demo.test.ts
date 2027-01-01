@@ -212,6 +212,17 @@ describe("the demo's API", () => {
     expect([after.generation, after.operation?.kind, !!after.operation?.finished_at]).toEqual([before.generation, "rollback", true]);
   });
 
+  it("force updates a stack that is up to date, and keeps its version", async () => {
+    const d = demo();
+    const before = await d.get<Schema<"Stack">>("/stacks/photos");
+    expect(before.update_state).toBe("up_to_date");
+    expect((await d.post("/stacks/photos/update")).status).toBe(409);
+    expect((await d.post("/stacks/photos/update", { force: true })).status).toBe(202);
+    d.wait(7000);
+    const after = await d.get<Schema<"Stack">>("/stacks/photos");
+    expect([after.generation, after.operation?.kind, !!after.operation?.finished_at]).toEqual([before.generation, "update", true]);
+  });
+
   it("runs a backup and keeps the run", async () => {
     const d = demo();
     const backups = await d.get<Schema<"Backup">[]>("/backups");

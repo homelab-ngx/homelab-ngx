@@ -154,7 +154,7 @@ func (s *Service) UpdateAllWithJob(ctx context.Context, names []string) (StackUp
 	var job jobs.Job
 	var err error
 	if len(queued) == 1 {
-		_, job, err = s.enqueueStackJob(ctx, JobActionUpdate, queued[0], 0, jobs.JobInitiator{})
+		_, job, err = s.enqueueStackJob(ctx, JobActionUpdate, queued[0], nil, jobs.JobInitiator{})
 	} else {
 		job, err = s.enqueueBulkStackJob(ctx, JobActionBulkUpdate, queued, jobs.JobInitiator{})
 	}
@@ -445,7 +445,7 @@ func (s *Service) runBulkStackItem(ctx context.Context, rc *jobs.RunContext, act
 		}
 		kind = opRestart
 	case JobActionBulkUpdate:
-		if err := s.updateCheck(ctx, name)(r); err != nil {
+		if err := s.updateCheck(ctx, name, false)(r); err != nil {
 			return "", 0, err
 		}
 		kind = opUpdate

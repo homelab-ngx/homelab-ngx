@@ -2910,15 +2910,17 @@ function build(
   });
 }
 
-/** Flow 2: the approved commit is built and switched to. */
-export function update(h: Host, name: string): Stack {
+/** Flow 2: the approved commit is built and switched to; forced, also when it already runs. */
+export function update(h: Host, name: string, force = false): Stack {
   const s = stackOf(h, name);
-  if (
-    !s.approved ||
-    s.generations.some(
-      (g) => g.id === s.generation && g.rev === s.approved!.rev,
-    )
-  ) {
+  const current = s.generations.find(
+    (g) => g.id === s.generation && g.rev === s.approved?.rev,
+  );
+  if (force && current) {
+    build(h, s, "update", current, () => (current.built_at = iso(h.now())));
+    return s;
+  }
+  if (!s.approved || current) {
     throw new DemoProblem(
       409,
       "up_to_date",

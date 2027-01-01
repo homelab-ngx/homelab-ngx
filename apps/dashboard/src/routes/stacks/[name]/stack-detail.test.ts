@@ -424,7 +424,7 @@ describe("Stack detail (Version A)", () => {
     // Open header overflow menu
     await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Photos" }), { key: "Enter" });
     const menuItems = await screen.findAllByRole("menuitem");
-    expect(menuItems.map((m) => m.textContent?.trim())).toEqual(["Freeze", "Rename Stack", "Reset App Data", "Remove Stack"]);
+    expect(menuItems.map((m) => m.textContent?.trim())).toEqual(["Freeze", "Force Update", "Rename Stack", "Reset App Data", "Remove Stack"]);
 
     await fireEvent.click(menuItems[0]!);
     await vi.waitFor(() => expect(post).toHaveBeenCalledWith("/stacks/{name}/freeze", { params: { path: { name: "photos" } } }));
@@ -527,5 +527,61 @@ describe("Stack detail (Version A)", () => {
     const navEmpty = screen.getByRole("navigation", { name: "Stack" });
     const accessEmpty = within(navEmpty).getByRole("link", { name: "Network & Grants" });
     expect(accessEmpty.querySelector("span.rounded-full")).toBeNull();
+  });
+
+  it("checks one stack for updates from the header and shows the result or the error", async () => {
+    setup(baseStack());
+    const res = (data: unknown) => ({ data, response: new Response(null, { status: 200 }) });
+    let answer!: (v: unknown) => void;
+    const post = vi.spyOn(api, "POST").mockImplementation((() => new Promise((resolve) => (answer = resolve))) as never);
+
+    await fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
+    expect(post).toHaveBeenCalledWith("/stacks/{name}/fetch", { params: { path: { name: "photos" } } });
+    expect((screen.getByRole("button", { name: "Checking…" }) as HTMLButtonElement).disabled).toBe(true);
+    answer(res(baseStack()));
+    expect(await screen.findByText("Up to date")).toBeTruthy();
+
+    post.mockResolvedValue({ error: { code: "fetch_failed", detail: "the source did not answer" }, response: new Response(null, { status: 502 }) } as never);
+    await fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
+    expect((await screen.findByRole("alert")).textContent).toContain("the source did not answer");
+    expect(screen.queryByText("Up to date")).toBeNull();
+  });
+
+  it("forces an update after a confirmation, and not while the stack is busy", async () => {
+    setup(baseStack());
+    const post = vi
+      .spyOn(api, "POST")
+      .mockImplementation((async () => ({ data: baseStack(), response: new Response(null, { status: 202 }) })) as never);
+    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Photos" }), { key: "Enter" });
+    await fireEvent.click(await screen.findByRole("menuitem", { name: "Force Update" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText('Force Update "Photos"')).toBeTruthy();
+    expect(post).not.toHaveBeenCalled();
+    await fireEvent.click(within(dialog).getByRole("button", { name: "Force Update" }));
+    await vi.waitFor(() =>
+      expect(post).toHaveBeenCalledWith("/stacks/{name}/update", { params: { path: { name: "photos" } }, body: { force: true } }),
+    );
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    cleanup();
+    setup(baseStack({ operation: { kind: "update", phase: "", started_at: "2026-12-17T10:00:00Z" } as Stack["operation"] }));
+    expect((screen.getByRole("button", { name: "Check for Updates" }) as HTMLButtonElement).disabled).toBe(true);
+    await fireEvent.keyDown(screen.getByRole("button", { name: "More actions for Photos" }), { key: "Enter" });
+    expect((await screen.findByRole("menuitem", { name: "Force Update" })).getAttribute("aria-disabled")).toBe("true");
+  });
+
+  it("shows the update band when the check finds a commit", async () => {
+    const found = baseStack({ update_state: "commits_available", update_reasons: ["definition"], commits: [] });
+    const { client } = setup(baseStack());
+    vi.spyOn(api, "GET").mockImplementation((async (path: string) => ({
+      data: path === "/stacks/{name}" ? found : path === "/services" ? baseServices : path === "/routes" ? baseRoutes : path === "/stack-updates" ? [] : {},
+      response: new Response(null, { status: 200 }),
+    })) as never);
+    vi.spyOn(api, "POST").mockImplementation((async () => ({ data: found, response: new Response(null, { status: 200 }) })) as never);
+    await fireEvent.click(screen.getByRole("button", { name: "Check for Updates" }));
+    expect(await screen.findByRole("heading", { name: "Definition Update" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Update" })).toBeTruthy();
+    expect(screen.queryByText("Up to date")).toBeNull();
+    client.clear();
   });
 });

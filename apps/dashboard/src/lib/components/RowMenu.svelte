@@ -5,7 +5,7 @@
     /** Destructive: set apart at the end, in the fault colour. */
     danger?: boolean;
     disabled?: boolean;
-    /** Why a disabled item cannot be chosen. */
+    /** Why a disabled item cannot be chosen, or what an enabled one does. */
     title?: string;
     /** When defined, rendered as a checkbox toggle item with a switch on the right. */
     checked?: boolean;

@@ -48,6 +48,11 @@ type rollbackIn struct {
 	Body *StackRollback `required:"false"`
 }
 
+type updateStackIn struct {
+	Name string              `path:"name" doc:"The stack's name, as it was installed."`
+	Body *StackUpdateOptions `required:"false"`
+}
+
 type stopIn struct {
 	Name string     `path:"name" doc:"The stack's name, as it was installed."`
 	Body *StackStop `required:"false"`
@@ -317,8 +322,13 @@ func (h *HTTP) Register(a httpx.APIs) {
 		"Thaw a frozen stack: its processes carry on where they stopped. A stack that is not frozen is left as it is.", 0),
 		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Thaw(ctx, n) }))
 	httpx.Register(a, httpx.ScopeOperator, op("updateStack", http.MethodPost, "/stacks/{name}/update",
-		"Build the approved commit and switch the stack to it. Refused for an invalid stack with its code (manifest_too_new or manifest_unreadable).", http.StatusAccepted),
-		stack(func(ctx context.Context, n string) (Stack, error) { return h.svc.Update(ctx, n) }))
+		"Build the approved commit and switch the stack to it. Refused with up_to_date when the stack already runs that commit, unless force is set, and for an invalid stack with its code (manifest_too_new or manifest_unreadable).", http.StatusAccepted),
+		func(ctx context.Context, in *updateStackIn) (*httpx.Response[Stack], error) {
+			if in.Body != nil && in.Body.Force {
+				return httpx.Reply(h.svc.ForceUpdate(ctx, in.Name))
+			}
+			return httpx.Reply(h.svc.Update(ctx, in.Name))
+		})
 	httpx.Register(a, httpx.ScopeOperator, op("rollbackStack", http.MethodPost, "/stacks/{name}/rollback",
 		"Switch a stack back to an earlier generation.", http.StatusAccepted),
 		func(ctx context.Context, in *rollbackIn) (*httpx.Response[Stack], error) {

@@ -64,7 +64,7 @@ func TestAMismatchedStackKeepsRunning(t *testing.T) {
 	}
 	r, err := svc.row(ctx, "immich")
 	must(t, err)
-	if err := svc.updateCheck(ctx, "immich")(r); err != nil {
+	if err := svc.updateCheck(ctx, "immich", false)(r); err != nil {
 		t.Errorf("update refused: %v", err)
 	}
 }

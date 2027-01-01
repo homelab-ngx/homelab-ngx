@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -89,7 +90,7 @@ func (s *Service) registerJobHandlers() {
 		Retryable:               true,
 		PrepareRetry:            prepareRetry,
 		DefaultSteps:            []string{string(StackStepFetch), string(StackStepBuild), string(StackStepSwitch), string(StackStepHealth)},
-		AllowedPayloadKeys:      []string{"stack", "quiet"},
+		AllowedPayloadKeys:      []string{"stack", "quiet", "force"},
 		Validate: func(ctx context.Context, req jobs.EnqueueRequest) error {
 			name := payloadString(req.Payload, "stack", req.Target.ID)
 			if name == "" {
@@ -99,7 +100,7 @@ func (s *Service) registerJobHandlers() {
 			if err != nil {
 				return err
 			}
-			return s.updateCheck(ctx, name)(r)
+			return s.updateCheck(ctx, name, payloadBool(req.Payload, "force"))(r)
 		},
 		Locks: func(_ context.Context, req jobs.EnqueueRequest) ([]jobs.Lock, error) {
 			name := payloadString(req.Payload, "stack", req.Target.ID)
@@ -157,7 +158,9 @@ func (s *Service) registerJobHandlers() {
 	s.registerBulkJobHandlers(j)
 }
 
-func (s *Service) enqueueStackJob(ctx context.Context, action, name string, to int64, initiator jobs.JobInitiator) (Stack, jobs.Job, error) {
+// enqueueStackJob queues action on the stack name; extra is what its payload
+// holds beside the name.
+func (s *Service) enqueueStackJob(ctx context.Context, action, name string, extra map[string]any, initiator jobs.JobInitiator) (Stack, jobs.Job, error) {
 	if s.hostStopping() {
 		return Stack{}, jobs.Job{}, shuttingDown()
 	}
@@ -168,9 +171,7 @@ func (s *Service) enqueueStackJob(ctx context.Context, action, name string, to i
 		return Stack{}, jobs.Job{}, err
 	}
 	payload := map[string]any{"stack": name}
-	if to != 0 {
-		payload["generation"] = to
-	}
+	maps.Copy(payload, extra)
 	req := jobs.EnqueueRequest{
 		Feature:   "stacks",
 		Action:    action,
@@ -331,6 +332,7 @@ func (s *Service) runStackJob(ctx context.Context, rc *jobs.RunContext, name, ki
 
 	s.mu.Lock()
 	o.jobID, o.ownJob = rc.Job.ID, true
+	o.forced = payloadBool(rc.Payload, "force")
 	if rc.Job.StartedAt != nil {
 		o.started = *rc.Job.StartedAt
 	}
@@ -541,6 +543,11 @@ func payloadString(p map[string]any, key, fallback string) string {
 		}
 	}
 	return strings.TrimSpace(fallback)
+}
+
+func payloadBool(p map[string]any, key string) bool {
+	v, _ := p[key].(bool)
+	return v
 }
 
 func payloadInt64(p map[string]any, key string) int64 {
