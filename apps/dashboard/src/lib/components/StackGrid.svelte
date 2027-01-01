@@ -78,7 +78,7 @@
       <li class="relative flex">
         <a
           href="/stacks/{s.name}"
-          class="flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-fg transition-colors hover:border-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+          class="card-compact flex w-full flex-col overflow-hidden rounded-lg border border-line bg-surface text-fg transition-colors hover:border-muted focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
         >
           <div
             class="flex gap-3.5 {view === 'minimal' ? 'px-3.5 pt-3.5 pb-2.5' : 'px-4 pt-4 pb-3.5'} {hasSecondLine ? 'items-start' : 'items-center'} {links.length > 1

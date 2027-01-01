@@ -108,10 +108,10 @@
                 <span class="font-medium">{f.name}</span>
               </span>
               <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs">
-                <dt class="opacity-80">Since</dt>
+                <dt class="text-muted">Since</dt>
                 <dd>{stamp(f.since)}</dd>
                 {#if f.error}
-                  <dt class="opacity-80">Error</dt>
+                  <dt class="text-muted">Error</dt>
                   <dd class="break-words">{f.error}</dd>
                 {/if}
               </dl>

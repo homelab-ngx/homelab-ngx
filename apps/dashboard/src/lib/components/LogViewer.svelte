@@ -146,7 +146,7 @@
     const word = levelWord(p);
     return {
       word,
-      textCls: p <= 3 ? "font-semibold text-bad" : p === 4 ? "font-semibold text-warn" : "text-muted",
+      textCls: p <= 3 ? "text-bad" : p === 4 ? "text-warn" : "text-muted",
       rowCls: p <= 3 ? "bg-bad-soft/50" : p === 4 ? "bg-warn-soft/40" : "",
     };
   };
@@ -290,7 +290,7 @@
     </div>
   </div>
 
-  <div class="flex flex-col overflow-hidden rounded-lg border border-line bg-surface">
+  <div class="card-compact flex flex-col overflow-hidden rounded-lg border border-line bg-surface">
     <section
       bind:this={pane}
       aria-label="Log lines of {label}"
@@ -323,7 +323,7 @@
           <tbody>
             {#each days as d (d.day)}
               <tr>
-                <td colspan="4" class="border-b border-line bg-sunken/70 px-3 py-1 text-xs font-medium text-muted">
+                <td colspan="4" class="border-b border-line bg-sunken/70 px-3 py-1 text-xs text-muted">
                   {dayDate(d.lines[0]!.time)}
                 </td>
               </tr>
@@ -417,7 +417,7 @@
       <div class="flex flex-wrap items-center gap-3">
         <span class="tabular-nums">Showing {lines.length} {lines.length === 1 ? "line" : "lines"} · {label}</span>
         {#if copied}
-          <span role="status" class="font-medium text-ok">Copied to clipboard</span>
+          <span role="status" class="text-ok">Copied to clipboard</span>
         {/if}
       </div>
       {#if logs.hasNextPage}

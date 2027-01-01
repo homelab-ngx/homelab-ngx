@@ -208,3 +208,62 @@ body {
     display: none;
   }
 }
+
+/* Card type: a card shows at most two text styles (size and weight together)
+   and two text colours, text and muted. A card is .card, any bordered
+   rounded-lg box or rounded-md panel, or a dialog. Everything in one is set at --card-text,
+   regular; headings and names marked font-medium or heavier are set at
+   --card-strong, semibold. Status colour stays on marks, icons, borders and
+   tints. The label of a filled primary button or a danger button is the one
+   extra colour. These rules are unlayered so that they beat the utilities.
+   `make demo-check` measures every card it opens. */
+:root {
+  --card-text: 1rem;
+  --card-strong: 1rem;
+}
+/* Small text throughout, under a 14px semibold title: charts and app cards. */
+.card-compact {
+  --card-text: 0.75rem;
+}
+/* Cards of readings: the reading is the strong style. */
+.card-figures {
+  --card-strong: 1.25rem;
+}
+.card-timer {
+  --card-strong: 2.25rem;
+}
+
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]),
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(:not(input, select, textarea, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)) {
+  font-size: var(--card-text);
+  font-weight: 400;
+}
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
+  :where(h1, h2, h3, h4, h5, h6, strong, b, .font-medium, .font-semibold, .font-bold),
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
+  :where(h1, h2, h3, h4, h5, h6, strong, b, .font-medium, .font-semibold, .font-bold)
+  :where(:not(input, select, textarea, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)) {
+  font-size: var(--card-strong);
+  font-weight: 600;
+}
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.font-normal, .btn),
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.font-normal, .btn) :where(*) {
+  font-size: var(--card-text);
+  font-weight: 400;
+}
+/* Column and field labels keep their place without capitals. */
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.label, th) {
+  letter-spacing: normal;
+  text-transform: none;
+}
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
+  :where(.text-accent, .text-ok, .text-warn, .text-bad, .text-core, .link, [aria-checked="true"], [aria-selected="true"], [aria-pressed="true"], [aria-current]):where(:not(svg, svg *, .btn-primary, .btn-danger)) {
+  color: var(--fg);
+}
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.link) {
+  text-decoration-line: underline;
+  text-underline-offset: 2px;
+}
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) ::placeholder {
+  color: var(--muted);
+}

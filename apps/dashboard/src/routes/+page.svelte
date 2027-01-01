@@ -313,7 +313,7 @@
 
 <section
   aria-label="Now"
-  class="mt-4 grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-surface md:grid-cols-4 {hasPower ? 'lg:grid-cols-5' : ''}"
+  class="card-figures mt-4 grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-surface md:grid-cols-4 {hasPower ? 'lg:grid-cols-5' : ''}"
 >
   <div class="px-4 py-3.5">
     <p class="label">CPU</p>
@@ -466,11 +466,11 @@
   <div id="panel-compute" role="tabpanel" aria-labelledby="tab-compute" class="mt-4 flex flex-col gap-5">
     {#if shown && shown.at.length > 1}
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2 {reloading ? 'opacity-60' : ''}">
-        <section class="card min-w-0">
+        <section class="card card-compact min-w-0">
           <h2 class="font-semibold">CPU Usage</h2>
           <Chart at={shown.at} lines={byScope(shown, "cpu", cpuHues, title)} stacked format={pct} floor={5} ceiling={100} sync="overview" label="CPU usage by stack" />
         </section>
-        <section class="card min-w-0">
+        <section class="card card-compact min-w-0">
           <h2 class="font-semibold">Memory</h2>
           <Chart
             at={shown.at}
@@ -564,7 +564,7 @@
   <div id="panel-io" role="tabpanel" aria-labelledby="tab-io" class="mt-4">
     {#if shown && shown.at.length > 1}
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3 {reloading ? 'opacity-60' : ''}">
-        <section class="card min-w-0">
+        <section class="card card-compact min-w-0">
           <h2 class="font-semibold">
             <Help label="Waiting">
               Share of the time some work waited for CPU, memory or disks. Short spikes are normal; a line that stays up means
@@ -581,11 +581,11 @@
             label="Time spent waiting for CPU, memory and disks"
           />
         </section>
-        <section class="card min-w-0">
+        <section class="card card-compact min-w-0">
           <h2 class="font-semibold">Disks</h2>
           <Chart at={shown.at} lines={two("Read", shown.host.disk_read, "Written", shown.host.disk_write)} format={rate} floor={1e6} sync="overview" label="Disk reads and writes" />
         </section>
-        <section class="card min-w-0 md:col-span-2 xl:col-span-1">
+        <section class="card card-compact min-w-0 md:col-span-2 xl:col-span-1">
           <div class="flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 class="font-semibold">Network</h2>
             {#if netRx !== undefined || netTx !== undefined}
@@ -608,7 +608,7 @@
   <div id="panel-thermals" role="tabpanel" aria-labelledby="tab-thermals" class="mt-4">
     {#if shown && shown.at.length > 1}
       <div class="grid grid-cols-1 gap-4 md:grid-cols-2 {reloading ? 'opacity-60' : ''}">
-        <section class="card min-w-0">
+        <section class="card card-compact min-w-0">
           <div class="flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 class="font-semibold">Temperature</h2>
             {#if tempStats.length}
@@ -626,7 +626,7 @@
           <Chart at={shown.at} lines={two("CPU", shown.temp_cpu, "System Disk", shown.temp_disk)} format={degrees} floor={60} sync="overview" label="Temperatures" />
         </section>
         {#if shownPowerLines.length > 0}
-          <section class="card min-w-0">
+          <section class="card card-compact min-w-0">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3">
               <h2 class="font-semibold">Power</h2>
               {#if power}

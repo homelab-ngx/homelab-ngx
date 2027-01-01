@@ -290,7 +290,7 @@
   {#if to}<p class="mt-0.5 text-muted tabular-nums">{was ? `${was} → ` : ""}{to}</p>{/if}
 </header>
 
-<section class="card mt-6 grid gap-5" aria-label="{title} progress">
+<section class="card card-timer mt-6 grid gap-5" aria-label="{title} progress">
   <div class="flex items-end justify-between gap-3">
     <p class="flex items-baseline gap-2" aria-hidden="true">
       <span class="text-4xl font-semibold tracking-tight tabular-nums">{tm.value}</span>

@@ -1,8 +1,10 @@
 // Loads every page of the built demo in a browser and fails on a console
-// error, a failed request or an API answer the page did not expect. Run it
-// through `make demo-check`.
+// error, a failed request, an API answer the page did not expect, or a card
+// that breaks the card type rule (card-type.mjs). Run it through
+// `make demo-check`.
 import assert from "node:assert/strict";
 import { chromium } from "playwright-core";
+import { checkCards, selfTestCards } from "./card-type.mjs";
 import { DEMO_URL, serveDemo } from "./demo-server.mjs";
 
 const pages = [
@@ -15,6 +17,38 @@ const pages = [
   "/settings/system", "/settings/performance", "/settings/updates", "/settings/logs",
   "/settings/notifications", "/settings/security",
   "/?installer",
+];
+
+// Cards that only a click shows: a page, and the buttons to press in turn.
+// A button that is gone fails the check, so that this list stays current.
+const dialogs = [
+  ["/", [/^Jobs/]],
+  ["/", [/^Notifications/]],
+  ["/stacks/photos", [/^Versions \(v/]],
+  ["/stacks/photos/settings", ["Add Variable"]],
+  ["/stacks/photos/access", ["Add Link"]],
+  ["/stacks/photos/access", ["Add Rule"]],
+  ["/storage", ["Create Cache or Pool"]],
+  ["/backups", ["Add Backup"]],
+  ["/backups/1", ["Edit Backup"]],
+  ["/backups/1", ["View All Runs"]],
+  ["/settings/lan", ["Add SSH Key"]],
+  ["/settings/notifications", ["Add Channel"]],
+  ["/settings/proxy-rules", ["Add Proxy Rule"]],
+  ["/settings/updates", ["Reboot Host"]],
+];
+
+// Tabs and view modes, which only a click shows.
+const views = [
+  ["/", "tab", "Disks & Network"],
+  ["/", "tab", "Thermals & Power"],
+  ["/storage", "tab", /^Disks & Drives/],
+  ["/storage", "tab", "Settings"],
+  ["/backups", "tab", /^Destinations/],
+  ["/backups", "tab", "Settings"],
+  ["/stacks", "button", "Detailed"],
+  ["/stacks", "button", "Grid"],
+  ["/stacks", "tab", /^Drafts/],
 ];
 
 // jsdom cannot verify top-layer positioning or table layout. Exercise a
@@ -93,6 +127,12 @@ try {
   };
   const page = await browser.newPage({ viewport: { width: 1366, height: 768 } });
   watch(page);
+  let cards = 0;
+  const cardsOn = async (view, label) => {
+    const result = await checkCards(view, label);
+    cards += result.count;
+    problems.push(...result.broken);
+  };
   for (at of pages) {
     await page.goto(DEMO_URL + at);
     await page.waitForLoadState("networkidle");
@@ -106,6 +146,8 @@ try {
       const headings = await checkSettingsLayout(page, `1366 ${at}`);
       headingSamples.desktop.push(...headings.map((h) => ({ ...h, at })));
     }
+    await cardsOn(page, `1366 ${at}`);
+    if (at === "/") await selfTestCards(page);
     console.log(`${at}: ${text.length} characters`);
   }
 
@@ -119,6 +161,37 @@ try {
     headingSamples.mobile.push(...headings.map((h) => ({ ...h, at })));
   }
   console.log(`390: ${settingsPages.length} settings pages checked`);
+
+  for (const [width, view] of [[1366, page], [390, mobile]]) {
+    if (width === 390) {
+      for (at of pages) {
+        await view.goto(DEMO_URL + at);
+        await view.waitForLoadState("networkidle");
+        await view.waitForTimeout(800);
+        await cardsOn(view, `390 ${at}`);
+      }
+    }
+    for (const [path, role, name] of views) {
+      at = path;
+      await view.goto(DEMO_URL + at);
+      await view.waitForLoadState("networkidle");
+      await view.getByRole(role, { name, exact: typeof name === "string" }).filter({ visible: true }).first().click();
+      await view.waitForTimeout(800);
+      await cardsOn(view, `${width} ${at} ${name}`);
+      // The Stacks view is remembered, and the pages after it expect the default.
+      await view.evaluate(() => localStorage.clear());
+    }
+    for (const [path, buttons] of dialogs) {
+      at = path;
+      await view.goto(DEMO_URL + at);
+      await view.waitForLoadState("networkidle");
+      for (const name of buttons) await view.getByRole("button", { name, exact: typeof name === "string" }).filter({ visible: true }).first().click();
+      await view.getByRole("dialog").first().waitFor();
+      await view.waitForTimeout(600);
+      await cardsOn(view, `${width} ${at} after ${buttons.join(", ")}`);
+    }
+  }
+  console.log(`card type: ${cards} cards measured`);
 } finally {
   await browser.close();
   stop();

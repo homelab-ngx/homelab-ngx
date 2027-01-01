@@ -391,7 +391,7 @@
                   {/if}
                 </p>
               {:else if job.error?.message}
-                <p class="max-w-sm truncate text-xs text-bad" title={job.error.message}>{job.error.message}</p>
+                <p class="line-clamp-2 max-w-sm text-xs text-bad" title={job.error.message}>{job.error.message}</p>
               {:else if job.step}
                 <p class="text-xs text-muted">{stepLabel(job.step)}</p>
               {:else}

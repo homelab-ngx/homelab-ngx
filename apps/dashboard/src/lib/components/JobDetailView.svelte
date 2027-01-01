@@ -105,7 +105,7 @@
     <div role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-xs text-bad">
       <p class="font-medium break-words">{job.error.message}</p>
       {#if job.error.code}
-        <p class="mt-0.5 text-bad/80">Code: {job.error.code}</p>
+        <p class="mt-0.5 text-muted">Code: {job.error.code}</p>
       {/if}
     </div>
   {/if}

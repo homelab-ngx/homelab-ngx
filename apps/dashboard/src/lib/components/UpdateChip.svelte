@@ -34,8 +34,21 @@
     definition_packages: "bg-sunken text-fg border border-line",
     owners: "bg-sunken text-fg border border-line",
     ready: "bg-sunken text-fg border border-line",
-    dependencies: "bg-sunken text-muted/75",
-    packages: "bg-sunken text-muted/75",
+    dependencies: "bg-sunken text-muted",
+    packages: "bg-sunken text-muted",
+  };
+
+  /** The icon carries the tone where a card draws the label in its text colour. */
+  const ICON_TONE: Record<UpdateChipKind, string> = {
+    needs_approval: "text-warn",
+    app: "text-accent",
+    definition_app: "text-accent",
+    definition: "text-fg",
+    definition_packages: "text-fg",
+    owners: "text-fg",
+    ready: "text-fg",
+    dependencies: "text-muted",
+    packages: "text-muted",
   };
 
   const kind = $derived(updateChipKind(stack));
@@ -51,9 +64,9 @@
     <Tooltip {inLink}>
       <span class="inline-flex size-5 items-center justify-center rounded-full {tone}">
         {#if kind === "needs_approval"}
-          <ShieldAlert class="size-3.5" aria-hidden="true" />
+          <ShieldAlert class="size-3.5 {ICON_TONE[kind]}" aria-hidden="true" />
         {:else}
-          <CircleArrowUp class="size-3.5" aria-hidden="true" />
+          <CircleArrowUp class="size-3.5 {ICON_TONE[kind]}" aria-hidden="true" />
         {/if}
         <span class="sr-only">{label}</span>
       </span>
@@ -62,9 +75,9 @@
   {:else}
     <span class="inline-flex items-center gap-1 rounded-full py-0.5 pr-2.5 pl-1.5 text-xs whitespace-nowrap {tone}">
       {#if kind === "needs_approval"}
-        <ShieldAlert class="size-3.5" aria-hidden="true" />
+        <ShieldAlert class="size-3.5 {ICON_TONE[kind]}" aria-hidden="true" />
       {:else}
-        <CircleArrowUp class="size-3.5" aria-hidden="true" />
+        <CircleArrowUp class="size-3.5 {ICON_TONE[kind]}" aria-hidden="true" />
       {/if}
       {label}
     </span>

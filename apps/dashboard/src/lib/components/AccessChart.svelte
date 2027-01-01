@@ -123,7 +123,7 @@
   {#if chart.nodes.length === 0}
     <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3 text-muted">No network data.</p>
   {:else}
-    <div class="mt-3 rounded-lg border border-line bg-surface p-4">
+    <div class="card-compact mt-3 rounded-lg border border-line bg-surface p-4">
       <!-- Desktop: horizontal hand-drawn SVG diagram (stack on left, network nodes column on right). -->
       <div class="hidden md:block">
       <svg
@@ -202,8 +202,7 @@
           <text
             x={chart.stackBox.x + 14}
             y={chart.stackBox.y + 26}
-            font-size="14"
-            font-weight="600"
+            class="font-semibold"
             fill="var(--fg)"
             font-family="var(--font-sans)"
           >
@@ -252,9 +251,8 @@
               <text
                 x={chart.nodeX + 14}
                 y={node.y + 23}
-                font-size="13"
-                font-weight="600"
-                fill={node.tone === "linked" ? "var(--ok)" : node.tone === "blocked" || node.tone === "idle" ? "var(--muted)" : "var(--fg)"}
+                class="font-semibold"
+                fill={node.tone === "blocked" || node.tone === "idle" ? "var(--muted)" : "var(--fg)"}
                 font-family="var(--font-sans)"
               >
                 {node.label}

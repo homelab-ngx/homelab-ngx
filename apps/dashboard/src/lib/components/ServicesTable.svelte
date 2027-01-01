@@ -217,7 +217,7 @@
                 <div class="min-w-0">
                   <div class="truncate">{label}</div>
                   {#if u.usage?.cpu_percent !== undefined || u.usage?.memory_bytes !== undefined}
-                    <div class="flex gap-x-3 text-xs tabular-nums sm:hidden">
+                    <div class="flex flex-wrap gap-x-3 text-xs whitespace-nowrap tabular-nums sm:hidden">
                       {#if u.usage?.cpu_percent !== undefined}<span><span class="text-muted">CPU</span> {cpu(u.usage.cpu_percent)}</span>{/if}
                       {#if u.usage?.memory_bytes !== undefined}<span><span class="text-muted">Memory</span> {bytes(u.usage.memory_bytes)}</span>{/if}
                     </div>

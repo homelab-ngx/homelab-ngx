@@ -392,7 +392,7 @@
 
     <dl
       aria-label="Runtime metrics"
-      class="grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-surface tabular-nums sm:grid-cols-4"
+      class="card-figures grid grid-cols-2 overflow-hidden rounded-lg border border-line bg-surface tabular-nums sm:grid-cols-4"
     >
       <div class="px-4 py-3">
         <dt class="label">CPU</dt>
