@@ -45,7 +45,7 @@
   }}
 >
   <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-    <SettingsRow label="Priority" description="How hard a run competes with the stacks for CPU and disk.">
+    <SettingsRow label="Priority">
       {#snippet control()}
         <div class="flex flex-wrap gap-2" role="radiogroup" aria-label="Priority">
           {#each PRIORITIES as p (p.value)}
@@ -61,7 +61,7 @@
         </div>
       {/snippet}
     </SettingsRow>
-    <SettingsRow label="Time Limit" for="{id}-limit" description="A run still going after this is stopped.">
+    <SettingsRow label="Time Limit" for="{id}-limit" description="Longer runs are stopped.">
       {#snippet control()}
         <select id="{id}-limit" class="input w-56 max-w-full" bind:value={hours}>
           {#each limits as h (h)}<option value={h}>{timeLimitLabel(h)}</option>{/each}
@@ -70,7 +70,6 @@
     </SettingsRow>
     <SettingsRow
       label="Warn about directories not backed up"
-      description="Recommended stack directories that no backup includes."
     >
       {#snippet control()}
         <Switch checked={warn} label="Warn about directories not backed up" onChange={(on) => (warn = on)} />

@@ -77,7 +77,6 @@
 
     <section id="runtime" aria-labelledby="runtime-h" class="mt-8 border-t border-line pt-6 scroll-mt-6">
       <h2 id="runtime-h" class="text-base md:text-lg font-semibold tracking-tight">Runtime &amp; Updates</h2>
-      <p class="mt-1 text-xs text-muted">Startup behavior, automatic updates, and NixOS package channel.</p>
 
       {#if error}
         <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{error}</p>

@@ -324,7 +324,6 @@
           <h3 class="font-semibold">
             <Help label="Advertised Subnets">IPv4 subnets offered to the tailnet. Each needs approval in the tailnet admin console.</Help>
           </h3>
-          <p class="mt-0.5 text-xs text-muted">Share local networks with tailnet devices.</p>
         </div>
         {#if !readOnly}
           <div class="flex flex-wrap items-center gap-2">
