@@ -146,6 +146,16 @@ describe("PoolBox stats and PhysicalDisksBox disk details", () => {
     expect(screen.getByText("4.9 GB")).toBeTruthy();
   });
 
+  it("keeps disk faults visible during removal with details closed", () => {
+    const pool = tieredPool({
+      operation: { kind: "remove", disk: "/dev/sda", phase: "moving", started_at: "", left_bytes: GB, total_bytes: TB },
+    });
+    pool.disks[0]!.health = { passed: true, bad_sectors: 8, checked_at: "", power_on_hours: 200, temperature_c: 34 };
+    render(Harness, { props: { client: new QueryClient(), pool, view: "disks" } });
+    expect(screen.getByText("8 bad sectors")).toBeTruthy();
+    expect(screen.getByRole("progressbar")).toBeTruthy();
+  });
+
   it("shows per-disk labels, usage, spare disks, and Remove Disk in PhysicalDisksBox", async () => {
     const onRemoveDisk = vi.fn();
     render(Harness, {
@@ -158,10 +168,11 @@ describe("PoolBox stats and PhysicalDisksBox disk details", () => {
       },
     });
 
-    expect(screen.getByText("hdd.hdd1")).toBeTruthy();
-    expect(screen.getByText("ssd.ssd1")).toBeTruthy();
     expect(screen.getByText(/920 GB/)).toBeTruthy();
     expect(screen.getByText("· 92%")).toBeTruthy();
+    for (const details of screen.getAllByRole("button", { name: /^Details for/ })) await fireEvent.click(details);
+    expect(screen.getByText("hdd.hdd1")).toBeTruthy();
+    expect(screen.getByText("ssd.ssd1")).toBeTruthy();
     expect(screen.getByText("SN-SPARE")).toBeTruthy();
     expect(screen.getAllByText("Spare").length).toBeGreaterThan(0);
 

@@ -38,7 +38,8 @@ describe("SystemDisk", () => {
     expect(screen.getByText("Nix Store")).toBeTruthy();
     expect(screen.getByText("Cache Files")).toBeTruthy();
     expect(screen.getByText("Other")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Pre-built Stack Base Images" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Help for Pre-built Stack Base Images" })).toBeTruthy();
+    expect(screen.getByText("Ready")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Prepared" })).toBeNull();
   });
 });

@@ -48,8 +48,7 @@ describe("AppDataBox", () => {
     });
 
     expect(screen.getByText("No snapshot support")).toBeTruthy();
-    expect(screen.queryByText("system disk")).toBeNull();
-    expect(screen.getByText("App data is on the system disk. Backups cannot snapshot it.")).toBeTruthy();
+    expect(screen.getByText("System Disk")).toBeTruthy();
   });
 
   it("keeps bad state pills when the array is unmounted or read-only", () => {

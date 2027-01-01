@@ -20,7 +20,7 @@ const pages = [
 // jsdom cannot verify top-layer positioning or table layout. Exercise a
 // clipped card and a table header in the built app, including direct handoff.
 async function checkHelp(page) {
-  const copies = page.getByRole("button", { name: "Default Copies" }).first();
+  const copies = page.getByRole("button", { name: "Copies", exact: true }).first();
   const profile = page.getByRole("button", { name: "Profile", exact: true }).first();
   const tooltip = page.getByRole("tooltip");
   const layout = () => Promise.all([copies.boundingBox(), profile.boundingBox()]);

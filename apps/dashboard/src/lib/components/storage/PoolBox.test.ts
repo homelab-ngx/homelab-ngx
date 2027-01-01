@@ -81,6 +81,8 @@ describe("PoolBox", () => {
       },
     });
 
+    await fireEvent.click(screen.getByRole("button", { name: "Copies" }));
+    expect(screen.getByRole("tooltip", { hidden: true }).textContent).toContain("each data block");
     expect(screen.getByText("Cache")).toBeTruthy();
     expect(screen.getByText("2 disks (1 SSD, 1 HDD)")).toBeTruthy();
     expect(screen.getByTitle("media · 500 GB")).toBeTruthy();

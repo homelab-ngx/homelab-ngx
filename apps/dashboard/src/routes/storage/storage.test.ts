@@ -1,5 +1,5 @@
 import { QueryClient } from "@tanstack/svelte-query";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/svelte";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { goto } from "$app/navigation";
 import { api, type Schema } from "#lib/api/client.ts";
@@ -260,13 +260,20 @@ describe("Storage page", () => {
     expect(screen.getByText("System Disk")).toBeTruthy();
     expect(screen.queryByText("SN-HDD-1")).toBeNull();
 
+    expect(screen.queryByText(/Not calculated/)).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Size" }));
+    expect(screen.getByRole("tooltip", { hidden: true }).textContent).toContain("Tank: Not calculated");
+
     // Disks & Drives tab
     await fireEvent.click(screen.getByRole("tab", { name: /Disks & Drives/ }));
     expect(await screen.findByText("Physical Disks")).toBeTruthy();
-    expect(screen.getByText("SN-NVME-1")).toBeTruthy();
-    expect(screen.getByText("SN-HDD-1")).toBeTruthy();
-    expect(screen.getByText("SN-SSD-1")).toBeTruthy();
-    expect(screen.getByText("SN-SPARE-1")).toBeTruthy();
+    // A disk's rarer facts open under its row.
+    expect(screen.queryByText("SN-HDD-1")).toBeNull();
+    for (const [name, serial] of [["nvme0n1", "SN-NVME-1"], ["sda", "SN-HDD-1"], ["sdb", "SN-SSD-1"], ["sdd", "SN-SPARE-1"]] as const) {
+      await fireEvent.click(screen.getByRole("button", { name: `Details for ${name}` }));
+      expect(screen.getByText(serial)).toBeTruthy();
+    }
+    expect(screen.getByText("4,300")).toBeTruthy();
     expect(screen.getAllByText("Fast disk").length).toBeGreaterThan(0);
     expect(screen.getAllByText("Storage disk").length).toBeGreaterThan(0);
     expect(screen.getByText("OldPool")).toBeTruthy();
@@ -283,6 +290,24 @@ describe("Storage page", () => {
     expect(screen.getByLabelText("Error Warnings")).toBeTruthy();
     expect(screen.getByText("/cache/appdata")).toBeTruthy();
     expect(getSpy).toHaveBeenCalledWith("/storage-settings");
+  });
+
+  it("mounts an unassigned partition from its dialog", async () => {
+    nav.url.href = "http://localhost/storage?tab=disks";
+    mockApi(populatedStorage());
+    const post = vi.spyOn(api, "POST").mockImplementation((() => ok({})) as never);
+
+    render(Harness, { props: { client: new QueryClient() } });
+    await fireEvent.click(await screen.findByRole("button", { name: "Mount Scratch" }));
+    await fireEvent.input(await screen.findByLabelText("Mount Point"), { target: { value: "holiday" } });
+    await fireEvent.click(screen.getByLabelText("Read-only"));
+    await fireEvent.click(screen.getByRole("button", { name: "Mount Partition" }));
+
+    expect(post).toHaveBeenCalledWith("/storage/partitions/{uuid}/mount", {
+      params: { path: { uuid: "p-unmounted" } },
+      body: { name: "holiday", read_only: true },
+    });
+    await waitFor(() => expect(screen.queryByLabelText("Mount Point")).toBeNull());
   });
 
   it("supports ?tab=settings query parameter and keyboard navigation between tabs", async () => {

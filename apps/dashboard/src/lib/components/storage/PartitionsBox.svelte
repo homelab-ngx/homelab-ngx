@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Schema, Stack } from "#lib/api/client.ts";
-  import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
+  import SettingsSection from "#lib/components/settings/SettingsSection.svelte";
   import { bytes } from "#lib/format.ts";
   import { browseHref, usedBy } from "#lib/storage.ts";
   import StackChips from "./StackChips.svelte";
@@ -20,31 +20,31 @@
   let { partitions, stacks, busy, onAutoMount, onUnmount }: Props = $props();
 </script>
 
-<section class="overflow-hidden rounded-lg border border-line bg-surface" aria-labelledby="partitions-h">
-  <h2 id="partitions-h" class="border-b border-line bg-sunken px-3 py-2 font-semibold">
-    <Help label="Mounted Partitions">
-      A partition with another file system, for copying files in a terminal. A stack's directories cannot be on it. Its data is on one disk.
-    </Help>
-  </h2>
-  <div class="overflow-x-auto">
+<SettingsSection
+  title="Mounted Partitions"
+  help="A partition with another file system, for copying files in a terminal. A stack's directories cannot be on it. Its data is on one disk."
+  bodyClass="mt-3"
+>
+  <div class="relative overflow-x-auto rounded-lg border border-line bg-surface">
     <table class="w-full border-collapse text-left tabular-nums">
       <thead>
-        <tr class="border-b border-line">
-          <th scope="col" class="label px-3 py-2">Partition</th>
-          <th scope="col" class="label px-3 py-2 max-md:hidden">Device</th>
-          <th scope="col" class="label px-3 py-2 whitespace-nowrap max-md:hidden">File System</th>
-          <th scope="col" class="label px-3 py-2 text-right">Used</th>
-          <th scope="col" class="label px-3 py-2 whitespace-nowrap max-sm:hidden">Used By</th>
-          <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
+        <tr>
+          <th scope="col" class="label px-4 py-2">Partition</th>
+          <th scope="col" class="label px-4 py-2 max-md:hidden">Device</th>
+          <th scope="col" class="label px-4 py-2 whitespace-nowrap max-md:hidden">File System</th>
+          <th scope="col" class="label px-4 py-2 text-right">Used</th>
+          <th scope="col" class="label px-4 py-2 whitespace-nowrap max-sm:hidden">Used By</th>
+          <th scope="col" class="px-4 py-2"><span class="sr-only">Actions</span></th>
         </tr>
       </thead>
       <tbody>
         {#each partitions as part (part.uuid)}
           {@const users = usedBy(part.mountdir, stacks)}
-          <tr class="border-b border-line last:border-0">
-            <td class="px-3 py-2">
+          <tr class="border-t border-line">
+            <td class="px-4 py-2">
               <span class="flex flex-wrap items-center gap-x-3 gap-y-1">
                 <a class="link [overflow-wrap:anywhere]" href={browseHref(part.mountdir)} title={part.mountdir}>{part.mount_name}</a>
+                <span class="text-xs text-muted md:hidden">{part.path.replace("/dev/", "")} ({part.fstype})</span>
                 <Pill tone="warn">No parity</Pill>
                 {#if part.read_only}<Pill tone="idle">Read-only</Pill>{/if}
               </span>
@@ -52,24 +52,25 @@
                 <span class="mt-1 flex flex-wrap gap-1 sm:hidden"><StackChips names={users} {stacks} /></span>
               {/if}
             </td>
-            <td class="px-3 py-2 text-muted max-md:hidden">{part.path.replace("/dev/", "")}</td>
-            <td class="px-3 py-2 text-muted max-md:hidden">{part.fstype}</td>
-            <td class="px-3 py-2 text-right whitespace-nowrap">
+            <td class="px-4 py-2 text-muted max-md:hidden">{part.path.replace("/dev/", "")}</td>
+            <td class="px-4 py-2 text-muted max-md:hidden">{part.fstype}</td>
+            <td class="px-4 py-2 text-right whitespace-nowrap">
               {#if part.usage}
                 {bytes(part.usage.total - part.usage.free)} <span class="text-muted">of {bytes(part.usage.total)}</span>
               {:else}
                 {bytes(part.size)}
               {/if}
             </td>
-            <td class="px-3 py-2 max-sm:hidden">
+            <td class="px-4 py-2 max-sm:hidden">
               {#if users.length > 0}
                 <span class="flex flex-wrap gap-1"><StackChips names={users} {stacks} /></span>
               {:else}
-                <span class="text-muted">–</span>
+                <span class="text-muted">No path mappings</span>
               {/if}
             </td>
-            <td class="px-3 py-2 text-right">
+            <td class="px-4 py-2 text-right">
               <RowMenu
+                quiet
                 name={part.mount_name}
                 items={[
                   { label: part.auto_mount ? "Stop Mounting at Startup" : "Mount at Startup", disabled: busy, onSelect: () => onAutoMount(part, !part.auto_mount) },
@@ -88,4 +89,4 @@
       </tbody>
     </table>
   </div>
-</section>
+</SettingsSection>

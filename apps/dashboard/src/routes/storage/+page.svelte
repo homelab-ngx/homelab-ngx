@@ -14,6 +14,7 @@
   import DeletePoolDialog from "#lib/components/storage/DeletePoolDialog.svelte";
   import DeleteSubvolumeDialog from "#lib/components/storage/DeleteSubvolumeDialog.svelte";
   import ImportDialog from "#lib/components/storage/ImportDialog.svelte";
+  import MountPartitionDialog from "#lib/components/storage/MountPartitionDialog.svelte";
   import PartitionsBox from "#lib/components/storage/PartitionsBox.svelte";
   import PhysicalDisksBox from "#lib/components/storage/PhysicalDisksBox.svelte";
   import PoolBox from "#lib/components/storage/PoolBox.svelte";
@@ -100,22 +101,6 @@
   const groups = $derived(folderGroups(orderedPools, subvolumes));
   const appDataSuggested = $derived(storage.data ? suggestedAppDataPool(pools, storage.data.app_data.suggested_pool_uuid) : null);
 
-  /** The header's summary: the disk count, then their health when it is known. */
-  const status = $derived.by(() => {
-    if (storage.isPending) return "Reading disks…";
-    const n = allDisks.length;
-    const count = `${n} disk${n === 1 ? "" : "s"}`;
-    const health =
-      disks.failing > 0
-        ? `${disks.failing} failing`
-        : disks.worn > 0
-          ? `${disks.worn} with bad sectors`
-          : disks.allChecked
-            ? "all healthy"
-            : "";
-    return health ? `${count} · ${health}` : count;
-  });
-
   let error = $state("");
   let confirm = $state<{ title: string; body: string; label: string; run: () => Promise<unknown> } | null>(null);
   let newSubvolume = $state<Pool | null>(null);
@@ -127,6 +112,7 @@
     | { kind: "import"; found: Found }
     | { kind: "add"; pool: Pool }
     | { kind: "remove"; pool: Pool; disk: Disk }
+    | { kind: "mountPartition"; partition: Partition }
     | { kind: "delete"; pool: Pool }
     | { kind: "deleteSubvolume"; path: string }
     | { kind: "profile"; pool: Pool; subvolume: Subvolume }
@@ -165,13 +151,15 @@
   };
   const mountPartition = (p: Partition, as: string, readOnly: boolean) => {
     mounting = p.uuid;
-    op.mutate(() =>
-      call(
-        api.POST("/storage/partitions/{uuid}/mount", {
-          params: { path: { uuid: p.uuid } },
-          body: { name: as || undefined, read_only: readOnly || undefined },
-        }),
-      ),
+    op.mutate(
+      () =>
+        call(
+          api.POST("/storage/partitions/{uuid}/mount", {
+            params: { path: { uuid: p.uuid } },
+            body: { name: as || undefined, read_only: readOnly || undefined },
+          }),
+        ),
+      { onSuccess: () => { if (dialog?.kind === "mountPartition") dialog = null; } },
     );
   };
   const partitionAutoMount = (p: Partition, on: boolean) =>
@@ -200,7 +188,6 @@
     op.mutate(() => call(api.POST("/storage/subvolume", { body: { path } })));
   }
 
-  const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", running: "text-muted", idle: "text-muted" } as const;
 </script>
 
 <svelte:head><title>Storage · Homelab-ngx</title></svelte:head>
@@ -208,11 +195,24 @@
 <div class="flex flex-wrap items-start justify-between gap-3">
   <div>
     <h1 class="text-2xl md:text-3xl font-semibold tracking-tight">Storage</h1>
-    <p class="mt-0.5 {toneText[disks.tone]}">{status}</p>
+    <div class="mt-0.5 flex flex-wrap items-center gap-x-3 text-muted">
+      {#if storage.isPending}
+        <span>Reading disks…</span>
+      {:else}
+        <span>{allDisks.length} disk{allDisks.length === 1 ? "" : "s"}</span>
+        {#if disks.failing > 0}
+          <Pill tone="bad"><span class="text-fg">{disks.failing} failing</span></Pill>
+        {:else if disks.worn > 0}
+          <Pill tone="warn"><span class="text-fg">{disks.worn} with bad sectors</span></Pill>
+        {:else if disks.allChecked}
+          <Pill tone="ok">All healthy</Pill>
+        {/if}
+      {/if}
+    </div>
   </div>
   {#if spare.length > 0 && (pools.length > 0 || activeTab !== "arrays")}
     <span class="flex flex-wrap items-center gap-3 pt-1">
-      <button type="button" class="btn btn-primary" onclick={() => (dialog = { kind: "create" })}>Create Cache or Pool</button>
+      <button type="button" class="btn" onclick={() => (dialog = { kind: "create" })}>Create Cache or Pool</button>
     </span>
   {/if}
 </div>
@@ -287,7 +287,7 @@
 {/if}
 
 {#if activeTab === "arrays"}
-  <div id="panel-arrays" role="tabpanel" aria-labelledby="tab-arrays" class="mt-5 grid gap-5">
+  <div id="panel-arrays" role="tabpanel" aria-labelledby="tab-arrays" class="mt-6 grid gap-8">
     {#if storage.data && pools.length === 0}
       <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
         <p class="text-muted">
@@ -299,28 +299,31 @@
       </div>
     {/if}
 
-    {#if found.length > 0}
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <Pill tone="info">{found.length} unimported {found.length === 1 ? "array" : "arrays"}</Pill>
-          <span class="text-muted">The host detected bcachefs on the attached disks.</span>
-        </div>
-        <button type="button" class="btn btn-sm" onclick={() => selectTab("disks")}>Review Disks</button>
-      </div>
-    {/if}
-
-    {#if storage.data && !storage.data.app_data.path}
-      <div class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-line bg-surface px-4 py-3">
-        <div class="flex flex-wrap items-center gap-2.5">
-          <Pill tone="warn">No snapshot support</Pill>
-          <span class="text-muted">App data is on the system disk. Backups cannot snapshot it.</span>
-        </div>
-        {#if appDataSuggested}
-          <button type="button" class="btn btn-sm" onclick={() => (dialog = { kind: "appdata" })}>Set Up App Data</button>
-        {:else}
-          <button type="button" class="btn btn-sm" onclick={() => selectTab("settings")}>Open Storage Settings</button>
+    {#if found.length > 0 || (storage.data && !storage.data.app_data.path)}
+      <!-- What waits for the user: one box, a row for each. -->
+      <ul class="divide-y divide-line rounded-lg border border-line bg-surface">
+        {#if storage.data && !storage.data.app_data.path}
+          <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <Pill tone="warn">No snapshot support</Pill>
+              <Help label="App Data on System Disk">Backups cannot snapshot app data on the system disk.</Help>
+            </div>
+            {#if appDataSuggested}
+              <button type="button" class="btn" onclick={() => (dialog = { kind: "appdata" })}>Set Up App Data</button>
+            {:else}
+              <button type="button" class="btn" onclick={() => selectTab("settings")}>Open Storage Settings</button>
+            {/if}
+          </li>
         {/if}
-      </div>
+        {#if found.length > 0}
+          <li class="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
+            <Pill tone="info">
+              <Help label="{found.length} unimported {found.length === 1 ? 'array' : 'arrays'}">The host detected bcachefs on the attached disks.</Help>
+            </Pill>
+            <button type="button" class="btn" onclick={() => selectTab("disks")}>Review Disks</button>
+          </li>
+        {/if}
+      </ul>
     {/if}
 
     {#if orderedPools.length > 0}
@@ -361,7 +364,7 @@
     <SystemDisk />
   </div>
 {:else if activeTab === "disks"}
-  <div id="panel-disks" role="tabpanel" aria-labelledby="tab-disks" class="mt-5 grid gap-5">
+  <div id="panel-disks" role="tabpanel" aria-labelledby="tab-disks" class="mt-6 grid gap-8">
     <PhysicalDisksBox
       pools={orderedPools}
       {spare}
@@ -376,10 +379,12 @@
         {found}
         partitions={spareParts}
         busy={op.isPending}
-        {mounting}
         onImport={(f) => (dialog = { kind: "import", found: f })}
         onErase={(f) => (dialog = { kind: "create", initial: f.disks.map((d) => d.path) })}
-        onMount={mountPartition}
+        onMount={(partition) => {
+          error = "";
+          dialog = { kind: "mountPartition", partition };
+        }}
       />
     {/if}
 
@@ -441,6 +446,8 @@
   <AddDiskDialog pool={dialog.pool} {spare} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "remove"}
   <RemoveDiskDialog pool={dialog.pool} disk={dialog.disk} onClose={() => (dialog = null)} />
+{:else if dialog?.kind === "mountPartition"}
+  <MountPartitionDialog partition={dialog.partition} busy={op.isPending} {error} onMount={mountPartition} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "delete"}
   <DeletePoolDialog pool={dialog.pool} users={usedBy(dialog.pool.mountdir || dialog.pool.mount_path, stacks.data ?? []).map(title)} onClose={() => (dialog = null)} />
 {:else if dialog?.kind === "deleteSubvolume"}

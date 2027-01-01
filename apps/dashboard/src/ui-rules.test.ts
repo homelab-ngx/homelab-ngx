@@ -65,7 +65,6 @@ const HEADER_BTN_SM_ALLOW: Record<string, number> = {
   "lib/components/NotificationsDialog.svelte": 1,
   "lib/components/StackEgress.svelte": 1,
   "lib/components/StackLinks.svelte": 1,
-  "lib/components/storage/SubvolumesBox.svelte": 1,
   "routes/+page.svelte": 1,
   "routes/stacks/[name]/access/+page.svelte": 1,
 };

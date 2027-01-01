@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Schema } from "#lib/api/client.ts";
+  import Help from "#lib/components/Help.svelte";
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu from "#lib/components/RowMenu.svelte";
   import { bytes } from "#lib/format.ts";
@@ -20,27 +21,34 @@
   const stateWord = { encrypted: "Encrypted", member_missing: "Member missing" } as const;
 </script>
 
-<!-- The bcachefs arrays no Cache or Pool records: a part of the Unassigned card. -->
-<div class="overflow-x-auto">
+<div class="relative overflow-x-auto rounded-lg border border-line bg-surface">
   <table class="w-full border-collapse text-left tabular-nums">
     <thead>
-      <tr class="border-b border-line">
-        <th scope="col" class="label px-3 py-2">Array</th>
-        <th scope="col" class="label px-3 py-2">State</th>
-        <th scope="col" class="label px-3 py-2 max-sm:hidden">Disks</th>
-        <th scope="col" class="label px-3 py-2 text-right max-md:hidden">Copies</th>
-        <th scope="col" class="label px-3 py-2 max-md:hidden">Compression</th>
-        <th scope="col" class="label px-3 py-2 text-right">Size</th>
-        <th scope="col" class="px-3 py-2"><span class="sr-only">Actions</span></th>
+      <tr>
+        <th scope="col" class="label px-4 py-2">Array</th>
+        <th scope="col" class="label px-4 py-2">State</th>
+        <th scope="col" class="label px-4 py-2 max-sm:hidden">Disks</th>
+        <th scope="col" class="label px-4 py-2 text-right max-md:hidden">Copies</th>
+        <th scope="col" class="label px-4 py-2 max-md:hidden">Compression</th>
+        <th scope="col" class="label px-4 py-2 text-right max-sm:hidden">Size</th>
+        <th scope="col" class="px-4 py-2"><span class="sr-only">Actions</span></th>
       </tr>
     </thead>
     <tbody>
       {#each found as f (f.uuid)}
         {@const refusal = importRefusal(f)}
         {@const name = f.fs_label || f.uuid.slice(0, 8)}
-        <tr class="border-b border-line last:border-0">
-          <td class="px-3 py-2 [overflow-wrap:anywhere]" title={f.uuid}>{name}</td>
-          <td class="px-3 py-2 whitespace-nowrap">
+        <tr class="border-t border-line">
+          <td class="px-4 py-2 [overflow-wrap:anywhere]" title={f.uuid}>
+            <Help label={name}>
+              <span class="block">{f.uuid}</span>
+              <span class="block">Disks: {f.disks.map((d) => d.name).join(", ")}</span>
+              <span class="block">Copies: {f.data_replicas}</span>
+              <span class="block">Compression: {f.compression || "Disabled"}</span>
+            </Help>
+            <span class="block text-xs text-muted sm:hidden">{bytes(f.size)}</span>
+          </td>
+          <td class="px-4 py-2 whitespace-nowrap">
             {#if refusal}
               <span title={refusal === "member_missing" ? `Missing: ${f.missing.join(", ")}` : undefined}>
                 <Pill tone="warn">{stateWord[refusal]}</Pill>
@@ -51,14 +59,15 @@
               <Pill tone="idle">Not imported</Pill>
             {/if}
           </td>
-          <td class="px-3 py-2 max-sm:hidden">{f.disks.map((d) => d.name).join(", ")}</td>
-          <td class="px-3 py-2 text-right max-md:hidden">{f.data_replicas}</td>
-          <td class="px-3 py-2 max-md:hidden {f.compression ? '' : 'text-muted'}">{f.compression || "Disabled"}</td>
-          <td class="px-3 py-2 text-right whitespace-nowrap">{bytes(f.size)}</td>
-          <td class="px-3 py-2">
+          <td class="px-4 py-2 max-sm:hidden">{f.disks.map((d) => d.name).join(", ")}</td>
+          <td class="px-4 py-2 text-right max-md:hidden">{f.data_replicas}</td>
+          <td class="px-4 py-2 max-md:hidden {f.compression ? '' : 'text-muted'}">{f.compression || "Disabled"}</td>
+          <td class="px-4 py-2 text-right whitespace-nowrap max-sm:hidden">{bytes(f.size)}</td>
+          <td class="px-4 py-2">
             <span class="flex items-center justify-end gap-2">
               <button type="button" class="btn btn-sm" disabled={busy} onclick={() => onImport(f)}>Import</button>
               <RowMenu
+                quiet
                 {name}
                 items={[
                   {

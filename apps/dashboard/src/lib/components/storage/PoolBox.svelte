@@ -6,7 +6,6 @@
   import Pill from "#lib/components/Pill.svelte";
   import RowMenu, { type MenuItem } from "#lib/components/RowMenu.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
-  import Tooltip from "#lib/components/Tooltip.svelte";
   import { bytes } from "#lib/format.ts";
   import { capacity, diskCounts, flaggedDisks, fullness, metadataReconcileBlocked, poolBlocked, poolDiskState, roleNoun, segmentColor, segments } from "#lib/storage.ts";
   import RemovalStatus from "./RemovalStatus.svelte";
@@ -44,6 +43,7 @@
   const cachedBytes = $derived(p.usage?.cached_bytes ?? 0);
   const reconcileData = $derived(p.usage?.reconcile_data_bytes ?? 0);
   const reconcileMeta = $derived(p.usage?.reconcile_metadata_bytes ?? 0);
+  const hasUsageDetails = $derived(cachedBytes > 0 || reconcileData > 0 || reconcileMeta > 0);
   const counts = $derived(diskCounts(p));
   const metaBlocked = $derived(metadataReconcileBlocked(p));
   const missingSSDs = $derived(p.metadata_replicas - counts.ssd);
@@ -63,51 +63,32 @@
   const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", running: "text-muted", idle: "text-muted" } as const;
 </script>
 
-<section class="flex flex-col overflow-hidden rounded-lg border border-line bg-surface" aria-label={p.label}>
-  <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1 border-b border-line bg-sunken px-3 py-2">
-    <h3 class="min-w-0 font-semibold [overflow-wrap:anywhere]">{p.label}</h3>
-    <span class="label rounded-sm border border-line px-1.5 py-px">{noun}</span>
-    <!-- A mounted array's state is the mark before its path; any other state keeps its mark and word. -->
-    {#if mounted && !p.read_only}
-      <span class="inline-flex items-center gap-1.5 text-muted" title="Mounted">
-        <StatusMark tone="ok" /><span class="sr-only">Mounted at</span>{p.mountdir || p.mount_path}
-      </span>
-    {:else}
-      <span class="text-muted">{p.mountdir || p.mount_path}</span>
-      <Pill tone={p.read_only ? "bad" : "idle"}>{p.read_only ? "Read-only" : "Unmounted"}</Pill>
-    {/if}
-    {#if appDataPath}
-      <Tooltip class="inline-flex rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
-        <span class="label rounded-sm border border-line px-1.5 py-px">App Data</span>
-        {#snippet content()}New stacks keep their state in {appDataPath}.{/snippet}
-      </Tooltip>
-    {/if}
-    <span class="ml-auto flex flex-wrap items-center gap-2">
-      <span class="inline-flex items-baseline gap-1.5 tabular-nums">
-        <Help label="Default Copies" class="text-muted">
-          {#if p.data_replicas > 1}
-            The array stores copies on separate disks. Subvolumes inherit this setting unless you change their copy count.
-          {:else if p.data_replicas === 1}
-            By default, the array has no disk redundancy. If a disk fails, restore its data from a backup.
-          {:else}
-            The host could not determine the default number of data copies for this array.
-          {/if}
-        </Help>
-        <span class="font-medium">{p.data_replicas > 0 ? p.data_replicas : "Unknown"}</span>
-      </span>
-      <RowMenu name={p.label} items={menuItems} />
-    </span>
+<section class="flex flex-col gap-3 rounded-lg border border-line bg-surface px-4 py-3" aria-label={p.label}>
+  <div class="flex items-center justify-between gap-3">
+    <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
+      <h3 class="min-w-0 font-semibold [overflow-wrap:anywhere]">{p.label}</h3>
+      <span class="text-muted">{noun}</span>
+      <!-- A mounted array's state is the mark before its path; any other state keeps its mark and word. -->
+      {#if mounted && !p.read_only}
+        <span class="inline-flex items-center gap-1.5 text-muted [overflow-wrap:anywhere]" title="Mounted">
+          <StatusMark tone="ok" /><span class="sr-only">Mounted at</span>{p.mountdir || p.mount_path}
+        </span>
+      {:else}
+        <span class="text-muted [overflow-wrap:anywhere]">{p.mountdir || p.mount_path}</span>
+        <Pill tone={p.read_only ? "bad" : "idle"}>{p.read_only ? "Read-only" : "Unmounted"}</Pill>
+      {/if}
+    </div>
+    <RowMenu vertical quiet name={p.label} items={menuItems} />
   </div>
 
-  <div class="flex-1 px-3 py-3">
-    {#if !mounted}
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <span class="text-muted">Array is unmounted.</span>
-        <button type="button" class="btn btn-primary" disabled={busy} onclick={onMount}>
-          {#if mounting && busy}<LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Mounting…{:else}Mount {noun}{/if}
-        </button>
-      </div>
-    {:else if cap}
+  {#if !mounted}
+    <div>
+      <button type="button" class="btn btn-primary" disabled={busy} onclick={onMount}>
+        {#if mounting && busy}<LoaderCircle class="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />Mounting…{:else}Mount {noun}{/if}
+      </button>
+    </div>
+  {:else if cap}
+    <div>
       <div class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 tabular-nums">
         <span><span class="font-semibold">{bytes(cap.used)}</span> <span class="text-muted">used of {bytes(cap.total)}</span></span>
         <span class="whitespace-nowrap {toneText[fullness(cap.percent)]}">{bytes(cap.free)} free</span>
@@ -126,47 +107,49 @@
           <span class="h-full bg-accent" style:width="{cap.percent}%" title="{bytes(cap.used)} used"></span>
         {/if}
       </div>
-    {:else}
-      <p class="text-muted">Array capacity is unavailable.</p>
-    {/if}
+    </div>
+  {:else}
+    <p class="text-muted">Array capacity is unavailable.</p>
+  {/if}
 
-    {#if p.operation}
-      <div class="mt-3 border-t border-line pt-3">
-        <RemovalStatus operation={p.operation} {busy} onEnd={onEndRemoval} />
-      </div>
-    {/if}
+  {#if p.operation}
+    <RemovalStatus operation={p.operation} {busy} onEnd={onEndRemoval} />
+    {#if blocked}<p class="text-muted">{blocked}</p>{/if}
+  {/if}
 
-    {#if flagged.length > 0}
-      <ul class="mt-3 grid gap-1.5 border-t border-line pt-3 tabular-nums" aria-label="Degraded disks">
-        {#each flagged as d (d.path)}
-          {@const st = poolDiskState(d)}
-          {@const h = d.health}
-          {@const badCount = h && h.bad_sectors > 0 ? h.bad_sectors : 0}
-          <li class="flex flex-wrap items-center gap-x-2 gap-y-1">
-            <Pill tone={st.tone}>
-              {#if st.word === "Bad sectors" && badCount > 0}
-                {badCount} bad sector{badCount === 1 ? "" : "s"}
-              {:else}
-                {st.word}
-              {/if}
-            </Pill>
-            <span>{d.name}</span>
-            {#if d.friendly_name || d.model}
-              <span class="text-muted">{d.friendly_name || d.model}</span>
+  {#if flagged.length > 0}
+    <ul class="grid gap-1.5 tabular-nums" aria-label="Degraded disks">
+      {#each flagged as d (d.path)}
+        {@const st = poolDiskState(d)}
+        {@const h = d.health}
+        {@const badCount = h && h.bad_sectors > 0 ? h.bad_sectors : 0}
+        <li class="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <Pill tone={st.tone}>
+            {#if st.word === "Bad sectors" && badCount > 0}
+              {badCount} bad sector{badCount === 1 ? "" : "s"}
+            {:else}
+              {st.word}
             {/if}
-            {#if badCount > 0 && st.word !== "Bad sectors"}
-              <span class="text-xs text-warn">{badCount} bad sector{badCount === 1 ? "" : "s"}</span>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    {/if}
+          </Pill>
+          <span>{d.name}</span>
+          {#if d.friendly_name || d.model}
+            <span class="text-muted">{d.friendly_name || d.model}</span>
+          {/if}
+          {#if badCount > 0 && st.word !== "Bad sectors"}
+            <span class="text-xs text-warn">{badCount} bad sector{badCount === 1 ? "" : "s"}</span>
+          {/if}
+        </li>
+      {/each}
+    </ul>
+  {/if}
 
-    {#if mounted && (cachedBytes > 0 || reconcileData > 0 || reconcileMeta > 0)}
-      <div class="mt-3 flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        {#if metaBlocked}
-          <p class="text-warn">Add {missingSSDs} {missingSSDs === 1 ? "SSD" : "SSDs"} for the remaining metadata {missingSSDs === 1 ? "copy" : "copies"}.</p>
-        {/if}
+  {#if mounted && (metaBlocked || hasUsageDetails)}
+    <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
+      {#if metaBlocked}
+        <p class="text-warn">Add {missingSSDs} {missingSSDs === 1 ? "SSD" : "SSDs"} for the remaining metadata {missingSSDs === 1 ? "copy" : "copies"}.</p>
+      {/if}
+
+      {#if hasUsageDetails}
         <Disclosure label="Usage Details" class="min-w-0 open:w-full">
           <dl class="grid gap-1.5 tabular-nums">
             {#if cachedBytes > 0}
@@ -201,12 +184,13 @@
             {/if}
           </dl>
         </Disclosure>
-      </div>
-    {/if}
-  </div>
+      {/if}
+    </div>
+  {/if}
 
-  <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 border-t border-line px-3 py-2 text-muted tabular-nums">
-    <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+  <!-- The array's standing facts, at the foot so that they line up across the cards of a row. -->
+  <div class="mt-auto flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-muted tabular-nums">
+    <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
       {#if p.disks.length === 0}
         <span>No disks</span>
       {:else if counts.ssd > 0 && counts.hdd > 0}
@@ -214,11 +198,23 @@
       {:else}
         <span>{p.disks.length} {p.disks.length === 1 ? "disk" : "disks"} ({counts.ssd > 0 ? "SSD" : "HDD"})</span>
       {/if}
+      <span class="inline-flex items-baseline gap-1.5">
+        <Help label="Copies">
+          {#if p.data_replicas > 1}
+            This is the default number of copies of each data block. Even on a small pool, an extra copy on another disk protects against disk failure. Subvolumes can override this setting.
+          {:else if p.data_replicas === 1}
+            The array stores one copy of each data block by default. If a disk fails, restore its data from a backup.
+          {:else}
+            The host could not determine the default number of data copies for this array.
+          {/if}
+        </Help>
+        <span>{p.data_replicas > 0 ? p.data_replicas : "Unknown"}</span>
+      </span>
+      {#if appDataPath}<Help label="App Data">New stacks keep their state in {appDataPath}.</Help>{/if}
       {#if !p.auto_mount}<span>Manual mount</span>{/if}
-      {#if blocked}<span>{blocked}</span>{/if}
     </div>
     {#if onViewDisks}
-      <button type="button" class="link" onclick={onViewDisks}>View Disks</button>
+      <button type="button" class="link min-h-7" onclick={onViewDisks}>View Disks</button>
     {/if}
   </div>
 </section>

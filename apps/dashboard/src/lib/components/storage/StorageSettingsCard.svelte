@@ -30,7 +30,7 @@
   {anchor}
   class={className}
   {title}
-  subtitle="How the host watches its Caches and Pools. Applies at once."
+  subtitle="The host applies these settings and detects mount changes immediately."
   readOnly={false}
   {dirty}
   apply={async () => onSaved(await call(api.PUT("/storage-settings", { body: { check_every_hours: every, error_hold_hours: hold } })))}
@@ -43,7 +43,7 @@
     <SettingsRow
       label="Health Check"
       for="{id}-every"
-      description="Fill, missing disks and error counts. A mount change is seen at once."
+      description="Array capacity, missing disks and error counts"
     >
       {#snippet control()}
         <select id="{id}-every" class="input w-56 max-w-full" bind:value={every}>
@@ -54,7 +54,7 @@
     <SettingsRow
       label="Error Warnings"
       for="{id}-hold"
-      description="How long a warning about new disk errors stays open."
+      description="Warning duration for new disk errors"
     >
       {#snippet control()}
         <select id="{id}-hold" class="input w-56 max-w-full" bind:value={hold}>

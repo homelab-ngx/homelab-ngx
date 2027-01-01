@@ -24,8 +24,10 @@
     items: MenuItem[];
     /** Dots on end: a page's or a card's menu rather than a row's. */
     vertical?: boolean;
+    /** No box at rest: for a list where every row has a menu. */
+    quiet?: boolean;
   }
-  let { name, items, vertical = false }: Props = $props();
+  let { name, items, vertical = false, quiet = false }: Props = $props();
 
   const plain = $derived(items.filter((i) => !i.danger));
   const danger = $derived(items.filter((i) => i.danger));
@@ -35,7 +37,12 @@
      button, the rest live here, the destructive ones last. -->
 {#if items.length}
   <DropdownMenu.Root>
-    <DropdownMenu.Trigger class={vertical ? "btn h-9 w-9 justify-center px-0" : "btn btn-sm px-1.5"} aria-label="More actions for {name}">
+    <DropdownMenu.Trigger
+      class="{vertical ? 'btn h-9 w-9 justify-center px-0' : 'btn btn-sm px-1.5'} {quiet
+        ? 'border-transparent bg-transparent text-muted hover:border-line hover:text-fg data-[state=open]:border-line data-[state=open]:text-fg'
+        : ''}"
+      aria-label="More actions for {name}"
+    >
       {#if vertical}<EllipsisVertical class="size-4" aria-hidden="true" />{:else}<Ellipsis class="size-4" aria-hidden="true" />{/if}
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>

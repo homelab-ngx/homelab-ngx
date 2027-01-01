@@ -51,7 +51,11 @@
     {/snippet}
 
     <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-      <SettingsRow label="Location" description={isSet ? appData.path : "On the system disk"} />
+      <SettingsRow label="Location">
+        {#snippet control()}
+          <span class="max-w-64 [overflow-wrap:anywhere] sm:max-w-md">{isSet ? appData.path : "System Disk"}</span>
+        {/snippet}
+      </SettingsRow>
       {#if isSet}
         <SettingsRow label="Array">
           {#snippet control()}
@@ -70,10 +74,6 @@
       <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">Array is not mounted. Stacks in this directory are waiting.</p>
     {:else if isSet && appData.read_only}
       <p role="alert" class="mt-3 rounded-md bg-bad-soft px-3 py-2 text-bad">Array is read-only. Stacks in this directory are stopped.</p>
-    {/if}
-
-    {#if !isSet}
-      <p class="mt-3 rounded-lg border border-line bg-surface px-4 py-3">App data is on the system disk. Backups cannot snapshot it.</p>
     {/if}
 
     {#if appData.stacks_on_system > 0}
