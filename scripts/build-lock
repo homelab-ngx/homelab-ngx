@@ -1,34 +1,51 @@
 #!/usr/bin/env bash
 # build-lock: run a command under the machine's build lock, so heavy builds
-# and tests run one at a time on one machine. Two `make verify` at once need
-# more memory and cores than a small machine has; with the lock the second
-# waits for the first.
+# and tests run one at a time, in the order they arrived. Two `make verify` at
+# once need more memory and cores than a small machine has.
 #   scripts/build-lock <command...>
 #
-# The Makefile runs its heavy targets through it: gen, gen-check, verify,
-# verify-changed, daemon-test, dashboard-test, demo, demo-check, screenshots,
-# image, image-check and update-hashes. Use it by hand for another heavy command, such as
-# a bare go test.
+# Heavy, queued (the Makefile runs these through this script): gen, gen-check,
+# verify, verify-changed, daemon-test (about 4 GiB at its peak), core, image,
+# image-check and update-hashes. Use it by hand for another heavy command, such
+# as a bare go test.
 #
-# The convention, shared with other repos that use a build lock:
-# - The lock is the file /tmp/build.lock, taken with flock.
-# - A process that holds it exports BUILD_LOCK_HELD=1. A command that sees
-#   that does not take it again, so a locked command can call another without
-#   waiting on itself.
+# Light, never queued: dashboard-test, demo, demo-check, demo-serve,
+# screenshots, runner-test, nix-check, sh-check, corpus-check, dashboard-deps
+# and help. They run at once, also while a heavy command holds the lock. A
+# verify that calls them runs them inside its own turn.
+#
+# The queue is machine-wide: every repository on the machine has a copy of this
+# script, the same from `set -euo pipefail` down. Change them together.
+# - Each command takes a numbered ticket, a file in /tmp/build.lock.queue, and
+#   holds a flock on it for as long as it lives. The numbers are given out under
+#   the flock of the queue's mutex file.
+# - A command sleeps on the flock of the ticket just before its own, and looks
+#   again when it gets it. There is no polling. The kernel drops the flocks of a
+#   killed or crashed process, so its ticket never blocks the queue; whoever
+#   finds it removes it.
+# - The first in the queue takes /tmp/build.lock with flock, as a script without
+#   a queue does, so the two never run at once. Such a script is not in the
+#   queue and may get in ahead of it.
+# - A process that holds the lock exports BUILD_LOCK_HELD=1. A command that
+#   sees that does not take it again, so a locked command can call another
+#   without waiting on itself.
 # - A command that has to wait says so once on stderr, then waits. It never
 #   fails for the wait and never times out by itself.
 # - The holder writes /tmp/build.lock.holder: its pid, its command and its
 #   directory, a line each, so a waiter can name who holds the lock.
+#   BUILD_LOCK_AS gives it a better name than the command line.
+# - BUILD_LOCK_FILE names another lock than /tmp/build.lock, for tests.
 #
-# The lock is this script's alone: the command runs with the lock's descriptor
-# closed, so nothing it leaves behind can keep the lock. However this script
-# ends, killed included, the kernel lets the lock go.
+# The lock is this script's alone: the command runs with the lock's
+# descriptors closed, so nothing it leaves behind (a gopls, a build server) can keep
+# the lock. However this script ends, killed included, the kernel lets it go.
 #
 # Where there is no flock (macOS ships none) the command runs unlocked.
 set -euo pipefail
-lock=/tmp/build.lock
+lock=${BUILD_LOCK_FILE:-/tmp/build.lock}
+queue=$lock.queue
 
-[[ $# -gt 0 ]] || { echo "usage: scripts/build-lock <command...>" >&2; exit 2; }
+[[ $# -gt 0 ]] || { echo "usage: $0 <command...>" >&2; exit 2; }
 
 if [[ "${BUILD_LOCK_HELD:-}" == 1 ]] || ! command -v flock >/dev/null 2>&1; then
   exec "$@"
@@ -54,14 +71,63 @@ if [[ -n "${BUILD_LOCK_AS:-}" ]]; then
   what=${BUILD_LOCK_AS//$'\n'/ }
   unset BUILD_LOCK_AS
 fi
-exec 9>>"$lock"
-if ! flock -n 9; then
+said=""
+say_waiting() {
+  [[ -z "$said" ]] || return 0
+  said=1
   echo "build-lock: $what ($PWD) waits for $lock, held by $(holder)" >&2
-  flock 9
+}
+
+# Take a ticket: fd 7 holds its flock until this script ends. Under the mutex
+# (fd 8), and locked before it gets its number, so that a ticket is never seen
+# unlocked or after one with a higher number.
+mkdir -p "$queue"
+exec 8>>"$queue/mutex"
+flock 8
+last=0
+for f in "$queue"/[0-9]*; do
+  n=${f##*/}
+  if [[ -e "$f" ]] && ((10#$n > last)); then last=$((10#$n)); fi
+done
+printf -v mine '%012d' $((last + 1))
+rm -f "$queue/new"
+exec 7>"$queue/new"
+flock 7
+mv "$queue/new" "$queue/$mine"
+exec 8>&-
+
+# Wait for every ticket before this one, the nearest first. Getting a shared
+# flock on it means its owner is gone, finished or killed. The flock commands
+# do not get fd 7: one left behind by a killed script must not keep its ticket.
+while :; do
+  prev=""
+  for f in "$queue"/[0-9]*; do
+    [[ "${f##*/}" < "$mine" ]] || break
+    prev=$f
+  done
+  [[ -n "$prev" ]] || break
+  if { exec 8<"$prev"; } 2>/dev/null; then
+    if ! flock -s -n 8 7>&-; then
+      say_waiting
+      flock -s 8 7>&-
+    fi
+    rm -f "$prev"
+    exec 8<&-
+  elif [[ -e "$prev" ]]; then
+    echo "build-lock: cannot read $prev" >&2
+    exit 1
+  fi
+done
+
+exec 9>>"$lock"
+if ! flock -n 9 7>&-; then
+  say_waiting
+  flock 9 7>&-
 fi
 printf '%s\n' "$$" "$what" "$PWD" > "$lock.holder" 2>/dev/null || true
 
 export BUILD_LOCK_HELD=1
 status=0
-"$@" 9>&- || status=$?
+"$@" 7>&- 9>&- || status=$?
+rm -f "$queue/$mine"
 exit "$status"

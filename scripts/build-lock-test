@@ -1,0 +1,188 @@
+#!/usr/bin/env bash
+# build-lock-test: the build lock's queue, on a lock of its own in a temporary
+# directory, so it neither waits for the machine's lock nor holds it.
+#   scripts/build-lock-test [path to build-lock...]
+# Given the copies of several repositories, the commands take turns through
+# them, each from its own directory, and the copies must be the same below
+# their headers.
+set -euo pipefail
+
+bins=()
+for b in "${@:-$(dirname "$0")/build-lock}"; do
+  bins+=("$(cd "$(dirname "$b")" && pwd)/$(basename "$b")")
+done
+bin=${bins[0]}
+command -v flock >/dev/null 2>&1 || { echo "build-lock-test: no flock, skipped"; exit 0; }
+dir=$(mktemp -d)
+export BUILD_LOCK_FILE=$dir/lock
+unset BUILD_LOCK_HELD BUILD_LOCK_AS
+# Ends every job's command, so nothing waits on after the test.
+cleanup() { touch "$dir/stop"; rm -rf "$dir"; }
+trap cleanup EXIT
+
+fail() { printf 'build-lock-test: %s\n' "$*" >&2; exit 1; }
+ok() { printf 'ok: %s\n' "$*"; }
+wait_for() { # <what> <command...>
+  local what=$1 i
+  shift
+  for ((i = 0; i < 400; i++)); do
+    if "$@" 2>/dev/null; then return 0; fi
+    sleep 0.05
+  done
+  fail "timed out waiting for $what"
+}
+tickets() { local f n=0; for f in "$dir"/lock.queue/[0-9]*; do [[ ! -e $f ]] || n=$((n + 1)); done; echo "$n"; }
+queued() { [[ $(tickets) == "$1" ]]; }
+order() { tr '\n' ' ' <"$dir/order" | sed 's/ $//'; }
+ran() { grep -qx "$1" "$dir/order"; }
+gone() { ! kill -0 "$1" 2>/dev/null; }
+
+# job <name>: queue a command that notes its name when it starts, then runs
+# until release <name>. Sets pid. Each job takes the next copy of the script.
+turn=0
+job() {
+  local b=${bins[turn % ${#bins[@]}]}
+  turn=$((turn + 1))
+  # shellcheck disable=SC2016  # the inner shell expands these
+  (cd "$(dirname "$b")" && exec "$b" bash -c 'echo "$1" >>"$2/order"; while [ -d "$2" ] && [ ! -e "$2/release.$1" ] && [ ! -e "$2/stop" ]; do sleep 0.05; done' job "$1" "$dir") 2>"$dir/err.$1" &
+  pid=$!
+}
+release() { local n; for n; do touch "$dir/release.$n"; done; }
+reset() { turn=0; rm -f "$dir"/order "$dir"/release.*; : >"$dir/order"; }
+
+for b in "${bins[@]}"; do
+  cmp -s <(sed -n '/^set -euo/,$p' "$bin") <(sed -n '/^set -euo/,$p' "$b") || fail "$b differs from $bin below its header"
+done
+
+# --- first in, first out ---
+reset
+pids=()
+i=0
+for n in a b c d e; do
+  job "$n"
+  pids+=("$pid")
+  i=$((i + 1))
+  wait_for "ticket of $n" queued "$i"
+done
+wait_for "a to start" ran a
+release e d c b
+sleep 0.3
+[[ $(order) == a ]] || fail "ran beside the holder: $(order)"
+release a
+wait "${pids[@]}"
+[[ $(order) == "a b c d e" ]] || fail "order was $(order)"
+ok "four waiters run in the order they arrived ($(order))"
+grep -c 'waits for' "$dir/err.e" | grep -qx 1 || fail "e did not say once that it waits: $(cat "$dir/err.e")"
+grep -q "held by bash -c .* pid ${pids[0]})" "$dir/err.b" || fail "b did not name the holder: $(cat "$dir/err.b")"
+ok "a waiter says once that it waits, and names the holder"
+
+# --- kill -9 of the holder ---
+reset
+job a
+a=$pid
+wait_for "a to start" ran a
+job b
+b=$pid
+wait_for "ticket of b" queued 2
+disown "$a"
+kill -9 "$a"
+wait_for "b to start after a was killed" ran b
+release a b
+wait "$b"
+ok "kill -9 of the holder lets the next one run"
+
+# --- kill -9 of queued waiters: the first in line, then one in the middle ---
+reset
+declare -A p=()
+i=0
+for n in a b c d e; do
+  job "$n"
+  p[$n]=$pid
+  i=$((i + 1))
+  wait_for "ticket of $n" queued "$i"
+done
+wait_for "a to start" ran a
+disown "${p[b]}" "${p[d]}"
+kill -9 "${p[b]}" "${p[d]}"
+wait_for "b and d to die" gone "${p[d]}"
+sleep 0.3
+[[ $(order) == a ]] || fail "a killed waiter let another past the holder: $(order)"
+release a c e
+wait "${p[a]}" "${p[c]}" "${p[e]}"
+[[ $(order) == "a c e" ]] || fail "order after killed waiters was $(order)"
+ok "kill -9 of queued waiters stalls nobody ($(order))"
+
+# --- simultaneous arrivals ---
+reset
+pids=()
+for n in $(seq 30); do
+  # shellcheck disable=SC2016
+  "${bins[n % ${#bins[@]}]}" bash -c 'mkdir "$2/inside" || echo overlap >>"$2/order"; sleep 0.02; echo "$1" >>"$2/order"; rmdir "$2/inside"' job "$n" "$dir" 2>/dev/null &
+  pids+=("$!")
+done
+for pid in "${pids[@]}"; do wait "$pid" || fail "a simultaneous job failed"; done
+[[ $(sort -u "$dir/order" | grep -c '^[0-9]') == 30 ]] || fail "not all 30 ran: $(order)"
+! ran overlap || fail "two jobs held the lock at once"
+queued 0 || fail "tickets left behind: $(tickets)"
+ok "30 simultaneous arrivals run one at a time, and leave no ticket"
+
+# --- a script without a queue ---
+reset
+exec 6>>"$BUILD_LOCK_FILE"
+flock 6
+job a 6>&-
+a=$pid
+wait_for "ticket of a" queued 1
+sleep 0.3
+! ran a || fail "ran beside a plain flock on the lock file"
+exec 6>&-
+wait_for "a to start" ran a
+release a
+wait "$a"
+ok "waits for a holder that takes the lock file without a queue"
+
+# --- nesting, status ---
+# shellcheck disable=SC2016
+out=$(timeout 20 "$bin" "${bins[${#bins[@]} - 1]}" bash -c 'echo "$BUILD_LOCK_HELD"') || fail "a nested call did not finish"
+[[ $out == 1 ]] || fail "nested call: $out"
+ok "a nested call does not wait on itself"
+status=0
+"$bin" bash -c 'exit 7' || status=$?
+[[ $status == 7 ]] || fail "exit status $status, not 7"
+ok "the command's exit status comes back"
+
+# --- light work beside a held lock ---
+reset
+job a
+a=$pid
+wait_for "a to start" ran a
+timeout 20 true || fail "a command outside the lock did not run"
+repo=$(dirname "$(dirname "$bin")")
+if grep -q '^HEAVY :=' "$repo/Makefile" 2>/dev/null; then
+  # A stand-in for nix: which targets reach it while the lock is held is the
+  # Makefile's doing alone.
+  mkdir "$dir/stub"
+  printf '#!/bin/sh\necho ran\n' >"$dir/stub/nix"
+  chmod +x "$dir/stub/nix"
+  run_make() { env -u HOMELAB_DEV_SHELL -u MAKEFLAGS -u MFLAGS -u MAKELEVEL PATH="$dir/stub:$PATH" make -C "$repo" --no-print-directory "$@"; }
+  for t in dashboard-test demo demo-check screenshots demo-serve runner-test nix-check sh-check corpus-check dashboard-deps; do
+    [[ $(run_make "$t" 2>&1) == ran ]] || fail "make $t did not run at once"
+  done
+  ok "light targets run while the lock is held"
+  pids=()
+  i=1
+  for t in gen gen-check verify verify-changed daemon-test core image image-check update-hashes; do
+    run_make "$t" >"$dir/make.$t" 2>&1 &
+    pids+=("$!")
+    i=$((i + 1))
+    wait_for "make $t to queue" queued "$i"
+    ! grep -qx ran "$dir/make.$t" || fail "make $t ran beside the holder"
+  done
+  release a
+  for pid in "${pids[@]}"; do wait "$pid" || fail "a heavy target failed"; done
+  ok "heavy targets queue behind it"
+else
+  release a
+fi
+wait "$a"
+echo "build-lock-test: passed"

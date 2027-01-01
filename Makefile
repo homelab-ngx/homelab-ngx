@@ -13,10 +13,12 @@ $(GOALS): _devshell
 # Command-line variables (PKG=, RUN=, FILE=) reach the inner make via MAKEFLAGS.
 # The inner make is the dev shell's own by name: on macOS $(MAKE) is the xcrun
 # shim, which the shell's Apple SDK points at a make that does not exist.
-# The heavy goals run under the machine's build lock (scripts/build-lock), so
-# they wait for another heavy build on the same machine instead of running
-# beside it. demo-serve stays out: it runs until stopped.
-HEAVY := gen gen-check verify verify-changed daemon-test dashboard-test demo demo-check screenshots core image image-check update-hashes
+# The heavy goals run under the machine's build lock (scripts/build-lock), in the
+# order they arrived, so they do not run beside another heavy build on the same
+# machine. The light ones (dashboard-test, demo, demo-check, screenshots,
+# runner-test, nix-check, sh-check, corpus-check, dashboard-deps, demo-serve)
+# run at once. The script's header says why each is where it is.
+HEAVY := gen gen-check verify verify-changed daemon-test core image image-check update-hashes
 _devshell:
 	@$(if $(filter $(HEAVY),$(GOALS)),$(CURDIR)/scripts/build-lock )nix develop -c make --no-print-directory $(GOALS)
 
@@ -158,17 +160,19 @@ nix-check:
 # and runs shellcheck on the shell in their steps. ci-triggers-test,
 # ci-scope-test and ci-cache-test run CI's scripts with a stand-in for gh,
 # update-hashes-test runs update-hashes.sh with a stand-in for iets, and
-# release-test stops and resumes a release against a local release server. The
+# release-test stops and resumes a release against a local release server.
+# build-lock-test runs the build lock's queue on a lock of its own. The
 # Go test finds a direct call of Nix in image/; Go's test cache does not see
 # the scripts change, hence -count=1.
 sh-check:
-	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/*-test
+	shellcheck image/*.sh .github/scripts/* scripts/corpus-check scripts/image-key scripts/release-notes scripts/update-hashes.sh scripts/build-lock scripts/*-test
 	actionlint
 	scripts/ci-triggers-test
 	scripts/ci-scope-test
 	scripts/ci-cache-test
 	scripts/update-hashes-test
 	scripts/release-test
+	scripts/build-lock-test
 	cd apps/core
 	go test -count=1 -run 'TestScriptsCallOnlyIets|TestDirectCallsAreFound' ./internal/nixbuild
 
