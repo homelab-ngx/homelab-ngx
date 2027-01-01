@@ -18,12 +18,12 @@
   import JobsDialog from "#lib/components/JobsDialog.svelte";
   import NotificationsDialog from "#lib/components/NotificationsDialog.svelte";
   import StatusMark from "#lib/components/StatusMark.svelte";
+  import VersionPill from "#lib/components/VersionPill.svelte";
   import { help, toggleHelp } from "#lib/help.svelte.ts";
   import { fetchHostSettings, hostKeys } from "#lib/host.ts";
   import { badgeTotal, fetchJobs, jobKeys, type JobListResponse } from "#lib/jobs.ts";
   import { jobsPanel, liveJobs } from "#lib/live-jobs.svelte.ts";
   import { liveNotifications } from "#lib/live-notifications.svelte.ts";
-  import { uptime } from "#lib/metrics.ts";
   import { activeSettingsGroup, type NavItem } from "#lib/nav.ts";
   import { notificationsTray } from "#lib/notifications-tray.svelte.ts";
   import { attention, notificationKeys, problemCount, type Snapshot } from "#lib/notifications.ts";
@@ -178,21 +178,13 @@
 
   const pending = $derived((stacks.data ?? []).filter((s) => s.generation > 0 && s.update_state !== "up_to_date").length);
 
-  // Global version and host boot time for the sidebar footer; uptime ticks client-side so
-  // non-Overview pages never open the metrics stream.
+  // The version and boot time behind the sidebar's version pill.
   const version = createQuery(() => ({
     queryKey: keys.version,
     queryFn: () => call<Schema<"Version">>(api.GET("/version")),
     staleTime: poll.slow,
     retry: false,
   }));
-  let nowMs = $state(Date.now());
-  $effect(() => {
-    const id = setInterval(() => (nowMs = Date.now()), poll.slow);
-    return () => clearInterval(id);
-  });
-  const uiBuild = __DASHBOARD_BUILD__;
-  const uptimeText = $derived(version.data?.booted_at ? uptime(version.data.booted_at, nowMs) : "");
 </script>
 
 <svelte:window {onkeydown} />
@@ -217,10 +209,7 @@
     <span class="min-w-0 truncate font-semibold tracking-tight text-fg">{hostname}</span>
   </a>
   {#if version.data?.version}
-    <span
-      class="max-w-18 shrink-0 truncate rounded-full border border-line bg-surface px-1.5 py-0.5 text-xs leading-none text-muted tabular-nums"
-      title="Live Extension {version.data.version}"
-    >{version.data.version}</span>
+    <VersionPill version={version.data.version} bootedAt={version.data.booted_at} />
   {/if}
 {/snippet}
 
@@ -366,22 +355,6 @@
         <span class="rounded border border-line bg-surface px-1 py-0.5 text-xs leading-none text-muted">F1</span>
       </button>
     </div>
-
-    <footer class="mt-2.5 border-t border-line/70 px-2 pt-2.5 text-xs text-muted tabular-nums">
-      <div class="font-medium text-fg">homelab-ngx</div>
-      <dl class="mt-1 grid grid-cols-[auto_minmax(0,1fr)] gap-x-2 gap-y-0.5">
-        {#if version.data?.version}
-          <dt>Live Extension</dt>
-          <dd class="truncate text-right text-fg" title={version.data.version}>{version.data.version}</dd>
-        {/if}
-        <dt>Dashboard</dt>
-        <dd class="truncate text-right text-fg" title={uiBuild}>{uiBuild}</dd>
-        {#if uptimeText}
-          <dt>Uptime</dt>
-          <dd class="truncate text-right text-fg">{uptimeText}</dd>
-        {/if}
-      </dl>
-    </footer>
   </div>
 {/snippet}
 

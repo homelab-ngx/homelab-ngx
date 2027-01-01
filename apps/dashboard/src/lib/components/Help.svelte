@@ -9,12 +9,19 @@
     class?: string;
     /** A separate help target beside a label that already performs an action. */
     icon?: boolean;
+    /**
+     * Draws the trigger in place of the underlined label, which becomes its
+     * spoken name. It holds facts, not help, so it opens on hover and keyboard
+     * focus whether or not the Help switch is on.
+     */
+    trigger?: Snippet;
     children: Snippet;
   }
-  let { label, title, class: cls = "", icon = false, children }: Props = $props();
+  let { label, title, class: cls = "", icon = false, trigger: face, children }: Props = $props();
 
   const id = $props.id();
   const open = $derived(help.active === id);
+  const automatic = $derived(help.enabled || face !== undefined);
   let trigger: HTMLButtonElement;
   let leaveTimer: ReturnType<typeof setTimeout>;
 
@@ -27,7 +34,7 @@
 
   function enter(e: PointerEvent) {
     clearTimeout(leaveTimer);
-    if (help.enabled && e.pointerType !== "touch") help.active = id;
+    if (automatic && e.pointerType !== "touch") help.active = id;
   }
 
   function leave(e: PointerEvent) {
@@ -81,14 +88,17 @@
   type="button"
   data-help={id}
   title={open ? undefined : title}
+  aria-label={face ? label : undefined}
   class="cursor-help rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [letter-spacing:inherit] [text-transform:inherit] {icon
     ? 'inline-flex size-6 shrink-0 items-center justify-center text-muted hover:text-fg'
-    : 'underline decoration-muted/45 decoration-dotted underline-offset-4 hover:decoration-muted focus-visible:decoration-muted'} {cls}"
+    : face
+      ? 'inline-flex min-h-[24px] items-center'
+      : 'underline decoration-muted/45 decoration-dotted underline-offset-4 hover:decoration-muted focus-visible:decoration-muted'} {cls}"
   aria-describedby={open ? id : undefined}
   onpointerenter={enter}
   onpointerleave={leave}
   onfocus={() => {
-    if (help.enabled && trigger.matches(":focus-visible")) help.active = id;
+    if (automatic && trigger.matches(":focus-visible")) help.active = id;
   }}
   onblur={close}
   onclick={() => (help.active = open ? null : id)}
@@ -96,6 +106,8 @@
   {#if icon}
     <CircleQuestionMark class="size-4" aria-hidden="true" />
     <span class="sr-only">Help for {label}</span>
+  {:else if face}
+    {@render face()}
   {:else}
     {label}
   {/if}
