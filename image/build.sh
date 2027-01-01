@@ -78,6 +78,10 @@ bootstrap_sha256=655bc99849b80859173fa39338a6c910185e952173f6a1a61526cfa34ab8339
 arch_upstream=https://archive.archlinux.org
 arch_mirror=${HOMELAB_ARCH_MIRROR:-https://dl.homelab-ngx.com/arch}
 arch_mirror=${arch_mirror%/}
+# Arch's live repository, for the build root's archlinux-keyring package only;
+# the image's packages still come from the snapshot.
+arch_live=${HOMELAB_ARCH_LIVE_MIRROR:-https://geo.mirror.pkgbuild.com}
+arch_live=${arch_live%/}
 
 buildroot=$cache/buildroot-${snapshot//\//-}
 # mkosi's package cache and, for updates, its incremental cache, both for
@@ -87,6 +91,63 @@ update=${HOMELAB_IMAGE_UPDATE:-}
 nspawn() {
   $sudo systemd-nspawn -q -D "$buildroot" --resolv-conf=copy-host --pipe \
     --setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/bin "$@" 2> >(grep -v 'future version of systemd-nspawn' >&2)
+}
+
+# The snapshot's archlinux-keyring is fixed at its date, and mkosi builds the
+# image's keyring from the build root's copy and mounts it read-only while
+# installing packages. Arch packager keys expire as time passes, so refresh
+# only the keyring package from Arch's live repository when it is newer, in a
+# temporary database: the snapshot mirrorlist and sync databases stay as they
+# are. Fresh seeds run this before installing the snapshot tools; existing
+# build roots run it before mkosi.
+refresh_keyring() {
+  # The script runs inside the build root, so its variables expand there.
+  # shellcheck disable=SC2016
+  nspawn --setenv=ARCH_LIVE="$arch_live" /usr/bin/bash -euo pipefail -c '
+    live=$ARCH_LIVE
+    tmp=$(mktemp -d)
+    cleanup() { rm -rf -- "$tmp"; }
+    trap cleanup EXIT
+    mkdir -p "$tmp/db" "$tmp/cache" "$tmp/hooks"
+    printf "[options]\nArchitecture = auto\nDisableSandbox\nSigLevel = Required DatabaseOptional\nLocalFileSigLevel = Required\n[core]\nServer = %s/\$repo/os/\$arch\n" "$live" > "$tmp/pacman.conf"
+    try=1
+    until pacman -Sy --noconfirm --config "$tmp/pacman.conf" --dbpath "$tmp/db" \
+      --cachedir "$tmp/cache" --hookdir "$tmp/hooks" >/dev/null; do
+      if [ "$try" = 3 ]; then
+        echo "could not sync Arch live repository at $live" >&2
+        exit 1
+      fi
+      sleep $((try * 5))
+      try=$((try + 1))
+    done
+    want=$(pacman -Si --config "$tmp/pacman.conf" --dbpath "$tmp/db" archlinux-keyring |
+      awk -F": " "/^Version/ {print \$2; exit}")
+    if [ -z "$want" ]; then
+      echo "archlinux-keyring not in Arch live repository at $live" >&2
+      exit 1
+    fi
+    populate() {
+      if ! pacman-key --populate archlinux >/dev/null 2>&1; then
+        echo "could not populate the archlinux keyring in the build root" >&2
+        exit 1
+      fi
+    }
+    if have=$(pacman -Q archlinux-keyring 2>/dev/null | awk "{print \$2}") &&
+      [ "$(vercmp "$want" "$have")" -le 0 ]; then
+      populate
+      exit 0
+    fi
+    echo "build root archlinux-keyring ${have:-missing} -> $want"
+    arch=$(uname -m)
+    pkg=archlinux-keyring-$want-any.pkg.tar.zst
+    for file in "$pkg" "$pkg.sig"; do
+      curl -fsSL --connect-timeout 30 --max-time 300 --retry 3 --retry-delay 5 \
+        -o "$tmp/$file" "$live/core/os/$arch/$file"
+    done
+    pacman -U --noconfirm --config "$tmp/pacman.conf" --dbpath /var/lib/pacman \
+      --cachedir "$tmp/cache" --hookdir "$tmp/hooks" --logfile /dev/null "$tmp/$pkg"
+    populate
+  '
 }
 
 if ! $sudo test -e "$buildroot/.ready"; then
@@ -115,9 +176,12 @@ if ! $sudo test -e "$buildroot/.ready"; then
   } | $sudo tee "$buildroot.tmp/etc/pacman.d/mirrorlist" >/dev/null
   $sudo rm -rf "$buildroot"
   $sudo mv "$buildroot.tmp" "$buildroot"
-  nspawn /usr/bin/bash -c 'pacman-key --init >/dev/null 2>&1 && pacman-key --populate archlinux >/dev/null 2>&1 &&
-    pacman -Syu --noconfirm --needed mkosi systemd-ukify dosfstools mtools erofs-utils squashfs-tools cpio zstd xz openssl git >/dev/null'
+  nspawn /usr/bin/bash -c 'pacman-key --init >/dev/null 2>&1 && pacman-key --populate archlinux >/dev/null 2>&1'
+  refresh_keyring
+  nspawn /usr/bin/bash -c 'pacman -Syu --noconfirm --needed mkosi systemd-ukify dosfstools mtools erofs-utils squashfs-tools cpio zstd xz openssl git >/dev/null'
   $sudo touch "$buildroot/.ready"
+else
+  refresh_keyring
 fi
 
 # mkosi 27.1 concatenates microcode files in directory order (fixed upstream
