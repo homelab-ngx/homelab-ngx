@@ -23,7 +23,7 @@
 </script>
 
 <!-- DHCP or a static IPv4 address for the wired interfaces. -->
-<SettingsRow label="IPv4 Mode" description="Static sets the address, gateway, and DNS by hand.">
+<SettingsRow label="IPv4 Mode">
   {#snippet control()}
     <SegmentedControl
       label="IPv4 Mode"

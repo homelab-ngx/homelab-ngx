@@ -142,7 +142,6 @@
 <SettingsSection
   {anchor}
   title="Mail Relay"
-  description="Relays outbound mail for the host and stacks on port 25."
   class={className}
 >
   {#snippet status()}
@@ -168,7 +167,6 @@
   open={configuring}
   onOpenChange={(o) => !o && !saving && (configuring = false)}
   title="Configure Mail Relay"
-  description="Relays outbound mail for the host and stacks on port 25."
 >
   <form id="{id}-form" class="grid gap-4" onsubmit={save}>
     <div class="flex flex-wrap gap-3 sm:flex-nowrap">

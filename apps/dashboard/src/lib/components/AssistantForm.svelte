@@ -205,7 +205,6 @@
 <SettingsSection
   anchor="assistant"
   title="Assistant"
-  description="Optional language model for the stack editor, log questions, and security audits."
   class={className}
 >
   {#snippet status()}

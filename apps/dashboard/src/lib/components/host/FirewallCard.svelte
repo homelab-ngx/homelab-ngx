@@ -111,7 +111,6 @@
   {anchor}
   class={className}
   title="Firewall"
-  subtitle="Inbound ports open to the host, besides the built-in ones."
   {readOnly}
   dirty={changed(openings, stored())}
   apply={async () => onSaved(await call(api.PUT("/host-settings/firewall", { body: { openings: body() } })))}

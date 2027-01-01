@@ -42,7 +42,6 @@
   {anchor}
   class={className}
   title="Power Profile"
-  subtitle="How far the host goes to save power."
   help="Power saver turns on PCIe link sleep on every link and autosuspend on every USB device; some USB sticks drop out under it. A wired network card sleeps only when its driver is ticked under Wired Cards: some drop received packets while asleep, counted as missed. Balanced keeps the safe savings. Performance holds the CPU at full speed."
   readOnly={current.read_only}
   dirty={profile !== current.profile || governor !== current.governor || !sameDrivers(wiredSleep, current.wired_sleep)}
@@ -67,7 +66,7 @@
   </fieldset>
   <div class="divide-y divide-line rounded-lg border border-line bg-surface">
     {#if current.governors.length}
-      <SettingsRow label="CPU Governor" for="{id}-gov" description="Leave empty to use the profile's choice.">
+      <SettingsRow label="CPU Governor" for="{id}-gov">
         {#snippet control()}
           <select id="{id}-gov" class="input w-56 max-w-full" bind:value={governor}>
             <option value="">The profile's</option>

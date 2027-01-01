@@ -46,7 +46,6 @@
   {anchor}
   class={className}
   title="LAN Address"
-  subtitle="The host's address on the home network."
   {readOnly}
   dirty={changed(splitList(lan), settings.network.lan) || changed(ipv4, storedIPv4())}
   apply={async () => onSaved(await call(api.PUT("/host-settings/network", { body: { lan: splitList(lan), ipv4 } })))}

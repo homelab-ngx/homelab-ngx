@@ -67,7 +67,6 @@
   {anchor}
   class={className}
   title="SSH"
-  subtitle="Keys that may log in as root."
   {readOnly}
   dirty={changed(keys, stored())}
   apply={async () => onSaved(await call(api.PUT("/host-settings/ssh", { body: { keys } })))}

@@ -89,7 +89,6 @@
 <SettingsSection
   anchor="notifications"
   title="Notifications"
-  description="External channels that receive host notifications."
   class="scroll-mt-16 py-8"
 >
   {#snippet actions()}

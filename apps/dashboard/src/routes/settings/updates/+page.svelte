@@ -284,7 +284,7 @@
     <SettingsSection
       anchor="stacks"
       title="Stack Updates"
-      description="Dependency updates run at night, at most once a week. App updates require approval."
+      help="Dependency updates run at night, at most once a week. App updates require approval."
       class="mt-8 border-t border-line pt-8"
     >
       <div class="divide-y divide-line rounded-lg border border-line bg-surface">

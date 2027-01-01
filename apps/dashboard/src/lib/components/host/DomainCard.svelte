@@ -152,7 +152,6 @@
 <SettingsSection
   {anchor}
   title="Configured Domains"
-  description="Wildcard domains and certificates served by Caddy."
   class={className}
 >
   {#snippet actions()}

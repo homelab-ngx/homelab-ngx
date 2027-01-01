@@ -33,7 +33,6 @@
 <SettingsSection
   anchor="stack-keys"
   title="Private Stack Repositories"
-  description="Read-only deploy keys for fetching private stack repositories over SSH."
   help="This host fetches private stack repositories over SSH with its own read-only deploy key. Adding this key to a user or machine account covers every repository that account reaches, with that account's permissions."
   class={className}
 >

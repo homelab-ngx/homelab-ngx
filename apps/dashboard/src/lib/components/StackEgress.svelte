@@ -156,7 +156,6 @@
           Extra outbound destinations opened here on top of approved grants: a host network, the host, or an IPv4 address or CIDR, with one port or a range. Changes reload the firewall now.
         </Help>
       </h2>
-      <p class="mt-0.5 text-muted">Extra outbound rules opened on top of grants.</p>
     </div>
     <button
       type="button"

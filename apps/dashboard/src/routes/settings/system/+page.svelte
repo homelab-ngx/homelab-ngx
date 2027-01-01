@@ -122,9 +122,9 @@
     <p class="scroll-mt-16 py-8 first:pt-0 text-muted">Loading…</p>
   {/if}
 
-  <SettingsSection anchor="account" title="Account" description="Browser theme, dashboard password, and session sign-out." class="scroll-mt-16 py-8">
+  <SettingsSection anchor="account" title="Account" class="scroll-mt-16 py-8">
     <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-      <SettingsRow label="Theme" description="Used on this browser.">
+      <SettingsRow label="Theme">
         {#snippet control()}
           <SegmentedControl
             label="Theme"
@@ -138,7 +138,7 @@
           />
         {/snippet}
       </SettingsRow>
-      <SettingsRow label="Dashboard Password" description="Change the password used to sign in to this dashboard.">
+      <SettingsRow label="Dashboard Password">
         {#snippet control()}
           <button
             type="button"
@@ -152,7 +152,7 @@
           </button>
         {/snippet}
       </SettingsRow>
-      <SettingsRow label="Session" description="Sign out of the dashboard on this browser.">
+      <SettingsRow label="Session">
         {#snippet control()}
           <button type="button" class="btn" disabled={signingOut} onclick={signOut}>
             {signingOut ? "Signing out…" : "Sign Out"}
@@ -186,7 +186,6 @@
     <SettingsSection
       anchor="assistant"
       title="Assistant"
-      description="Optional language model for the stack editor, log questions, and security audits."
       class="scroll-mt-16 py-8"
     >
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(assistant.error)}</p>
@@ -197,7 +196,6 @@
     <SettingsSection
       anchor="assistant"
       title="Assistant"
-      description="Optional language model for the stack editor, log questions, and security audits."
       class="scroll-mt-16 py-8"
     >
       <p class="text-muted">Loading…</p>
@@ -207,7 +205,6 @@
   <SettingsSection
     anchor="power"
     title="Power Actions"
-    description="Stop running stacks cleanly, unmount arrays, and reboot or shut down the host."
     class="scroll-mt-16 py-8 last:pb-0"
   >
     {#if powerError}<p role="alert" class="mb-3 rounded-md bg-bad-soft px-3 py-2 text-bad">{powerError}</p>{/if}
@@ -228,12 +225,12 @@
       </p>
     {/if}
     <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-      <SettingsRow label="Reboot Host" description="Stops all stacks and restarts the machine.">
+      <SettingsRow label="Reboot Host">
         {#snippet control()}
           <button type="button" class="btn" onclick={() => (action = "reboot")}>Reboot Host</button>
         {/snippet}
       </SettingsRow>
-      <SettingsRow label="Shut Down Host" description="Stops all stacks and powers off the machine.">
+      <SettingsRow label="Shut Down Host">
         {#snippet control()}
           <button type="button" class="btn btn-danger" onclick={() => (action = "poweroff")}>Shut Down Host</button>
         {/snippet}

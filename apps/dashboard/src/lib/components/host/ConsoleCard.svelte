@@ -29,14 +29,13 @@
   {anchor}
   class={className}
   title="Console"
-  subtitle="The keyboard plugged into the host."
   {readOnly}
   dirty={keyboard !== (settings.console.keyboard ?? "")}
   apply={async () => onSaved(await call(api.PUT("/host-settings/console", { body: { keyboard } })))}
   reset={() => (keyboard = settings.console.keyboard ?? "")}
 >
   <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-    <SettingsRow label="Keyboard Layout" for="{id}-kb" description="Used at the host's console.">
+    <SettingsRow label="Keyboard Layout" for="{id}-kb">
       {#snippet control()}
         <select id="{id}-kb" class="input w-56 max-w-full" bind:value={keyboard}>
           <option value="">English (US)</option>

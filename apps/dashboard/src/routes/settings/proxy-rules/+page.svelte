@@ -488,7 +488,7 @@
   <p role="alert" class="mt-4 rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(routes.error)}</p>
 {:else if routes.data}
   <div class="mt-6 divide-y divide-line">
-    <SettingsSection title="Custom Proxy Rules" description="Proxy rules you added on this host." class="scroll-mt-16 py-8 first:pt-0">
+    <SettingsSection title="Custom Proxy Rules" class="scroll-mt-16 py-8 first:pt-0">
       {#if manualRoutes.length > 0}
         {@render routesTable(manualRoutes, false)}
       {:else}
@@ -498,7 +498,7 @@
       {/if}
     </SettingsSection>
 
-    <SettingsSection title="Stack Proxy Rules" description="Proxy rules created from installed stack manifests." class="scroll-mt-16 py-8 last:pb-0">
+    <SettingsSection title="Stack Proxy Rules" class="scroll-mt-16 py-8 last:pb-0">
       {#if stackRoutes.length > 0}
         {@render routesTable(stackRoutes, hasRemovedStackRoute)}
       {:else}

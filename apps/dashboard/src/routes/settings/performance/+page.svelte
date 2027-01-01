@@ -55,7 +55,7 @@
 
 <div class="mt-6 divide-y divide-line">
   {#if profileStatus.error}
-    <SettingsSection anchor="profile" title="Power Profile" description="How far the host goes to save power." class="scroll-mt-16 py-8 first:pt-0">
+    <SettingsSection anchor="profile" title="Power Profile" class="scroll-mt-16 py-8 first:pt-0">
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(profileStatus.error)}</p>
     </SettingsSection>
   {:else if ps}
@@ -64,13 +64,13 @@
       <ProfileCard anchor="profile" class="scroll-mt-16 py-8 first:pt-0" current={ps} onSaved={profileSaved} />
     {/key}
   {:else}
-    <SettingsSection anchor="profile" title="Power Profile" description="How far the host goes to save power." class="scroll-mt-16 py-8 first:pt-0">
+    <SettingsSection anchor="profile" title="Power Profile" class="scroll-mt-16 py-8 first:pt-0">
       <p class="text-muted">Loading…</p>
     </SettingsSection>
   {/if}
 
   {#if memoryStatus.error}
-    <SettingsSection anchor="memory" title="Memory Profile" description="How much spare RAM the host lends to caches." class="scroll-mt-16 py-8">
+    <SettingsSection anchor="memory" title="Memory Profile" class="scroll-mt-16 py-8">
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(memoryStatus.error)}</p>
     </SettingsSection>
   {:else if ms}
@@ -79,7 +79,7 @@
       <MemoryCard anchor="memory" class="scroll-mt-16 py-8" current={ms} onSaved={memorySaved} />
     {/key}
   {:else}
-    <SettingsSection anchor="memory" title="Memory Profile" description="How much spare RAM the host lends to caches." class="scroll-mt-16 py-8">
+    <SettingsSection anchor="memory" title="Memory Profile" class="scroll-mt-16 py-8">
       <p class="text-muted">Loading…</p>
     </SettingsSection>
   {/if}
@@ -89,7 +89,7 @@
   {/if}
 
   {#if meter.error}
-    <SettingsSection anchor="meter" title="Power Meter" description="A smart plug in Home Assistant." class="scroll-mt-16 py-8 last:pb-0">
+    <SettingsSection anchor="meter" title="Power Meter" class="scroll-mt-16 py-8 last:pb-0">
       <p role="alert" class="rounded-md bg-bad-soft px-3 py-2 text-bad">{describe(meter.error)}</p>
     </SettingsSection>
   {:else if m}

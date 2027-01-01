@@ -24,19 +24,18 @@
   {anchor}
   class={className}
   title="Host Identity"
-  subtitle="Its name on the network, and its time zone."
   {readOnly}
   dirty={changed(draft, stored())}
   apply={async () => onSaved(await call(api.PUT("/host-settings/host", { body: draft })))}
   reset={() => (draft = stored())}
 >
   <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-    <SettingsRow label="Name" for="{id}-name" description="The host's name on the local network.">
+    <SettingsRow label="Name" for="{id}-name">
       {#snippet control()}
         <input id="{id}-name" class="input w-56 max-w-full" autocomplete="off" placeholder="homelab" bind:value={draft.hostname} />
       {/snippet}
     </SettingsRow>
-    <SettingsRow label="Time Zone" for="{id}-tz" description="Used for schedules, logs, and every time shown.">
+    <SettingsRow label="Time Zone" for="{id}-tz">
       {#snippet control()}
         <input
           id="{id}-tz"

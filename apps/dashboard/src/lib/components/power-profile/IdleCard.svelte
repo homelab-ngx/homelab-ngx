@@ -42,7 +42,7 @@
   anchor={anchor}
   title="Idle"
   help="Where the CPU spent the last minute. A deeper state saves more and takes longer to wake. The package reaches a deep state only when every core and device sleeps."
-  description={`The last ${Math.round(idle.window_seconds)} s`}
+  description={`Last ${Math.round(idle.window_seconds)} s`}
   class={className}
 >
   {#snippet status()}

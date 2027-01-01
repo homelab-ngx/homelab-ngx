@@ -43,7 +43,6 @@
         What this stack may reach outside its container. Route, port, outbound, discovery and announce changes apply now. Storage, GPU, containers and API changes apply after a restart.
       </Help>
     </h2>
-    <p class="mt-0.5 text-muted">Permissions declared by the manifest.</p>
   </div>
 
   {#if session.error}

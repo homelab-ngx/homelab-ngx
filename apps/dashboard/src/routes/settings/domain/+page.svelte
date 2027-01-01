@@ -211,7 +211,6 @@
     <SettingsSection
       anchor="tunnel"
       title="Cloudflare Tunnel"
-      description="Publish selected proxy rules through Cloudflare without opening router ports."
       class="scroll-mt-16 py-8"
     >
       {#snippet status()}

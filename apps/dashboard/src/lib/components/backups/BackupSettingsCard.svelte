@@ -34,7 +34,6 @@
   {anchor}
   class={className}
   title="Backup Settings"
-  subtitle="Shared by every backup. Priority and time limit apply from the next run."
   readOnly={false}
   {dirty}
   apply={async () =>

@@ -16,7 +16,7 @@
 <!-- Status as Unraid draws it: one coloured mark whose shape says the state
      (circle, triangle, cross, diamond, ring), then a short sentence-case label
      in the text colour. No background. -->
-<span class="inline-flex items-center gap-1.5 text-sm font-normal whitespace-nowrap">
+<span class="status-pill inline-flex items-center gap-1.5 text-sm font-normal whitespace-nowrap">
   <StatusMark {tone} />
   {@render children()}
 </span>

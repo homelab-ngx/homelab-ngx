@@ -160,7 +160,6 @@
   {anchor}
   class={className}
   title="WireGuard VPN"
-  subtitle="A VPN server for devices away from home."
   {readOnly}
   {dirty}
   {problem}
@@ -170,7 +169,7 @@
   {#snippet status()}<Pill tone={w.enabled ? "ok" : "idle"}>{w.enabled ? "On" : "Off"}</Pill>{/snippet}
 
   <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-    <SettingsRow label="Enable WireGuard VPN" description="Run a WireGuard server on this host.">
+    <SettingsRow label="Enable WireGuard VPN">
       {#snippet control()}
         <Switch checked={draft.enabled} label="Enable WireGuard VPN" disabled={readOnly} onChange={(v) => (draft.enabled = v)} />
       {/snippet}
@@ -261,7 +260,6 @@
       <SettingsRow
         label="Dynamic DNS"
         help="Keeps a name pointed at the home's public address, which can change, by writing it at the domain's DNS provider every time it does. It checks every 5 minutes with Cloudflare. Needs the domain's provider and credentials (Domain)."
-        description="Use the Dynamic DNS name and listen port in device configs."
       >
         {#snippet control()}
           <Switch
@@ -407,7 +405,6 @@
   open={addingManual}
   onOpenChange={(o) => (addingManual = o)}
   title="Add Device by Public Key"
-  description="Add a device whose keypair was generated elsewhere."
 >
   <form id="{id}-manual" class="grid gap-3" onsubmit={addManualPeer}>
     <div class="grid gap-1">

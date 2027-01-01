@@ -33,7 +33,6 @@
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 id="proxy-rules-h" class="text-base md:text-lg font-semibold tracking-tight">Proxy Rules</h2>
-          <p class="mt-0.5 text-muted">Host routes forwarding traffic into this stack.</p>
         </div>
         <a class="btn btn-sm shrink-0" href="/settings/proxy-rules?stack={encodeURIComponent(s.name)}">Manage Proxy Rules</a>
       </div>

@@ -47,11 +47,10 @@
   anchor={anchor}
   title="Compare"
   help="Average power under each profile, from the stored minutes. Idle only counts minutes with CPU usage under 5%, so a busy hour does not decide it."
-  description="Average draw per profile"
   class={className}
 >
   <div class="mb-4 divide-y divide-line rounded-lg border border-line bg-surface">
-    <SettingsRow label="Idle Only" description="Count only minutes with CPU usage under 5%.">
+    <SettingsRow label="Idle Only" help="Counts only minutes with CPU usage under 5%.">
       {#snippet control()}
         <Switch checked={idleOnly} label="Idle Only" disabled={saving} onChange={toggle} />
       {/snippet}

@@ -140,7 +140,6 @@
   anchor={anchor}
   title="Power Meter"
   help="The daemon reads a power sensor from Home Assistant, such as the plug this host is plugged into, to show its draw at the wall. Create a long-lived access token on your Home Assistant profile page."
-  description="A smart plug in Home Assistant."
   class={className}
 >
   {#if current.detail}
@@ -200,7 +199,6 @@
   open={configuring}
   onOpenChange={(o) => !o && !saving && !modalTesting && (configuring = false)}
   title="Configure Meter"
-  description="Connect a Home Assistant power sensor."
 >
   <form id="{id}-form" class="grid gap-4" onsubmit={save}>
     {#if current.detail}

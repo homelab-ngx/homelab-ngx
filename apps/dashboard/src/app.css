@@ -209,14 +209,15 @@ body {
   }
 }
 
-/* Card type: a card shows at most two text styles (size and weight together)
-   and two text colours, text and muted. A card is .card, any bordered
-   rounded-lg box or rounded-md panel, or a dialog. Everything in one is set at --card-text,
-   regular; headings and names marked font-medium or heavier are set at
-   --card-strong, semibold. Status colour stays on marks, icons, borders and
-   tints. The label of a filled primary button or a danger button is the one
-   extra colour. These rules are unlayered so that they beat the utilities.
-   `make demo-check` measures every card it opens. */
+/* Card type: a card's own content shows at most two text styles (size and
+   weight together) and two text colours, text and muted. A card is .card, any
+   bordered rounded-lg box or rounded-md panel, or a dialog. Content is set at
+   --card-text, regular; headings and names marked font-medium or heavier are
+   set at --card-strong, semibold. Failure and warning words keep their hue as
+   a tint behind them. Control chrome (buttons, fields, choosers, tabs, action
+   links) and status pills keep their own style. These rules are unlayered so
+   that they beat the utilities. `make demo-check` measures every card it
+   opens (scripts/card-type.mjs holds the same list of chrome). */
 :root {
   --card-text: 1rem;
   --card-strong: 1rem;
@@ -238,30 +239,22 @@ body {
   --card-text: 1rem;
   --card-strong: 1rem;
 }
-/* iOS zooms into a field under 16px, so on touch a card with a field is set
-   at 16px throughout: still two styles. */
-@media (pointer: coarse) {
-  :where(.card, .rounded-lg.border, [role="dialog"]):has(.input) {
-    --card-text: 16px;
-    --card-strong: 16px;
-  }
-}
 
 :where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]),
-:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(:not(input, select, textarea, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)) {
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(:not(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"]), :where(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"])) *, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)) {
   font-size: var(--card-text);
   font-weight: 400;
 }
 :where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
-  :where(h1, h2, h3, h4, h5, h6, strong, b, .font-medium, .font-semibold, .font-bold),
+  :where(h1, h2, h3, h4, h5, h6, strong, b, .font-medium, .font-semibold, .font-bold):where(:not(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"]), :where(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"])) *, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)),
 :where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
   :where(h1, h2, h3, h4, h5, h6, strong, b, .font-medium, .font-semibold, .font-bold)
-  :where(:not(input, select, textarea, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)) {
+  :where(:not(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"]), :where(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"])) *, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)) {
   font-size: var(--card-strong);
   font-weight: 600;
 }
-:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.font-normal, .btn),
-:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.font-normal, .btn) :where(*) {
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.font-normal):where(:not(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"]), :where(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"])) *, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)),
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.font-normal) :where(:not(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"]), :where(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"])) *, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)) {
   font-size: var(--card-text);
   font-weight: 400;
 }
@@ -271,26 +264,18 @@ body {
   text-transform: none;
 }
 :where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
-  :where(.text-accent, .text-ok, .text-warn, .text-bad, .text-core, .link, [aria-checked="true"], [aria-selected="true"], [aria-pressed="true"], [aria-current]):where(:not(svg, svg *, .btn-primary, .btn-danger, [aria-hidden="true"])) {
+  :where(.text-accent, .text-ok, .text-warn, .text-bad, .text-core):where(:not(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"]), :where(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"])) *, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)):where(:not(svg, svg *, [aria-hidden="true"])) {
   color: var(--fg);
 }
-/* A failure or a warning said in words keeps its hue as a tint behind them.
-   The shadow widens the tint without moving anything. */
+/* The shadow widens the tint without moving anything. */
 :where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
-  :where(.text-bad, .text-warn):where(:not(svg, svg *, pre, button, a, .btn, [class*="bg-"], [aria-hidden="true"])) {
+  :where(.text-bad, .text-warn):where(:not(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"]), :where(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"])) *, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)):where(:not(svg, svg *, [class*="bg-"], [aria-hidden="true"])) {
   --tint: var(--bad-soft);
   border-radius: 4px;
   background-color: var(--tint);
   box-shadow: 0 0 0 2px var(--tint);
 }
 :where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
-  :where(.text-warn):where(:not(svg, svg *, pre, button, a, .btn, [class*="bg-"], [aria-hidden="true"])) {
+  :where(.text-warn):where(:not(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"]), :where(button:not(.cursor-help), .btn, .link, input, select, textarea, [role="tablist"], [role="radiogroup"], [role="switch"], .status-pill, label:has(> input[type="checkbox"], > input[type="radio"])) *, pre, pre *, .cm-editor, .cm-editor *, .xterm, .xterm *)):where(:not(svg, svg *, [class*="bg-"], [aria-hidden="true"])) {
   --tint: var(--warn-soft);
-}
-:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.link) {
-  text-decoration-line: underline;
-  text-underline-offset: 2px;
-}
-:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) ::placeholder {
-  color: var(--muted);
 }

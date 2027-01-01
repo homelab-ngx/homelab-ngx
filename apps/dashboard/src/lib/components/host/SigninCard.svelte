@@ -86,7 +86,6 @@
 <HostCard
   flat
   title="Sign-in"
-  subtitle="Protects selected proxy rules behind an OIDC provider stack."
   {readOnly}
   dirty={changed(draft, stored())}
   {problem}

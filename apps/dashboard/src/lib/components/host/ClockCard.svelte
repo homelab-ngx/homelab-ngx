@@ -73,7 +73,6 @@
   {anchor}
   class={className}
   title="Clock"
-  subtitle="How times are shown, and where the host gets the time."
   {readOnly}
   dirty={format !== saved || changed(splitList(ntp), settings.time.ntp ?? [])}
   apply={async () => onSaved(await call(api.PUT("/host-settings/time", { body: { clock: format, ntp: splitList(ntp) } })))}
@@ -84,7 +83,7 @@
 >
   {#snippet banner()}
     <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-      <SettingsRow label="Time Sync" description="Sync the host clock with a network time server.">
+      <SettingsRow label="Time Sync">
         {#snippet detail()}
           {#if sync.server || sync.last_sync}
             <dl class="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-xs">
@@ -127,7 +126,7 @@
   {/snippet}
 
   <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-    <SettingsRow label="Time Format" description="How times are shown across the dashboard.">
+    <SettingsRow label="Time Format">
       {#snippet control()}
         <SegmentedControl
           label="Time Format"
@@ -139,7 +138,7 @@
       {/snippet}
     </SettingsRow>
 
-    <SettingsRow label="Server Preset" for="{id}-preset" description="Choose a public time server to fill the NTP Servers field.">
+    <SettingsRow label="Server Preset" for="{id}-preset">
       {#snippet control()}
         <select
           id="{id}-preset"

@@ -50,7 +50,6 @@
   {anchor}
   class={className}
   title="Memory Profile"
-  subtitle="How much spare RAM the host lends to caches."
   help="Balanced compresses idle memory in RAM (zram), keeps backups and builds from pushing the stacks' cache out, and stops them first when memory runs short. Generous also warms caches after a start. Minimal changes nothing."
   readOnly={current.read_only}
   dirty={profile !== current.profile}

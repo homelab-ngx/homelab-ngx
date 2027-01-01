@@ -146,7 +146,6 @@
   {anchor}
   class={className}
   title="Tailscale"
-  subtitle="Reach the host from devices on a tailnet."
   status={headerStatus}
   {headerActions}
   {banner}
@@ -237,7 +236,7 @@
   {/if}
 
   <div class="divide-y divide-line rounded-lg border border-line bg-surface">
-    <SettingsRow label="Enable Tailscale" description="Connect this host to your tailnet.">
+    <SettingsRow label="Enable Tailscale">
       {#snippet control()}
         <Switch checked={draft.enabled} label="Enable Tailscale" disabled={readOnly} onChange={(v) => (draft.enabled = v)} />
       {/snippet}
@@ -381,7 +380,6 @@
       <SettingsRow
         label="Offer as Exit Node"
         help="Routes internet traffic for tailnet devices through this host once approved."
-        description="Route tailnet internet traffic through this host."
       >
         {#snippet control()}
           {#if draft.exit_node && st && (st.state === "running" || st.state === "needs-approval")}
@@ -398,7 +396,6 @@
       <SettingsRow
         label="Use Tailnet DNS"
         help="Uses the tailnet's MagicDNS names and DNS settings."
-        description="Resolve MagicDNS names and tailnet DNS settings."
       >
         {#snippet control()}
           <Switch checked={draft.accept_dns} label="Use Tailnet DNS" disabled={readOnly} onChange={(v) => (draft.accept_dns = v)} />
@@ -408,7 +405,6 @@
       <SettingsRow
         label="Tailscale SSH"
         help="Allows SSH over Tailscale according to the tailnet's access rules."
-        description="Allow SSH access over Tailscale using tailnet rules."
       >
         {#snippet control()}
           <Switch checked={draft.ssh} label="Tailscale SSH" disabled={readOnly} onChange={(v) => (draft.ssh = v)} />
@@ -424,7 +420,6 @@
   open={otherLoginOpen}
   onOpenChange={(o) => (otherLoginOpen = o)}
   title="Auth Key or Custom Server"
-  description="Join with a one-off auth key or a custom control server."
 >
   <form id="{id}-other-login" class="grid gap-4" onsubmit={submitOtherLogin}>
     <div class="grid gap-1">

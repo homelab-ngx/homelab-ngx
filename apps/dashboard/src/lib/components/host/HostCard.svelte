@@ -10,7 +10,7 @@
     /** Left out when the card is alone on its page, whose heading names it. */
     title?: string;
     /** What the section is for, in a few words: the one hint it shows. */
-    subtitle: string;
+    subtitle?: string;
     /** The title's help. */
     help?: string;
     /** Render without the outer card box for flat Settings sections. */

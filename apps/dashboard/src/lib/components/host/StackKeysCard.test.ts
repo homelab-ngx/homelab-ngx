@@ -30,7 +30,7 @@ const payload: StackSSHKeys = {
 };
 
 describe("StackKeysCard", () => {
-  it("shows the host deploy key row, concise subtitle, help text, and per-stack keys with timed copy reset", async () => {
+  it("shows the host deploy key row, help text, and per-stack keys with timed copy reset", async () => {
     vi.useFakeTimers();
     vi.spyOn(api, "GET").mockResolvedValue({ data: payload, response: new Response(null, { status: 200 }) } as never);
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -40,7 +40,6 @@ describe("StackKeysCard", () => {
 
     await vi.waitFor(() => expect(screen.getByText(payload.host.public_key)).toBeTruthy());
     expect(screen.getByRole("heading", { level: 2, name: "Private Stack Repositories" })).toBeTruthy();
-    expect(screen.getByText("Read-only deploy keys for fetching private stack repositories over SSH.")).toBeTruthy();
     expect(screen.getByText("SHA256:hostfp123")).toBeTruthy();
     expect(screen.getByRole("link", { name: "photos" }).getAttribute("href")).toBe("/stacks/photos");
     expect(screen.getAllByText("SHA256:photosfp456").length).toBeGreaterThan(0);

@@ -191,7 +191,7 @@ describe("StackGrants", () => {
     expect(screen.getByText("Tailscale not set up")).toBeTruthy();
   });
 
-  it("shows the manifest subtitle and empty state when a stack has no grants", async () => {
+  it("shows the empty state when a stack has no grants", async () => {
     const calls = fakeCalls();
     calls.check.mockResolvedValue({
       disabled: [],
@@ -205,7 +205,6 @@ describe("StackGrants", () => {
     });
     render(Harness, { props: { client: new QueryClient(), calls, stack: grantsStack() } });
 
-    expect(screen.getByText("Permissions declared by the manifest.")).toBeTruthy();
     expect(await screen.findByText("No grants.")).toBeTruthy();
   });
 });

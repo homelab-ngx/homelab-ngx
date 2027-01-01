@@ -120,7 +120,6 @@
           Stack-to-stack access, one-way or two-way, by installed name, on every port the target's firewall opens. Changes reload both firewalls now.
         </Help>
       </h2>
-      <p class="mt-0.5 text-muted">Direct firewall access to or from other stacks.</p>
     </div>
     <button
       type="button"
