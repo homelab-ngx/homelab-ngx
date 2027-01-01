@@ -12,7 +12,8 @@
     /**
      * Draws the trigger in place of the underlined label, which becomes its
      * spoken name. It holds facts, not help, so it opens on hover and keyboard
-     * focus whether or not the Help switch is on.
+     * focus whether or not the Help switch is on. Hover waits a moment, so a
+     * pointer on its way to something else does not open it.
      */
     trigger?: Snippet;
     children: Snippet;
@@ -23,24 +24,27 @@
   const open = $derived(help.active === id);
   const automatic = $derived(help.enabled || face !== undefined);
   let trigger: HTMLButtonElement;
-  let leaveTimer: ReturnType<typeof setTimeout>;
+  let timer: ReturnType<typeof setTimeout>;
 
   function close() {
-    clearTimeout(leaveTimer);
+    clearTimeout(timer);
     if (help.active === id) help.active = null;
   }
 
   onDestroy(close);
 
   function enter(e: PointerEvent) {
-    clearTimeout(leaveTimer);
-    if (automatic && e.pointerType !== "touch") help.active = id;
+    clearTimeout(timer);
+    if (open || !automatic || e.pointerType === "touch") return;
+    if (face) timer = setTimeout(() => (help.active = id), 250);
+    else help.active = id;
   }
 
   function leave(e: PointerEvent) {
+    clearTimeout(timer);
     // Allow crossing the gap between the label and its explanation.
     if (open && e.pointerType !== "touch" && !trigger.matches(":focus-visible")) {
-      leaveTimer = setTimeout(close, 150);
+      timer = setTimeout(close, 150);
     }
   }
 
@@ -78,7 +82,7 @@
     window.addEventListener("resize", place, options);
     return () => {
       events.abort();
-      clearTimeout(leaveTimer);
+      clearTimeout(timer);
     };
   }
 </script>
@@ -101,7 +105,11 @@
     if (automatic && trigger.matches(":focus-visible")) help.active = id;
   }}
   onblur={close}
-  onclick={() => (help.active = open ? null : id)}
+  onclick={() => {
+    clearTimeout(timer);
+    // Hover or focus has usually opened a custom trigger by the time it is clicked.
+    help.active = open && !face ? null : id;
+  }}
 >
   {#if icon}
     <CircleQuestionMark class="size-4" aria-hidden="true" />
