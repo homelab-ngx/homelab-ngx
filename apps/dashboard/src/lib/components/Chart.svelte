@@ -73,7 +73,7 @@
     const muted = token("--muted");
     const grid = token("--line");
     // The body face, the dashboard's one font family; figures are tabular in the legend.
-    const font = `11px ${token("--font-sans") || "system-ui, sans-serif"}`;
+    const font = `12px ${token("--font-sans") || "system-ui, sans-serif"}`;
     const axis = { stroke: muted, font, grid: { stroke: grid, width: 1 }, ticks: { stroke: grid, width: 1 } };
     const zone = clock.zone;
     const spline = uPlot.paths.spline?.();
@@ -166,7 +166,7 @@
     ctx.fillStyle = stroke;
     ctx.lineWidth = px;
     ctx.setLineDash([4 * px, 3 * px]);
-    ctx.font = `${11 * px}px ${token("--font-sans") || "system-ui, sans-serif"}`;
+    ctx.font = `${12 * px}px ${token("--font-sans") || "system-ui, sans-serif"}`;
     ctx.textBaseline = "top";
     ctx.textAlign = "left"; // uPlot leaves the y axis's right alignment set
     // The right end of the last name on each line of names: a name that

@@ -104,7 +104,9 @@ describe("StackGrid", () => {
     expect(badgeOf("email", "Definition update").className).toContain("text-fg");
     expect(badgeOf("vault", "Rebuild needed").className).toContain("text-fg");
     expect(badgeOf("photos", "Package update").className).toContain("text-muted");
+    expect(badgeOf("photos", "Package update").className).not.toContain("text-muted/");
     expect(badgeOf("navidrome", "Dependency update").className).toContain("text-muted");
+    expect(badgeOf("navidrome", "Dependency update").className).not.toContain("text-muted/");
     expect(badgeOf("media", "Awaiting approval").className).toContain("text-warn");
   });
 

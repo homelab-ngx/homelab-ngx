@@ -223,7 +223,8 @@ body {
 }
 /* Small text throughout, under a 14px semibold title: charts and app cards. */
 .card-compact {
-  --card-text: 0.75rem;
+  /* Also the size of the charts' canvas text (Chart.svelte). */
+  --card-text: 12px;
 }
 /* Cards of readings: the reading is the strong style. */
 .card-figures {
@@ -231,6 +232,19 @@ body {
 }
 .card-timer {
   --card-strong: 2.25rem;
+}
+/* A dialog or popover opened from inside one of those starts over. */
+:where([role="dialog"], [role="tooltip"], [popover]) {
+  --card-text: 1rem;
+  --card-strong: 1rem;
+}
+/* iOS zooms into a field under 16px, so on touch a card with a field is set
+   at 16px throughout: still two styles. */
+@media (pointer: coarse) {
+  :where(.card, .rounded-lg.border, [role="dialog"]):has(.input) {
+    --card-text: 16px;
+    --card-strong: 16px;
+  }
 }
 
 :where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]),
@@ -257,8 +271,21 @@ body {
   text-transform: none;
 }
 :where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
-  :where(.text-accent, .text-ok, .text-warn, .text-bad, .text-core, .link, [aria-checked="true"], [aria-selected="true"], [aria-pressed="true"], [aria-current]):where(:not(svg, svg *, .btn-primary, .btn-danger)) {
+  :where(.text-accent, .text-ok, .text-warn, .text-bad, .text-core, .link, [aria-checked="true"], [aria-selected="true"], [aria-pressed="true"], [aria-current]):where(:not(svg, svg *, .btn-primary, .btn-danger, [aria-hidden="true"])) {
   color: var(--fg);
+}
+/* A failure or a warning said in words keeps its hue as a tint behind them.
+   The shadow widens the tint without moving anything. */
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
+  :where(.text-bad, .text-warn):where(:not(svg, svg *, pre, button, a, .btn, [class*="bg-"], [aria-hidden="true"])) {
+  --tint: var(--bad-soft);
+  border-radius: 4px;
+  background-color: var(--tint);
+  box-shadow: 0 0 0 2px var(--tint);
+}
+:where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"])
+  :where(.text-warn):where(:not(svg, svg *, pre, button, a, .btn, [class*="bg-"], [aria-hidden="true"])) {
+  --tint: var(--warn-soft);
 }
 :where(.card, .rounded-lg.border, :where(div, li, p, label, section, dl).rounded-md.border:not([role="group"]), [role="dialog"]) :where(.link) {
   text-decoration-line: underline;

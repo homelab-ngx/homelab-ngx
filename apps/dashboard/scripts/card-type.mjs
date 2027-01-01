@@ -30,12 +30,12 @@ function measure() {
   return cards.map((card) => {
     const styles = new Map();
     const colours = new Map();
-    const add = (el, text) => {
+    const add = (el, text, pseudo) => {
       const s = getComputedStyle(el);
       const style = `${s.fontSize}/${s.fontWeight}`;
       if (!styles.has(style)) styles.set(style, text.slice(0, 40));
       if (el.closest(".btn-primary, .btn-danger")) return;
-      const colour = el instanceof SVGElement ? s.fill : s.color;
+      const colour = pseudo ? getComputedStyle(el, pseudo).color : el instanceof SVGElement ? s.fill : s.color;
       if (!colours.has(colour)) colours.set(colour, text.slice(0, 40));
     };
     const walker = document.createTreeWalker(card, NodeFilter.SHOW_TEXT);
@@ -49,7 +49,7 @@ function measure() {
     for (const field of card.querySelectorAll("input, select, textarea")) {
       if (/^(checkbox|radio|range|hidden|file)$/.test(field.type) || !shown(field)) continue;
       const text = field.tagName === "SELECT" ? field.selectedOptions[0]?.textContent : field.value || field.placeholder;
-      if (text?.trim()) add(field, text.trim());
+      if (text?.trim()) add(field, text.trim(), field.tagName !== "SELECT" && !field.value ? "::placeholder" : undefined);
     }
     const name = card.getAttribute("aria-label") || card.querySelector("h1, h2, h3")?.textContent || card.textContent;
     return { name: name.trim().replace(/\s+/g, " ").slice(0, 40), styles: [...styles], colours: [...colours] };

@@ -151,7 +151,7 @@ try {
     console.log(`${at}: ${text.length} characters`);
   }
 
-  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 } });
+  const mobile = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   watch(mobile);
   for (at of settingsPages) {
     await mobile.goto(DEMO_URL + at);
