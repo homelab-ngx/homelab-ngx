@@ -63,6 +63,10 @@
   const toneText = { ok: "text-muted", warn: "text-warn", bad: "text-bad", info: "text-muted", running: "text-muted", idle: "text-muted" } as const;
 </script>
 
+{#snippet helpMetadata()}
+  Each metadata copy needs a separate SSD. This array has {counts.ssd} of the {p.metadata_replicas} required.
+{/snippet}
+
 <section class="flex flex-col gap-3 rounded-lg border border-line bg-surface px-4 py-3" aria-label={p.label}>
   <div class="flex items-center justify-between gap-3">
     <div class="flex min-w-0 flex-wrap items-center gap-x-2.5 gap-y-1">
@@ -146,7 +150,12 @@
   {#if mounted && (metaBlocked || hasUsageDetails)}
     <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-2">
       {#if metaBlocked}
-        <p class="text-warn">Add {missingSSDs} {missingSSDs === 1 ? "SSD" : "SSDs"} for the remaining metadata {missingSSDs === 1 ? "copy" : "copies"}.</p>
+        <span class="inline-flex items-center gap-1.5 text-xs text-muted">
+          <StatusMark tone="warn" />
+          <Help label="Metadata copies need {missingSSDs} more {missingSSDs === 1 ? 'SSD' : 'SSDs'}" class="min-h-7">
+            {@render helpMetadata()}
+          </Help>
+        </span>
       {/if}
 
       {#if hasUsageDetails}
@@ -173,7 +182,7 @@
                 <dt class="text-muted">
                   <Help label="Pending Metadata">
                     {#if metaBlocked}
-                      Each metadata copy needs a separate SSD. This array has {counts.ssd} of the {p.metadata_replicas} required.
+                      {@render helpMetadata()}
                     {:else}
                       The array moves metadata between disks and adjusts the number of copies in the background.
                     {/if}

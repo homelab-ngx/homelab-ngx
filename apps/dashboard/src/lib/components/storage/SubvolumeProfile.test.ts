@@ -139,7 +139,11 @@ describe("PoolBox stats and PhysicalDisksBox disk details", () => {
 
     const summary = screen.getByText("Usage Details").closest("summary")!;
     expect(summary.parentElement).toHaveProperty("open", false);
-    expect(screen.getByText("Add 1 SSD for the remaining metadata copy.").closest("details")).toBeNull();
+    const warning = screen.getByRole("button", { name: "Metadata copies need 1 more SSD" });
+    expect(warning.closest("details")).toBeNull();
+    await fireEvent.click(warning);
+    expect(screen.getByRole("tooltip", { hidden: true }).textContent).toContain("This array has 1 of the 2 required.");
+    await fireEvent.keyDown(warning, { key: "Escape" });
     await fireEvent.click(summary);
     expect(summary.parentElement).toHaveProperty("open", true);
     expect(screen.getByText("846 GB")).toBeTruthy();
